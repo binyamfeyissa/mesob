@@ -15,7 +15,7 @@ interface Alert {
 export function RecentAlerts() {
   const { data, isLoading } = useQuery({
     queryKey: ["fraud-alerts"],
-    queryFn: () => apiFetch<{ data: Alert[] }>("/admin/fraud/alerts"),
+    queryFn: () => apiFetch<{ data: Alert[] }>("/fraud/alerts"),
     refetchInterval: 30_000,
   });
 

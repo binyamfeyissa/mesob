@@ -65,18 +65,7 @@ paths:
       responses:
         "200":
           description: Flag updated
-  /admin/fraud/alerts:
-    get:
-      summary: List fraud alerts
-      security:
-        - bearerAuth: []
-      parameters:
-        - in: query
-          name: status
-          schema: {type: string, enum: [OPEN, CLOSED, ALL], default: OPEN}
-      responses:
-        "200":
-          description: Fraud alert list
+
   /admin/audit:
     get:
       summary: Paginated audit log

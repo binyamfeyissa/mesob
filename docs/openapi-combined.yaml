@@ -517,7 +517,7 @@ paths:
         "201":
           description: Transaction posted
 
-  /ledger/transactions/{id}/rev:
+  /ledger/transactions/{id}/reverse:
     servers:
       - url: http://localhost:8002
         description: Ledger :8002
@@ -1335,23 +1335,53 @@ paths:
         "200":
           description: Flag updated
 
-  /admin/fraud/alerts:
+  /fraud/alerts:
     servers:
-      - url: http://localhost:8009
-        description: Admin :8009
+      - url: http://localhost:9002
+        description: Fraud AI :9002
     get:
-      tags: [Admin]
+      tags: [Fraud]
       summary: List fraud alerts
       security:
         - bearerAuth: []
       parameters:
         - in: query
-          name: status
-          schema: {type: string, enum: [OPEN, CLOSED, ALL], default: OPEN}
+          name: limit
+          schema: {type: integer, default: 50}
+        - in: query
+          name: cursor
+          schema: {type: string}
       responses:
         "200":
           description: Fraud alert list
 
+  /fraud/alerts/{alert_id}/disposition:
+    servers:
+      - url: http://localhost:9002
+        description: Fraud AI :9002
+    post:
+      tags: [Fraud]
+      summary: Disposit a fraud alert
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: alert_id
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [disposition]
+              properties:
+                disposition: {type: string, enum: [FALSE_POSITIVE, TRUE_POSITIVE, ESCALATE]}
+                note: {type: string}
+      responses:
+        "200":
+          description: Alert dispositioned
   /admin/audit:
     servers:
       - url: http://localhost:8009

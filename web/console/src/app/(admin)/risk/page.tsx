@@ -15,7 +15,7 @@ interface Alert {
 }
 
 async function fetchAlerts(): Promise<{ data: Alert[] }> {
-  return apiFetch("/admin/fraud/alerts");
+  return apiFetch("/fraud/alerts");
 }
 
 export default function RiskPage() {

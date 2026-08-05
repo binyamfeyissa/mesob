@@ -24,7 +24,7 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("GET /admin/dashboard/volume",   h.DashboardVolume)
 	mux.HandleFunc("GET /admin/audit",              h.GetAudit)
 	mux.HandleFunc("GET /admin/flags",              h.GetFlags)
-	mux.HandleFunc("GET /admin/fraud/alerts",       h.GetFraudAlerts)
+
 	mux.HandleFunc("PUT /admin/config/{key}",       h.UpdateConfig_)
 	mux.HandleFunc("PATCH /admin/flags/{flag}",     h.UpdateFlag_)
 	mux.HandleFunc("GET /admin/live",               h.LiveWebSocket)
@@ -134,28 +134,6 @@ func (h *Handler) GetFlags(w http.ResponseWriter, r *http.Request) {
 	kitresp.Success(w, http.StatusOK, flags, meta(r))
 }
 
-func (h *Handler) GetFraudAlerts(w http.ResponseWriter, r *http.Request) {
-	now := time.Now().UTC()
-	alerts := []map[string]any{
-		{
-			"alert_id":       "f1a2b3c4-d5e6-7890-abcd-ef1234567890",
-			"severity":       "HIGH",
-			"rule":           "VELOCITY_BURST",
-			"transaction_id": "t1a2b3c4-d5e6-7890-abcd-ef1234567890",
-			"status":         "OPEN",
-			"created_at":     now.Add(-10 * time.Minute).Format(time.RFC3339),
-		},
-		{
-			"alert_id":       "f2b3c4d5-e6f7-8901-bcde-f12345678901",
-			"severity":       "MEDIUM",
-			"rule":           "LARGE_OUTFLOW",
-			"transaction_id": "t2b3c4d5-e6f7-8901-bcde-f12345678901",
-			"status":         "OPEN",
-			"created_at":     now.Add(-45 * time.Minute).Format(time.RFC3339),
-		},
-	}
-	kitresp.Success(w, http.StatusOK, alerts, meta(r))
-}
 
 func (h *Handler) UpdateConfig_(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")

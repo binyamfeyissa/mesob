@@ -55,7 +55,7 @@ paths:
       responses:
         "201":
           description: Transaction posted
-  /ledger/transactions/{id}/rev:
+  /ledger/transactions/{id}/reverse:
     post:
       summary: Reverse a posted transaction
       parameters:
