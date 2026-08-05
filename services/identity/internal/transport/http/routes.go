@@ -7,7 +7,7 @@ import (
 func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("POST /identity/register",      h.Register_)
 	mux.HandleFunc("POST /identity/verify-otp",    h.VerifyOTP_)
-	mux.HandleFunc("POST /identity/set-pin",       h.SetPIN_stub)
+	mux.HandleFunc("POST /identity/set-pin",       h.SetPIN_)
 	mux.HandleFunc("POST /identity/login",         h.Login_)
 	mux.HandleFunc("POST /identity/token/refresh", h.TokenRefresh)
 	mux.HandleFunc("POST /identity/kyc/upgrade",   h.KYCUpgrade_)

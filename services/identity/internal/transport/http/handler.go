@@ -298,7 +298,7 @@ func (h *Handler) ChangePIN(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) SetPIN_stub(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) SetPIN_(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ChallengeToken string `json:"challenge_token"`
 		MSISDN         string `json:"msisdn"`

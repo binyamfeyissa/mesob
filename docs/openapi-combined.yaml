@@ -193,6 +193,70 @@ paths:
         "202":
           description: OTP sent
 
+  /identity/verify-otp:
+    servers:
+      - url: http://localhost:8001
+        description: Identity :8001
+    post:
+      tags: [Identity]
+      summary: Verify OTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [registration_id, otp]
+              properties:
+                registration_id: {type: string}
+                otp: {type: string}
+      responses:
+        "200":
+          description: OTP verified
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  verified: {type: boolean}
+                  next: {type: string}
+                  challenge_token: {type: string}
+
+  /identity/set-pin:
+    servers:
+      - url: http://localhost:8001
+        description: Identity :8001
+    post:
+      tags: [Identity]
+      summary: Set PIN and complete registration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_token, msisdn, pin, region_id, lang]
+              properties:
+                challenge_token: {type: string}
+                msisdn: {type: string, example: "+251912345678"}
+                pin: {type: string, example: "1234"}
+                region_id: {type: string, format: uuid}
+                lang: {type: string, enum: [am, om, ti, en]}
+      responses:
+        "200":
+          description: Registration complete
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_id: {type: string, format: uuid}
+                  status: {type: string}
+                  kyc_tier: {type: integer}
+                  access_token: {type: string}
+                  refresh_token: {type: string}
+                  expires_in: {type: integer}
+
   /identity/login:
     servers:
       - url: http://localhost:8001
