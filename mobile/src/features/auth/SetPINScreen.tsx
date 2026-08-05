@@ -6,10 +6,13 @@ import { storePin } from "../../utils/pin";
 
 interface SetPINScreenProps {
   challengeToken: string;
+  msisdn: string;
+  regionId: string;
+  lang: string;
   onSuccess: () => void;
 }
 
-export function SetPINScreen({ challengeToken, onSuccess }: SetPINScreenProps) {
+export function SetPINScreen({ challengeToken, msisdn, regionId, lang, onSuccess }: SetPINScreenProps) {
   const { setSession } = useAuthStore();
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -24,7 +27,13 @@ export function SetPINScreen({ challengeToken, onSuccess }: SetPINScreenProps) {
         data: { access_token: string; refresh_token: string; user_id: string; role: string; kyc_tier: number; wallet_account_id?: string };
       }>("/identity/set-pin", {
         method: "POST",
-        body: JSON.stringify({ challenge_token: challengeToken, pin }),
+        body: JSON.stringify({ 
+          challenge_token: challengeToken, 
+          msisdn, 
+          pin, 
+          region_id: regionId, 
+          lang 
+        }),
       });
       await storePin(pin);
       setSession({

@@ -796,9 +796,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [user_id]
+              required: [join_code]
               properties:
-                user_id: {type: string, format: uuid}
+                join_code: {type: string}
       responses:
         "201":
           description: Member added
@@ -1152,11 +1152,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [agent_id, amount_minor, idempotency_key]
+              required: [agent_id, amount_minor, second_authoriser_id]
               properties:
                 agent_id: {type: string, format: uuid}
                 amount_minor: {type: integer, format: int64}
-                idempotency_key: {type: string}
+                second_authoriser_id: {type: string, format: uuid}
       responses:
         "201":
           description: Settlement created
@@ -1194,10 +1194,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [resolution]
+              required: [resolution, second_authoriser_id]
               properties:
-                resolution: {type: string, enum: [REVERSE, UPHOLD]}
-                note: {type: string}
+                resolution: {type: string, enum: [REFUND, DENY]}
+                second_authoriser_id: {type: string, format: uuid}
+                reason: {type: string}
       responses:
         "200":
           description: Dispute resolved
@@ -1425,9 +1426,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [value]
+              required: [value, second_authoriser_id]
               properties:
                 value: {type: object}
+                second_authoriser_id: {type: string, format: uuid}
                 reason: {type: string}
       responses:
         "200":

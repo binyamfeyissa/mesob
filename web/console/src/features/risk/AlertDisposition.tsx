@@ -19,7 +19,7 @@ interface AlertDispositionProps {
   onDone: () => void;
 }
 
-type Disposition = "CLEAR" | "CONFIRM" | "ESCALATE_SAR";
+type Disposition = "FALSE_POSITIVE" | "TRUE_POSITIVE" | "ESCALATE";
 
 export function AlertDisposition({ alert, onDone }: AlertDispositionProps) {
   const [disposition, setDisposition] = useState<Disposition | null>(null);
@@ -65,14 +65,14 @@ export function AlertDisposition({ alert, onDone }: AlertDispositionProps) {
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => mutation.mutate("CLEAR")}
+          onClick={() => mutation.mutate("FALSE_POSITIVE")}
           disabled={mutation.isPending}
         >
           Clear
         </Button>
         <Button
           size="sm"
-          onClick={() => mutation.mutate("CONFIRM")}
+          onClick={() => mutation.mutate("TRUE_POSITIVE")}
           disabled={mutation.isPending}
         >
           Confirm Fraud
@@ -82,7 +82,7 @@ export function AlertDisposition({ alert, onDone }: AlertDispositionProps) {
           size="sm"
           onClick={() => {
             if (!note) { window.alert("A note is required for SAR escalation"); return; }
-            mutation.mutate("ESCALATE_SAR");
+            mutation.mutate("ESCALATE");
           }}
           disabled={mutation.isPending}
         >

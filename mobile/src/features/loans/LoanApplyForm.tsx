@@ -22,6 +22,7 @@ export function LoanApplyForm() {
       return;
     }
     setLoading(true);
+    const idemKey = generateCaptureKey();
     try {
       const res = await apiFetch<{
         data: {
@@ -36,11 +37,11 @@ export function LoanApplyForm() {
         "/loans/apply",
         {
           method: "POST",
-          headers: { "Idempotency-Key": generateCaptureKey() },
+          headers: { "Idempotency-Key": idemKey },
           body: JSON.stringify({
             amount_minor: Math.round(amount * 100),
             term_days: parseInt(termDays),
-            idempotency_key: generateCaptureKey(),
+            idempotency_key: idemKey,
           }),
         }
       );

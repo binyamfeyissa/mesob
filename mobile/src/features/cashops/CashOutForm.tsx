@@ -1,4 +1,4 @@
-import { View, Text, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Alert, ActivityIndicator, TextInput } from "react-native";
 import { useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
@@ -31,6 +31,7 @@ export function CashOutForm() {
       if (getAccessToken()) {
         await apiFetch("/agent/cash-out", {
           method: "POST",
+          headers: { "Idempotency-Key": captureKey },
           body: JSON.stringify({
             customer_msisdn: msisdn,
             amount_minor: amountMinor,

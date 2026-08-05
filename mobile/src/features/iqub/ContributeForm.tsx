@@ -14,12 +14,14 @@ export function ContributeForm({ groupId, cycleId, cycleMinor }: ContributeFormP
 
   const handleContribute = async () => {
     setLoading(true);
+    const idemKey = generateCaptureKey();
     try {
       const res = await apiFetch<{ data: { contribution_id: string; transaction_id: string; cycle_status: string } }>(
         `/iqub/groups/${groupId}/contribute`,
         {
           method: "POST",
-          body: JSON.stringify({ cycle_id: cycleId, idempotency_key: generateCaptureKey() }),
+          headers: { "Idempotency-Key": idemKey },
+          body: JSON.stringify({ cycle_id: cycleId, idempotency_key: idemKey }),
         }
       );
       Alert.alert("Contributed!", `Cycle status: ${res.data.cycle_status}`);

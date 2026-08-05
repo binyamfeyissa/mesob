@@ -9,6 +9,7 @@ interface IqubGroup {
   name: string;
   cycle_minor: number;
   frequency: string;
+  member_limit: number;
   cycle: { id: string; number: number; paid: number; total: number; next_payout_member: string; due_date: string };
 }
 

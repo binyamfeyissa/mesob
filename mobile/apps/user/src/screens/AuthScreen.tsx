@@ -15,6 +15,9 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   const [step, setStep] = useState<Step>("login");
   const [registrationId, setRegistrationId] = useState("");
   const [challengeToken, setChallengeToken] = useState("");
+  const [msisdn, setMsisdn] = useState("");
+  const [regionId, setRegionId] = useState("");
+  const [lang, setLang] = useState("am");
 
   return (
     <View style={styles.container}>
@@ -22,13 +25,27 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
         <LoginScreen onSuccess={onAuthenticated} onRegister={() => setStep("register")} />
       )}
       {step === "register" && (
-        <RegisterScreen onSuccess={(rid) => { setRegistrationId(rid); setStep("otp"); }} />
+        <RegisterScreen 
+          onSuccess={(rid, m, r, l) => { 
+            setRegistrationId(rid); 
+            setMsisdn(m);
+            setRegionId(r);
+            setLang(l);
+            setStep("otp"); 
+          }} 
+        />
       )}
       {step === "otp" && (
         <OTPScreen registrationId={registrationId} onSuccess={(ct) => { setChallengeToken(ct); setStep("setpin"); }} />
       )}
       {step === "setpin" && (
-        <SetPINScreen challengeToken={challengeToken} onSuccess={onAuthenticated} />
+        <SetPINScreen 
+          challengeToken={challengeToken} 
+          msisdn={msisdn}
+          regionId={regionId}
+          lang={lang}
+          onSuccess={onAuthenticated} 
+        />
       )}
     </View>
   );

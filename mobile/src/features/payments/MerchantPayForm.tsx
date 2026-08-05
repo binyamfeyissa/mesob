@@ -7,7 +7,6 @@ import { verifyPin } from "../../utils/pin";
 export function MerchantPayForm() {
   const [merchantId, setMerchantId] = useState("");
   const [amountETB, setAmountETB] = useState("");
-  const [ref, setRef] = useState("");
   const [pin, setPin] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -23,20 +22,22 @@ export function MerchantPayForm() {
       return;
     }
     setLoading(true);
+    const idemKey = generateCaptureKey();
     try {
       const res = await apiFetch<{ data: { transaction_id: string; status: string; receipt_ref: string } }>(
         "/payments/merchant",
         {
           method: "POST",
+          headers: { "Idempotency-Key": idemKey },
           body: JSON.stringify({
             merchant_id: merchantId,
             amount_minor: Math.round(amount * 100),
-            idempotency_key: generateCaptureKey(),
+            idempotency_key: idemKey, // also sending in body as per OpenAPI schema
           }),
         }
       );
       Alert.alert("Paid", `Receipt: ${res.data.receipt_ref}`);
-      setMerchantId(""); setAmountETB(""); setRef(""); setPin("");
+      setMerchantId(""); setAmountETB(""); setPin("");
     } catch (e: any) {
       Alert.alert("Payment failed", e.message);
     } finally {
@@ -51,8 +52,6 @@ export function MerchantPayForm() {
       <TextInput style={styles.input} value={merchantId} onChangeText={setMerchantId} placeholder="Merchant ID" accessibilityLabel="Merchant ID" />
       <Text style={styles.label}>Amount (ETB)</Text>
       <TextInput style={styles.input} value={amountETB} onChangeText={setAmountETB} keyboardType="decimal-pad" placeholder="0.00" accessibilityLabel="Amount" />
-      <Text style={styles.label}>Reference / Order #</Text>
-      <TextInput style={styles.input} value={ref} onChangeText={setRef} placeholder="Order reference" accessibilityLabel="Order reference" />
       <Text style={styles.label}>Your PIN</Text>
       <TextInput style={styles.input} value={pin} onChangeText={setPin} keyboardType="number-pad" secureTextEntry maxLength={6} placeholder="••••" accessibilityLabel="PIN" />
       <TouchableOpacity style={[styles.btn, loading && styles.disabled]} onPress={handlePay} disabled={loading} accessibilityRole="button">

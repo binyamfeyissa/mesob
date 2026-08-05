@@ -26,6 +26,7 @@ export function CashInForm() {
       if (getAccessToken()) {
         await apiFetch("/agent/cash-in", {
           method: "POST",
+          headers: { "Idempotency-Key": captureKey },
           body: JSON.stringify({
             customer_msisdn: msisdn,
             amount_minor: amountMinor,

@@ -29,6 +29,7 @@ export function P2PForm() {
         "/payments/p2p",
         {
           method: "POST",
+          headers: { "Idempotency-Key": idempotencyKey },
           body: JSON.stringify({
             to_msisdn: toMsisdn,
             amount_minor: Math.round(amount * 100),

@@ -23,17 +23,19 @@ export function BillPayForm() {
       return;
     }
     setLoading(true);
+    const idemKey = generateCaptureKey();
     try {
       // Bill payment holds PENDING until biller confirms — never optimistically completed
       const res = await apiFetch<{ data: { transaction_id: string; status: string; biller_ref: string } }>(
         "/payments/bill",
         {
           method: "POST",
+          headers: { "Idempotency-Key": idemKey },
           body: JSON.stringify({
             biller_id: billerId,
             reference: accountRef,
             amount_minor: Math.round(amount * 100),
-            idempotency_key: generateCaptureKey(),
+            idempotency_key: idemKey, // also sending in body as per OpenAPI schema
           }),
         }
       );

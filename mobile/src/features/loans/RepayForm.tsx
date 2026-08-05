@@ -26,14 +26,16 @@ export function RepayForm({ loanId, outstandingMinor }: RepayFormProps) {
       return;
     }
     setLoading(true);
+    const idemKey = generateCaptureKey();
     try {
       const res = await apiFetch<{ data: { loan_id: string; outstanding_minor: number; status: string } }>(
         `/loans/${loanId}/repay`,
         {
           method: "POST",
+          headers: { "Idempotency-Key": idemKey },
           body: JSON.stringify({
             amount_minor: Math.round(amount * 100),
-            idempotency_key: generateCaptureKey(),
+            idempotency_key: idemKey,
           }),
         }
       );

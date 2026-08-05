@@ -14,12 +14,14 @@ export function PayPremiumForm({ groupId, premiumMinor, period }: PayPremiumForm
 
   const handlePay = async () => {
     setLoading(true);
+    const idemKey = generateCaptureKey();
     try {
       const res = await apiFetch<{ data: { premium_id: string; transaction_id: string; coverage: string } }>(
         `/iddir/groups/${groupId}/premium`,
         {
           method: "POST",
-          body: JSON.stringify({ period, idempotency_key: generateCaptureKey() }),
+          headers: { "Idempotency-Key": idemKey },
+          body: JSON.stringify({ period, idempotency_key: idemKey }),
         }
       );
       Alert.alert("Premium paid", `Coverage: ${res.data.coverage}`);
