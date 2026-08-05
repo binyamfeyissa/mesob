@@ -14,7 +14,9 @@ build:
 test:
 	@for svc in $(SERVICES); do \
 		echo "Testing $$svc..."; \
-		(cd services/$$svc && go test ./internal/domain/... ./internal/app/...); \
+		(cd services/$$svc && \
+		if [ -d "./internal/domain" ]; then go test ./internal/domain/...; fi && \
+		if [ -d "./internal/app" ]; then go test ./internal/app/...; fi); \
 	done
 
 proto:
