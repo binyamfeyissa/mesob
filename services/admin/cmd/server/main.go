@@ -33,6 +33,12 @@ func main() {
 		defer pool.Close()
 	}
 
+	identityPool, _ := pgxpool.New(ctx, cfg.IdentityDBURL)
+	if identityPool != nil { defer identityPool.Close() }
+	
+	ledgerPool, _ := pgxpool.New(ctx, cfg.LedgerDBURL)
+	if ledgerPool != nil { defer ledgerPool.Close() }
+
 	var configRepo *postgres.ConfigRepo
 	var flagRepo *postgres.FlagRepo
 	var auditRepo *postgres.AuditRepo
@@ -50,6 +56,10 @@ func main() {
 		UpdateFlag: &app.UpdateFlagUseCase{
 			Flags: flagRepo,
 			Audit: auditRepo,
+		},
+		Metrics: &postgres.MetricsRepo{
+			IdentityDB: identityPool,
+			LedgerDB:   ledgerPool,
 		},
 	}
 

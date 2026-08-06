@@ -1,31 +1,39 @@
-import { View, Text, TouchableOpacity, StyleSheet, Alert, ActivityIndicator, TextInput } from "react-native";
+import { View, Text, TextInput, StyleSheet, Alert, Dimensions } from "react-native";
 import { useState } from "react";
-import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { generateCaptureKey } from "../../sync/idempotency";
 import { operationQueue } from "../../sync/queue";
 import { apiFetch, getAccessToken } from "../../api/client";
-import { colors, spacing, radius, shadow, typography } from "../../theme/tokens";
-
-const AGENT_PRIMARY = "#16A34A";
+import { colors, spacing, radius, typography } from "../../theme/tokens";
+import { CustomNumpad } from "../../components/CustomNumpad";
+import { SwipeToConfirm } from "../../components/SwipeToConfirm";
 
 export function CashOutForm() {
-  const [step, setStep] = useState<1 | 2>(1);
   const [msisdn, setMsisdn] = useState("");
   const [amountETB, setAmountETB] = useState("");
   const [loading, setLoading] = useState(false);
-  const [captureKey] = useState(() => generateCaptureKey());
 
-  const handleNext = () => {
-    const amount = parseFloat(amountETB);
-    if (!msisdn) { Alert.alert("Enter customer phone number"); return; }
-    if (isNaN(amount) || amount <= 0) { Alert.alert("Enter a valid amount"); return; }
-    setStep(2);
+  const handleNumpadPress = (val: string) => {
+    if (val === "." && amountETB.includes(".")) return;
+    if (amountETB === "0" && val !== ".") {
+      setAmountETB(val);
+    } else {
+      setAmountETB((prev) => prev + val);
+    }
   };
 
-  const handleConfirm = async () => {
+  const handleBackspace = () => {
+    setAmountETB((prev) => prev.slice(0, -1));
+  };
+
+  const handleSubmit = async () => {
+    const amount = parseFloat(amountETB);
+    if (!msisdn || isNaN(amount) || amount <= 0) {
+      Alert.alert("Invalid input", "Enter a valid phone number and amount.");
+      return;
+    }
     setLoading(true);
-    const amountMinor = Math.round(parseFloat(amountETB) * 100);
+    const captureKey = generateCaptureKey();
+    const amountMinor = Math.round(amount * 100);
 
     try {
       if (getAccessToken()) {
@@ -48,8 +56,9 @@ export function CashOutForm() {
         });
         Alert.alert("Saved Offline", `Cash-out saved. Sync when back online.`);
       }
-      setMsisdn(""); setAmountETB(""); setStep(1);
-    } catch {
+      setMsisdn("");
+      setAmountETB("");
+    } catch (e: unknown) {
       operationQueue.enqueue({
         id: captureKey,
         type: "CASH_OUT",
@@ -57,7 +66,8 @@ export function CashOutForm() {
         capturedAt: new Date().toISOString(),
       });
       Alert.alert("Saved Offline", `Couldn't reach server. Cash-out saved for sync.`);
-      setMsisdn(""); setAmountETB(""); setStep(1);
+      setMsisdn("");
+      setAmountETB("");
     } finally {
       setLoading(false);
     }
@@ -65,11 +75,16 @@ export function CashOutForm() {
 
   return (
     <View style={styles.wrapper}>
-      {step === 1 ? (
-        <View style={[styles.card, shadow.sm]}>
-          <Text style={styles.title}>Cash Out</Text>
-          <Text style={styles.subtitle}>Withdraw cash from a customer wallet</Text>
+      {/* Absolute Dark Header matching the app's aesthetic */}
+      <View style={styles.absoluteHeader} />
 
+      <View style={styles.header}>
+        <Text style={styles.title}>Cash Out</Text>
+        <Text style={styles.subtitle}>Withdraw cash from customer wallet</Text>
+      </View>
+
+      <View style={styles.content}>
+        <View style={styles.inputCard}>
           <Text style={styles.label}>Customer Phone</Text>
           <View style={styles.inputWrapper}>
             <TextInput
@@ -82,80 +97,99 @@ export function CashOutForm() {
               accessibilityLabel="Customer phone number"
             />
           </View>
-
-          <Text style={[styles.label, { marginTop: spacing.md }]}>Amount (ETB)</Text>
-          <View style={styles.inputWrapper}>
-            <TextInput
-              style={styles.input}
-              value={amountETB}
-              onChangeText={setAmountETB}
-              keyboardType="decimal-pad"
-              placeholder="0.00"
-              placeholderTextColor={colors.textTertiary}
-              accessibilityLabel="Amount in Ethiopian Birr"
-            />
-          </View>
-
-          <TouchableOpacity style={styles.btn} onPress={handleNext} accessibilityRole="button">
-            <Text style={styles.btnText}>Next →</Text>
-          </TouchableOpacity>
         </View>
-      ) : (
-        <View style={[styles.card, shadow.sm]}>
-          <TouchableOpacity style={styles.backRow} onPress={() => setStep(1)} accessibilityRole="button">
-            <HugeiconsIcon icon={ArrowLeft01Icon} size={18} color={AGENT_PRIMARY} strokeWidth={2} />
-            <Text style={styles.backText}>Back</Text>
-          </TouchableOpacity>
 
-          <Text style={styles.title}>Confirm Cash Out</Text>
-          <Text style={styles.subtitle}>
-            Verify details with the customer before confirming.
-          </Text>
-
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Phone</Text>
-            <Text style={styles.summaryValue}>{msisdn}</Text>
+        <View style={styles.amountDisplay}>
+          <Text style={styles.amountLabel}>AMOUNT TO WITHDRAW</Text>
+          <View style={styles.amountRow}>
+            <Text style={styles.amountValue}>{amountETB || "0"}</Text>
+            <Text style={styles.currency}>ETB</Text>
           </View>
-          <View style={[styles.summaryRow, styles.summaryBorder]}>
-            <Text style={styles.summaryLabel}>Amount</Text>
-            <Text style={styles.summaryValue}>{amountETB} ETB</Text>
-          </View>
-
-          <TouchableOpacity
-            style={[styles.btn, { marginTop: spacing.lg }, loading && styles.btnDisabled]}
-            onPress={handleConfirm}
-            disabled={loading}
-            accessibilityRole="button"
-          >
-            {loading ? <ActivityIndicator color="#FFF" /> : <Text style={styles.btnText}>Confirm Cash Out</Text>}
-          </TouchableOpacity>
         </View>
-      )}
+
+        <CustomNumpad onPressNumber={handleNumpadPress} onPressBackspace={handleBackspace} />
+
+        <View style={styles.swipeWrapper}>
+          <SwipeToConfirm onConfirm={handleSubmit} loading={loading} title="Swipe to Cash Out" />
+        </View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: { paddingHorizontal: spacing.md },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg },
-  title: { ...typography.heading, marginBottom: 4 },
-  subtitle: { fontSize: 13, color: colors.textSecondary, marginBottom: spacing.xl },
+  wrapper: { flex: 1, backgroundColor: colors.bgLight },
+  absoluteHeader: {
+    position: "absolute",
+    top: -100, // Extend up to cover safe area
+    left: 0,
+    right: 0,
+    height: Dimensions.get("window").height * 0.45,
+    backgroundColor: colors.primaryDark,
+    borderBottomLeftRadius: 40,
+    borderBottomRightRadius: 40,
+  },
+  header: {
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.xxl,
+    alignItems: "center",
+  },
+  title: { ...typography.title, color: colors.textInverse, marginBottom: 4 },
+  subtitle: { fontSize: 14, color: colors.textMutedInverse },
+  
+  content: {
+    paddingHorizontal: spacing.lg,
+    alignItems: "center",
+  },
+  inputCard: {
+    width: "100%",
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    marginBottom: spacing.xl,
+  },
   label: { ...typography.captionBold, color: colors.textSecondary, marginBottom: spacing.sm },
   inputWrapper: {
-    borderWidth: 1.5, borderColor: colors.border, borderRadius: radius.md,
-    backgroundColor: colors.surface, paddingHorizontal: spacing.md, height: 54, justifyContent: "center",
+    borderBottomWidth: 1,
+    borderColor: colors.border,
+    paddingBottom: spacing.sm,
   },
-  input: { fontSize: 16, color: colors.text },
-  btn: {
-    backgroundColor: AGENT_PRIMARY, borderRadius: radius.md,
-    height: 54, alignItems: "center", justifyContent: "center", marginTop: spacing.lg, ...shadow.md,
+  input: { fontSize: 18, color: colors.textPrimary, fontWeight: "500" },
+
+  amountDisplay: {
+    alignItems: "center",
+    marginBottom: spacing.lg,
   },
-  btnDisabled: { opacity: 0.55 },
-  btnText: { color: "#FFF", fontWeight: "700", fontSize: 16 },
-  backRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs, marginBottom: spacing.md },
-  backText: { color: AGENT_PRIMARY, fontWeight: "600", fontSize: 14 },
-  summaryRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: spacing.sm },
-  summaryBorder: { borderTopWidth: 1, borderTopColor: colors.divider },
-  summaryLabel: { fontSize: 13, color: colors.textSecondary },
-  summaryValue: { fontSize: 13, fontWeight: "600", color: colors.text },
+  amountLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: colors.textSecondary,
+    letterSpacing: 1,
+    marginBottom: spacing.sm,
+  },
+  amountRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: spacing.sm,
+  },
+  amountValue: {
+    fontSize: 56,
+    fontWeight: "900",
+    color: colors.textPrimary,
+    letterSpacing: -2,
+    lineHeight: 64,
+  },
+  currency: {
+    fontSize: 20,
+    fontWeight: "700",
+    color: colors.textSecondary,
+    paddingBottom: 8,
+  },
+  
+  swipeWrapper: {
+    width: "100%",
+    marginTop: spacing.xl,
+    paddingHorizontal: spacing.xl,
+  },
 });

@@ -27,7 +27,7 @@ export function AmountInput({
           onChangeText={onChangeText}
           keyboardType="decimal-pad"
           placeholder="0.00"
-          placeholderTextColor={colors.textTertiary}
+          placeholderTextColor={colors.textMutedInverse}
           accessibilityLabel={accessibilityLabel ?? label}
         />
       </View>
@@ -36,28 +36,29 @@ export function AmountInput({
 }
 
 const styles = StyleSheet.create({
-  wrapper: { marginBottom: spacing.md },
-  label: { ...typography.captionBold, marginBottom: spacing.sm },
+  wrapper: { 
+    marginBottom: spacing.md,
+    backgroundColor: colors.surfaceTranslucent,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  label: { 
+    ...typography.captionBold, 
+    color: colors.textPrimary,
+    marginBottom: spacing.xs,
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.md,
-    height: 54,
   },
   currency: {
-    fontSize: 15,
+    ...typography.heading,
     color: colors.textSecondary,
     marginRight: spacing.sm,
-    fontWeight: "600",
   },
   input: {
     flex: 1,
-    fontSize: 20,
-    color: colors.text,
-    fontWeight: "600",
+    ...typography.heading,
+    color: colors.textPrimary,
   },
 });

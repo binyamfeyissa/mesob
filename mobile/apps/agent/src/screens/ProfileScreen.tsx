@@ -1,7 +1,8 @@
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, ActivityIndicator } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { AgentHeader } from "../../../../src/components/AgentHeader";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Logout01Icon, UserCircleIcon, Location01Icon, Wallet01Icon, ArrowReloadHorizontalIcon } from "@hugeicons/core-free-icons";
 import { useAuthStore } from "../../../../src/lib/authStore";
@@ -75,9 +76,10 @@ export function ProfileScreen() {
     : "—";
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.root}>
+      <AgentHeader title="Profile & Settings" />
       <ScrollView
-        contentContainerStyle={{ paddingBottom: TAB_BAR_TOTAL_HEIGHT + 16 }}
+        contentContainerStyle={{ paddingBottom: TAB_BAR_TOTAL_HEIGHT + 32, paddingTop: spacing.md }}
         showsVerticalScrollIndicator={false}
       >
         {/* Avatar + name card */}
@@ -123,7 +125,7 @@ export function ProfileScreen() {
           <Text style={styles.logoutText}>Log Out</Text>
         </TouchableOpacity>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -152,7 +154,8 @@ function Divider() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: colors.bgLight },
+  content: { paddingHorizontal: spacing.lg },
 
   heroCard: {
     margin: spacing.md,

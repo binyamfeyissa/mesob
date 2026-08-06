@@ -66,6 +66,7 @@ func main() {
 		"/v1/branch/":    cfg.BranchURL,
 		"/v1/admin/":     cfg.AdminURL,
 		"/v1/ussd/":      cfg.UssdURL,
+		"/v1/fraud/":     cfg.FraudURL,
 	}
 
 	for prefix, upstream := range routes {

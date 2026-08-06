@@ -3,8 +3,8 @@ import { useState } from "react";
 import { useRouter } from "expo-router";
 import { operationQueue, type QueuedOperation } from "../../sync/queue";
 import { colors, spacing, radius, shadow, typography } from "../../theme/tokens";
-
-const PRIMARY = "#16A34A";
+import { HugeiconsIcon } from "@hugeicons/react-native";
+import { ArrowReloadHorizontalIcon, TickDouble01Icon, Alert01Icon, CloudDataSyncIcon } from "@hugeicons/core-free-icons";
 
 function formatOp(op: QueuedOperation): string {
   const msisdn = (op.payload as any).customer_msisdn ?? "";
@@ -14,11 +14,12 @@ function formatOp(op: QueuedOperation): string {
   return [label, msisdn, etb].filter(Boolean).join(" · ");
 }
 
-function statusColor(status: QueuedOperation["status"]): string {
+function statusConfig(status: QueuedOperation["status"]) {
   switch (status) {
-    case "PENDING":  return colors.warning;
-    case "SYNCED":   return colors.success;
-    case "REJECTED": return colors.error;
+    case "PENDING":  return { color: colors.warning, icon: CloudDataSyncIcon, label: "PENDING" };
+    case "SYNCED":   return { color: colors.success, icon: TickDouble01Icon, label: "SYNCED" };
+    case "REJECTED": return { color: colors.error, icon: Alert01Icon, label: "REJECTED" };
+    default:         return { color: colors.textSecondary, icon: CloudDataSyncIcon, label: status };
   }
 }
 
@@ -56,6 +57,7 @@ export function SyncStatus() {
             onPress={() => router.push("/(tabs)/sync-progress")}
             accessibilityRole="button"
           >
+            <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={16} color="#FFF" />
             <Text style={styles.syncBtnText}>Sync Now</Text>
           </TouchableOpacity>
         )}
@@ -63,53 +65,57 @@ export function SyncStatus() {
 
       {/* Queue list */}
       {ops.length === 0 ? (
-        <View style={[styles.emptyCard, shadow.sm]}>
+        <View style={styles.emptyCard}>
+          <HugeiconsIcon icon={TickDouble01Icon} size={48} color={colors.primaryLight} strokeWidth={1.5} />
           <Text style={styles.emptyText}>All caught up</Text>
           <Text style={styles.emptySubtext}>No pending or rejected operations.</Text>
         </View>
       ) : (
         <View style={styles.list}>
           {ops.map((item) => {
-            const color = statusColor(item.status);
+            const config = statusConfig(item.status);
             return (
-              <View key={item.id} style={[styles.row, shadow.sm]}>
-                <View style={styles.rowLeft}>
-                  <Text style={styles.opType}>{formatOp(item)}</Text>
-                  <Text style={styles.capturedAt}>
-                    {new Date(item.capturedAt).toLocaleString()}
-                  </Text>
-                  {item.syncError ? (
-                    <Text style={styles.errorText} numberOfLines={2}>
-                      {item.syncError}
+              <View key={item.id} style={styles.row}>
+                <View style={styles.rowContent}>
+                  <View style={styles.rowLeft}>
+                    <Text style={styles.opType}>{formatOp(item)}</Text>
+                    <Text style={styles.capturedAt}>
+                      {new Date(item.capturedAt).toLocaleString()}
                     </Text>
-                  ) : null}
-                </View>
-
-                <View style={styles.rowRight}>
-                  <View style={[styles.badge, { backgroundColor: color + "20" }]}>
-                    <Text style={[styles.badgeText, { color }]}>{item.status}</Text>
+                    {item.syncError ? (
+                      <Text style={styles.errorText} numberOfLines={2}>
+                        {item.syncError}
+                      </Text>
+                    ) : null}
                   </View>
 
-                  {item.status === "REJECTED" && (
-                    <View style={styles.actionRow}>
-                      <TouchableOpacity onPress={() => handleRetry(item.id)} style={styles.actionBtn}>
-                        <Text style={[styles.actionText, { color: PRIMARY }]}>Retry</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity onPress={() => {
-                        Alert.alert(
-                          "Dismiss",
-                          "Remove this rejected operation from the queue?",
-                          [
-                            { text: "Cancel", style: "cancel" },
-                            { text: "Dismiss", style: "destructive", onPress: () => handleDismiss(item.id) },
-                          ]
-                        );
-                      }} style={styles.actionBtn}>
-                        <Text style={[styles.actionText, { color: colors.error }]}>Dismiss</Text>
-                      </TouchableOpacity>
+                  <View style={styles.rowRight}>
+                    <View style={[styles.badge, { backgroundColor: config.color + "18", borderColor: config.color + "40" }]}>
+                      <HugeiconsIcon icon={config.icon} size={12} color={config.color} strokeWidth={2} />
+                      <Text style={[styles.badgeText, { color: config.color }]}>{config.label}</Text>
                     </View>
-                  )}
+                  </View>
                 </View>
+
+                {item.status === "REJECTED" && (
+                  <View style={styles.actionRow}>
+                    <TouchableOpacity onPress={() => handleRetry(item.id)} style={[styles.actionBtn, { backgroundColor: colors.primary + "18" }]}>
+                      <Text style={[styles.actionText, { color: colors.primary }]}>Retry Sync</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => {
+                      Alert.alert(
+                        "Dismiss",
+                        "Remove this rejected operation from the queue?",
+                        [
+                          { text: "Cancel", style: "cancel" },
+                          { text: "Dismiss", style: "destructive", onPress: () => handleDismiss(item.id) },
+                        ]
+                      );
+                    }} style={[styles.actionBtn, { backgroundColor: colors.error + "18" }]}>
+                      <Text style={[styles.actionText, { color: colors.error }]}>Dismiss</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </View>
             );
           })}
@@ -120,7 +126,7 @@ export function SyncStatus() {
 }
 
 const styles = StyleSheet.create({
-  wrapper: { paddingHorizontal: spacing.md },
+  wrapper: { width: "100%" },
 
   pageHeader: {
     flexDirection: "row", justifyContent: "space-between",
@@ -130,35 +136,45 @@ const styles = StyleSheet.create({
   pageSubtitle: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
 
   syncBtn: {
-    backgroundColor: PRIMARY, borderRadius: radius.md,
-    paddingHorizontal: spacing.lg, height: 40,
-    alignItems: "center", justifyContent: "center", ...shadow.sm,
+    backgroundColor: colors.primaryDark, borderRadius: radius.pill,
+    paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
+    alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 6, ...shadow.sm,
   },
-  syncBtnText: { color: "#FFF", fontWeight: "600", fontSize: 14 },
+  syncBtnText: { color: "#FFF", fontWeight: "700", fontSize: 13 },
 
   emptyCard: {
-    backgroundColor: colors.surface, borderRadius: radius.lg,
-    padding: spacing.xl, alignItems: "center",
+    backgroundColor: colors.surface, borderRadius: radius.xl,
+    padding: spacing.xxl, alignItems: "center", justifyContent: "center",
+    borderWidth: 1, borderColor: colors.borderTranslucent,
+    ...shadow.card,
   },
-  emptyText: { fontSize: 15, fontWeight: "600", color: colors.text, marginBottom: 4 },
-  emptySubtext: { fontSize: 13, color: colors.textTertiary },
+  emptyText: { fontSize: 18, fontWeight: "700", color: colors.textPrimary, marginTop: spacing.md, marginBottom: 4 },
+  emptySubtext: { fontSize: 14, color: colors.textSecondary },
 
-  list: { gap: spacing.sm },
+  list: { gap: spacing.md },
   row: {
-    flexDirection: "row", justifyContent: "space-between",
-    alignItems: "flex-start",
-    backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.md,
+    backgroundColor: colors.surface, borderRadius: radius.lg,
+    padding: spacing.lg,
+    borderWidth: 1, borderColor: colors.borderTranslucent,
+    ...shadow.card,
+  },
+  rowContent: {
+    flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start",
   },
   rowLeft: { flex: 1, marginRight: spacing.sm },
-  rowRight: { alignItems: "flex-end", gap: 6 },
-  opType: { fontSize: 14, fontWeight: "600", color: colors.text },
-  capturedAt: { fontSize: 11, color: colors.textTertiary, marginTop: 2 },
-  errorText: { fontSize: 12, color: colors.error, marginTop: 4, lineHeight: 16 },
+  rowRight: { alignItems: "flex-end" },
+  opType: { fontSize: 16, fontWeight: "700", color: colors.textPrimary },
+  capturedAt: { fontSize: 12, color: colors.textSecondary, marginTop: 4 },
+  errorText: { fontSize: 13, color: colors.error, marginTop: 8, lineHeight: 18, backgroundColor: colors.error + "10", padding: 8, borderRadius: 8 },
 
-  badge: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 },
-  badgeText: { fontSize: 11, fontWeight: "700" },
+  badge: { 
+    flexDirection: "row", alignItems: "center", gap: 4,
+    borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4,
+    borderWidth: 1,
+  },
+  badgeText: { fontSize: 11, fontWeight: "800", letterSpacing: 0.5 },
 
-  actionRow: { flexDirection: "row", gap: 8 },
-  actionBtn: { paddingVertical: 2 },
-  actionText: { fontSize: 12, fontWeight: "600" },
+  actionRow: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.lg, borderTopWidth: 1, borderTopColor: colors.borderTranslucent, paddingTop: spacing.md },
+  actionBtn: { paddingVertical: 8, paddingHorizontal: 16, borderRadius: radius.md, flex: 1, alignItems: "center" },
+  actionText: { fontSize: 14, fontWeight: "700" },
 });

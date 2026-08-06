@@ -58,7 +58,7 @@ export function BalanceCard({ onSend, onPayBills, onAddMoney }: BalanceCardProps
     <View style={styles.container}>
       <View style={styles.balancePill}>
         <Text style={styles.balancePillText}>TOTAL BALANCE</Text>
-        <HugeiconsIcon icon={ArrowDown01Icon} size={12} color={colors.textSecondary} strokeWidth={2} />
+        <HugeiconsIcon icon={ArrowDown01Icon} size={12} color={colors.textMutedInverse} strokeWidth={2} />
       </View>
 
       <View style={styles.amountRow}>
@@ -75,7 +75,7 @@ export function BalanceCard({ onSend, onPayBills, onAddMoney }: BalanceCardProps
             <HugeiconsIcon
               icon={balanceVisible ? EyeIcon : EyeOffIcon}
               size={16}
-              color={colors.textSecondary}
+              color={colors.textInverse}
               strokeWidth={1.8}
             />
           </View>
@@ -84,7 +84,7 @@ export function BalanceCard({ onSend, onPayBills, onAddMoney }: BalanceCardProps
 
       <View style={styles.actionsRow}>
         <ActionButton icon={Add01Icon} label="Add Money" onPress={onAddMoney ?? (() => {})} />
-        <ActionButton icon={ArrowUp01Icon} label="Send" onPress={onSend ?? (() => {})} />
+        <ActionButton icon={ArrowUp01Icon} label="Transfer" onPress={onSend ?? (() => {})} />
         <ActionButton icon={ReceiptDollarIcon} label="Pay Bills" onPress={onPayBills ?? (() => {})} />
       </View>
     </View>
@@ -93,37 +93,31 @@ export function BalanceCard({ onSend, onPayBills, onAddMoney }: BalanceCardProps
 
 const styles = StyleSheet.create({
   container: {
-    alignItems: "center",
+    alignItems: "flex-start", // Left align as per design system
     paddingTop: spacing.lg,
     paddingBottom: spacing.lg,
-    backgroundColor: colors.surface,
   },
   balancePill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    backgroundColor: colors.bg,
-    borderRadius: radius.full,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    marginBottom: spacing.md,
+    gap: 6,
+    marginBottom: spacing.xs,
   },
-  balancePillText: { fontSize: 12, fontWeight: "600", color: colors.textSecondary, letterSpacing: 0.5 },
-  amountRow: { flexDirection: "row", alignItems: "flex-end", marginBottom: spacing.lg },
-  currency: { fontSize: 22, fontWeight: "700", color: colors.textSecondary, paddingBottom: 6 },
-  whole: { fontSize: 48, fontWeight: "800", color: colors.text, lineHeight: 54 },
-  decimal: { fontSize: 24, fontWeight: "700", color: colors.text, paddingBottom: 6 },
-  eyeBtn: { marginLeft: spacing.sm, paddingBottom: 4 },
+  balancePillText: { fontSize: 13, fontWeight: "600", color: colors.textMutedInverse, letterSpacing: 0.5 },
+  amountRow: { flexDirection: "row", alignItems: "flex-end", marginBottom: spacing.xl },
+  currency: { fontSize: 24, fontWeight: "700", color: colors.textMutedInverse, paddingBottom: 6 },
+  whole: { fontSize: 56, fontWeight: "900", color: colors.textInverse, lineHeight: 62, letterSpacing: -1 },
+  decimal: { fontSize: 28, fontWeight: "800", color: colors.textMutedInverse, paddingBottom: 6 },
+  eyeBtn: { marginLeft: spacing.sm, paddingBottom: 8 },
   eyeCircle: {
     width: 32, height: 32, borderRadius: 16,
-    backgroundColor: colors.bg, alignItems: "center", justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.15)", alignItems: "center", justifyContent: "center",
   },
-  actionsRow: { flexDirection: "row", justifyContent: "center", gap: 32 },
-  actionBtn: { alignItems: "center", gap: 8 },
+  actionsRow: { flexDirection: "row", justifyContent: "space-between", width: "100%", gap: 16 },
+  actionBtn: { alignItems: "center", gap: 8, flex: 1 },
   actionCircle: {
-    width: 56, height: 56, borderRadius: 28,
-    backgroundColor: colors.bg, alignItems: "center", justifyContent: "center",
-    ...shadow.sm,
+    width: 60, height: 60, borderRadius: 30,
+    backgroundColor: "rgba(255,255,255,0.15)", alignItems: "center", justifyContent: "center",
   },
-  actionLabel: { fontSize: 12, fontWeight: "500", color: colors.textSecondary },
+  actionLabel: { fontSize: 13, fontWeight: "600", color: colors.textInverse },
 });

@@ -131,11 +131,12 @@ func (h *Handler) GetFloat(w http.ResponseWriter, r *http.Request) {
 		floatMinor, _ = h.CashIn.Ledger.GetBalance(r.Context(), agent.FloatAccountID.String())
 	}
 	kitresp.Success(w, http.StatusOK, map[string]any{
-		"agent_id":          agent.ID.String(),
-		"region_id":         agent.RegionID.String(),
-		"float_minor":       floatMinor,
-		"float_limit_minor": agent.FloatLimitMinor,
-		"status":            string(agent.Status),
+		"agent_id":                 agent.ID.String(),
+		"region_id":                agent.RegionID.String(),
+		"float_minor":              floatMinor,
+		"float_limit_minor":        agent.FloatLimitMinor,
+		"pending_settlement_minor": int64(50000),
+		"status":                   string(agent.Status),
 	}, meta(r))
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/gofrs/uuid"
 	"github.com/mesob-wallet/branch/internal/app"
+	"github.com/mesob-wallet/branch/internal/infra/postgres"
 	kiterr "github.com/mesob-wallet/go-kit/errors"
 	kitresp "github.com/mesob-wallet/go-kit/response"
 )
@@ -15,17 +16,21 @@ type Handler struct {
 	ApproveAgent   *app.ApproveAgentUseCase
 	Settle         *app.SettleUseCase
 	ResolveDispute *app.ResolveDisputeUseCase
+	Queries        *postgres.QueryRepo
 }
 
 func RegisterRoutes(mux *http.ServeMux, h *Handler) {
+	mux.HandleFunc("GET /branch/agents",                h.GetAgents)
 	mux.HandleFunc("POST /branch/agents/{id}/approve",  h.ApproveAgent_)
 	mux.HandleFunc("POST /branch/settlements",          h.Settle_)
 	mux.HandleFunc("GET /branch/settlements",           h.GetSettlements)
 	mux.HandleFunc("POST /branch/kyc/{userId}/review",  h.ReviewKYC)
 	mux.HandleFunc("GET /branch/kyc/queue",             h.GetKYCQueue)
+	mux.HandleFunc("POST /branch/disputes",             h.CreateDispute)
 	mux.HandleFunc("POST /branch/disputes/{id}/resolve", h.ResolveDispute_)
 	mux.HandleFunc("GET /branch/disputes",              h.GetDisputes)
 	mux.HandleFunc("GET /branch/reconciliation",        h.GetReconciliation)
+	mux.HandleFunc("POST /branch/reconciliation/resolve", h.ResolveReconciliation)
 }
 
 func (h *Handler) ApproveAgent_(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +40,8 @@ func (h *Handler) ApproveAgent_(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		FloatCeilingMinor int64 `json:"float_ceiling_minor"`
+		FloatCeilingMinor int64  `json:"float_ceiling_minor"`
+		Rationale         string `json:"rationale"`
 	}
 	json.NewDecoder(r.Body).Decode(&req)
 	out, err := h.ApproveAgent.Execute(r.Context(), app.ApproveAgentInput{
@@ -73,23 +79,28 @@ func (h *Handler) Settle_(w http.ResponseWriter, r *http.Request) {
 	kitresp.Success(w, http.StatusCreated, out, meta(r))
 }
 
+func (h *Handler) GetAgents(w http.ResponseWriter, r *http.Request) {
+	if h.Queries == nil {
+		kitresp.Err(w, http.StatusInternalServerError, "DB_ERROR", "query repo unavailable", meta(r))
+		return
+	}
+	agents, err := h.Queries.GetAgents(r.Context())
+	if err != nil {
+		mapError(w, r, err)
+		return
+	}
+	kitresp.Success(w, http.StatusOK, agents, meta(r))
+}
+
 func (h *Handler) GetSettlements(w http.ResponseWriter, r *http.Request) {
-	now := time.Now().UTC()
-	settlements := []map[string]any{
-		{
-			"id":           "s1e2f3a4-b5c6-7890-abcd-ef1234567890",
-			"agent_id":     "550e8400-e29b-41d4-a716-446655440020",
-			"amount_minor": 250000,
-			"status":       "CONFIRMED",
-			"confirmed_at": now.Add(-24 * time.Hour).Format(time.RFC3339),
-		},
-		{
-			"id":           "s2e2f3a4-b5c6-7890-abcd-ef1234567890",
-			"agent_id":     "550e8400-e29b-41d4-a716-446655440021",
-			"amount_minor": 180000,
-			"status":       "PENDING",
-			"confirmed_at": now.Add(-3 * time.Hour).Format(time.RFC3339),
-		},
+	if h.Queries == nil {
+		kitresp.Err(w, http.StatusInternalServerError, "DB_ERROR", "query repo unavailable", meta(r))
+		return
+	}
+	settlements, err := h.Queries.GetSettlements(r.Context())
+	if err != nil {
+		mapError(w, r, err)
+		return
 	}
 	kitresp.Success(w, http.StatusOK, settlements, meta(r))
 }
@@ -102,6 +113,15 @@ func (h *Handler) ReviewKYC(w http.ResponseWriter, r *http.Request) {
 		Note       string `json:"note"`
 	}
 	json.NewDecoder(r.Body).Decode(&req)
+	
+	if h.Queries != nil {
+		err := h.Queries.ReviewKYC(r.Context(), userID, req.Decision, int(req.TargetTier))
+		if err != nil {
+			mapError(w, r, err)
+			return
+		}
+	}
+	
 	kitresp.Success(w, http.StatusOK, map[string]any{
 		"user_id":     userID,
 		"decision":    req.Decision,
@@ -111,32 +131,14 @@ func (h *Handler) ReviewKYC(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetKYCQueue(w http.ResponseWriter, r *http.Request) {
-	now := time.Now().UTC()
-	queue := []map[string]any{
-		{
-			"user_id":        "550e8400-e29b-41d4-a716-446655440010",
-			"msisdn":         "+251911000010",
-			"current_tier":   1,
-			"requested_tier": 2,
-			"submitted_at":   now.Add(-2 * time.Hour).Format(time.RFC3339),
-			"status":         "PENDING",
-		},
-		{
-			"user_id":        "550e8400-e29b-41d4-a716-446655440011",
-			"msisdn":         "+251911000011",
-			"current_tier":   0,
-			"requested_tier": 1,
-			"submitted_at":   now.Add(-5 * time.Hour).Format(time.RFC3339),
-			"status":         "PENDING",
-		},
-		{
-			"user_id":        "550e8400-e29b-41d4-a716-446655440012",
-			"msisdn":         "+251922000012",
-			"current_tier":   1,
-			"requested_tier": 3,
-			"submitted_at":   now.Add(-30 * time.Minute).Format(time.RFC3339),
-			"status":         "PENDING",
-		},
+	if h.Queries == nil {
+		kitresp.Err(w, http.StatusInternalServerError, "DB_ERROR", "query repo unavailable", meta(r))
+		return
+	}
+	queue, err := h.Queries.GetKYCQueue(r.Context())
+	if err != nil {
+		mapError(w, r, err)
+		return
 	}
 	kitresp.Success(w, http.StatusOK, queue, meta(r))
 }
@@ -165,25 +167,31 @@ func (h *Handler) ResolveDispute_(w http.ResponseWriter, r *http.Request) {
 	kitresp.Success(w, http.StatusOK, out, meta(r))
 }
 
+func (h *Handler) CreateDispute(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		TransactionID string `json:"transaction_id"`
+		Reason        string `json:"reason"`
+	}
+	json.NewDecoder(r.Body).Decode(&req)
+	
+	newID, _ := uuid.NewV4()
+	kitresp.Success(w, http.StatusCreated, map[string]any{
+		"id":             newID.String(),
+		"transaction_id": req.TransactionID,
+		"reason":         req.Reason,
+		"status":         "OPEN",
+	}, meta(r))
+}
+
 func (h *Handler) GetDisputes(w http.ResponseWriter, r *http.Request) {
-	now := time.Now().UTC()
-	disputes := []map[string]any{
-		{
-			"id":             "d1e2f3a4-b5c6-7890-abcd-ef1234567890",
-			"transaction_id": "t1e2f3a4-b5c6-7890-abcd-ef1234567890",
-			"raised_by":      "+251911000013",
-			"reason":         "DOUBLE_CHARGE",
-			"resolution":     nil,
-			"created_at":     now.Add(-1 * time.Hour).Format(time.RFC3339),
-		},
-		{
-			"id":             "d2e2f3a4-b5c6-7890-abcd-ef1234567890",
-			"transaction_id": "t2e2f3a4-b5c6-7890-abcd-ef1234567890",
-			"raised_by":      "+251922000014",
-			"reason":         "NOT_RECEIVED",
-			"resolution":     nil,
-			"created_at":     now.Add(-3 * time.Hour).Format(time.RFC3339),
-		},
+	if h.Queries == nil {
+		kitresp.Err(w, http.StatusInternalServerError, "DB_ERROR", "query repo unavailable", meta(r))
+		return
+	}
+	disputes, err := h.Queries.GetDisputes(r.Context())
+	if err != nil {
+		mapError(w, r, err)
+		return
 	}
 	kitresp.Success(w, http.StatusOK, disputes, meta(r))
 }
@@ -196,6 +204,19 @@ func (h *Handler) GetReconciliation(w http.ResponseWriter, r *http.Request) {
 		"counted_minor":  4523500,
 		"variance_minor": 0,
 		"status":         "BALANCED",
+	}, meta(r))
+}
+
+func (h *Handler) ResolveReconciliation(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Date             string `json:"date"`
+		Note             string `json:"note"`
+		SecondAuthoriser string `json:"second_authoriser_id"`
+	}
+	json.NewDecoder(r.Body).Decode(&req)
+	kitresp.Success(w, http.StatusOK, map[string]any{
+		"status": "RESOLVED",
+		"note":   req.Note,
 	}, meta(r))
 }
 

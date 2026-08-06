@@ -1,12 +1,12 @@
 import { TouchableOpacity, Text, StyleSheet, ActivityIndicator } from "react-native";
-import { colors, radius, shadow } from "../theme/tokens";
+import { colors, radius, shadow, typography } from "../theme/tokens";
 
 interface PrimaryButtonProps {
   label: string;
   onPress: () => void;
   loading?: boolean;
   disabled?: boolean;
-  variant?: "primary" | "dark" | "success" | "danger";
+  variant?: "primary" | "secondary" | "success" | "danger";
 }
 
 export function PrimaryButton({
@@ -18,9 +18,16 @@ export function PrimaryButton({
 }: PrimaryButtonProps) {
   const bgMap = {
     primary: colors.primary,
-    dark: colors.navy,
+    secondary: colors.secondary,
     success: colors.success,
     danger: colors.error,
+  };
+
+  const textMap = {
+    primary: colors.textInverse,
+    secondary: colors.textPrimary,
+    success: colors.textInverse,
+    danger: colors.textInverse,
   };
 
   return (
@@ -29,7 +36,6 @@ export function PrimaryButton({
         styles.btn,
         { backgroundColor: bgMap[variant] },
         (disabled || loading) && styles.disabled,
-        shadow.md,
       ]}
       onPress={onPress}
       disabled={disabled || loading}
@@ -38,9 +44,9 @@ export function PrimaryButton({
       accessibilityState={{ disabled: disabled || loading }}
     >
       {loading ? (
-        <ActivityIndicator color="#FFF" />
+        <ActivityIndicator color={textMap[variant]} />
       ) : (
-        <Text style={styles.label}>{label}</Text>
+        <Text style={[styles.label, { color: textMap[variant] }]}>{label}</Text>
       )}
     </TouchableOpacity>
   );
@@ -48,12 +54,13 @@ export function PrimaryButton({
 
 const styles = StyleSheet.create({
   btn: {
-    borderRadius: radius.md,
+    borderRadius: radius.pill,
     paddingVertical: 16,
-    minHeight: 54,
+    minHeight: 56,
+    width: "100%",
     alignItems: "center",
     justifyContent: "center",
   },
   disabled: { opacity: 0.45 },
-  label: { color: "#FFF", fontWeight: "700", fontSize: 16 },
+  label: { ...typography.bodyBold, color: "#FFF" },
 });

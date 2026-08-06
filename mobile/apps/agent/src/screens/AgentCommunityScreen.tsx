@@ -2,7 +2,8 @@ import { useState } from "react";
 import {
   View, Text, TouchableOpacity, ScrollView, StyleSheet,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AgentHeader } from "../../../../src/components/AgentHeader";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Add01Icon, ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { IqubGroupList } from "../../../../src/features/iqub/IqubGroupList";
@@ -24,6 +25,7 @@ const TABS: { key: CommunityTab; label: string }[] = [
 export function AgentCommunityScreen() {
   const [activeTab, setActiveTab] = useState<CommunityTab>("iqub");
   const [panel, setPanel] = useState<Panel>("list");
+  const insets = useSafeAreaInsets();
 
   const handleTabChange = (tab: CommunityTab) => {
     setActiveTab(tab);
@@ -31,7 +33,9 @@ export function AgentCommunityScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.root}>
+      <AgentHeader title="Community Groups" />
+      
       {/* Header */}
       <View style={styles.pageHeader}>
         <View>
@@ -99,12 +103,12 @@ export function AgentCommunityScreen() {
           </View>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: colors.bgLight },
 
   pageHeader: {
     flexDirection: "row",

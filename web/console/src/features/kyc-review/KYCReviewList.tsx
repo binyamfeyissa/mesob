@@ -6,6 +6,9 @@ import { apiFetch } from "@/lib/api/client";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Table } from "@/components/ui/Table";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { UserCheck } from "lucide-react";
 
 interface KYCRequest {
   user_id: string;
@@ -38,8 +41,32 @@ export function KYCReviewList() {
     },
   });
 
+  if (isLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-12 w-full" />
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+      </div>
+    );
+  }
+
+  const kycData = data?.data ?? [];
+
+  if (kycData.length === 0) {
+    return (
+      <div className="py-12">
+        <EmptyState 
+          icon={UserCheck}
+          title="All Caught Up!" 
+          description="There are no pending KYC reviews in the queue." 
+        />
+      </div>
+    );
+  }
+
   const columns = [
-    { key: "msisdn", header: "MSISDN" },
+    { key: "msisdn", header: "MSISDN", render: (r: KYCRequest) => <span className="font-semibold text-slate-900">{r.msisdn}</span> },
     {
       key: "current_tier",
       header: "Current Tier",
@@ -53,13 +80,14 @@ export function KYCReviewList() {
     {
       key: "submitted_at",
       header: "Submitted",
-      render: (r: KYCRequest) => new Date(r.submitted_at).toLocaleString(),
+      render: (r: KYCRequest) => <span className="text-slate-500 text-sm">{new Date(r.submitted_at).toLocaleString()}</span>,
     },
     {
       key: "actions",
-      header: "Actions",
+      header: "",
+      className: "text-right",
       render: (r: KYCRequest) => (
-        <div className="flex gap-2">
+        <div className="flex justify-end gap-2">
           <Button
             size="sm"
             onClick={() => mutation.mutate({ userId: r.user_id, decision: "APPROVE", tier: r.requested_tier })}
@@ -83,10 +111,9 @@ export function KYCReviewList() {
   return (
     <Table
       columns={columns}
-      data={(data?.data ?? []) as any[]}
+      data={kycData}
       keyField={"user_id" as any}
       emptyMessage="No pending KYC reviews"
-      loading={isLoading}
     />
   );
 }

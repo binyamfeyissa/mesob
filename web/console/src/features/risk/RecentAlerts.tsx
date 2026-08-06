@@ -3,6 +3,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
 import { Badge } from "@/components/ui/Badge";
+import { Card, CardHeader, CardContent } from "@/components/ui/Card";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ArrowUpRight } from "lucide-react";
+import Link from "next/link";
 
 interface Alert {
   alert_id: string;
@@ -22,22 +27,40 @@ export function RecentAlerts() {
   const alerts = data?.data ?? [];
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
-      <h2 className="text-sm font-semibold text-gray-700 mb-4">Recent Fraud Alerts</h2>
-      {isLoading ? (
-        <p className="text-sm text-gray-400">Loading...</p>
-      ) : alerts.length === 0 ? (
-        <p className="text-sm text-gray-400">No open alerts.</p>
-      ) : (
-        <ul className="space-y-3">
-          {alerts.map((a) => (
-            <li key={a.alert_id} className="flex items-center justify-between text-sm">
-              <span className="text-gray-700 font-mono">{a.rule}</span>
-              <Badge label={a.severity} color={a.severity === "HIGH" ? "red" : "yellow"} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <Card>
+      <CardHeader 
+        title="Recent Alerts" 
+        subtitle="Flagged by Risk Engine"
+        action={
+          <Link href="/risk" className="text-sm font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1">
+            View All <ArrowUpRight className="w-4 h-4" />
+          </Link>
+        }
+      />
+      <CardContent className="p-0">
+        {isLoading ? (
+          <div className="p-6 space-y-4">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+        ) : alerts.length === 0 ? (
+          <div className="p-6">
+             <EmptyState title="No Alerts" description="The system is clear of critical risk alerts." />
+          </div>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {alerts.map((a) => (
+              <li key={a.alert_id} className="p-4 hover:bg-slate-50 transition-colors flex items-center justify-between">
+                <div className="flex flex-col gap-1">
+                  <span className="text-sm font-semibold text-slate-900">{a.rule}</span>
+                  <span className="text-xs text-slate-500 font-mono tracking-wider">#{a.alert_id.slice(0, 8)}</span>
+                </div>
+                <Badge label={a.severity} color={a.severity === "HIGH" ? "red" : "yellow"} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
   );
 }

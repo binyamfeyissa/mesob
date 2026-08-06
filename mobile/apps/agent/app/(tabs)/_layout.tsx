@@ -10,10 +10,7 @@ import {
   UserCircleIcon,
 } from "@hugeicons/core-free-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors, shadow } from "../../../../src/theme/tokens";
-
-const PRIMARY = "#16A34A";
-const PRIMARY_LIGHT = "rgba(22,163,74,0.12)";
+import { colors, shadow, radius, typography } from "../../../../src/theme/tokens";
 
 const iosVersion = Platform.OS === "ios" ? parseFloat(Platform.Version as string) : 0;
 const useNativeGlass = iosVersion >= 26;
@@ -48,13 +45,13 @@ function LiquidTabBar({ state, navigation }: any) {
             accessibilityLabel={meta.label}
             accessibilityState={{ selected: isActive }}
           >
-            {isActive && <View style={styles.pill} />}
-            <HugeiconsIcon
-              icon={meta.icon}
-              size={22}
-              color={isActive ? PRIMARY : colors.textTertiary}
-              strokeWidth={isActive ? 2.2 : 1.6}
-            />
+            {isActive ? (
+              <View style={styles.activeIconContainer}>
+                <HugeiconsIcon icon={meta.icon} size={24} color="#FFF" strokeWidth={2.5} />
+              </View>
+            ) : (
+              <HugeiconsIcon icon={meta.icon} size={24} color={colors.textSecondary} strokeWidth={1.5} />
+            )}
             <Text style={[styles.label, isActive && styles.labelActive]}>{meta.label}</Text>
           </TouchableOpacity>
         );
@@ -62,7 +59,7 @@ function LiquidTabBar({ state, navigation }: any) {
     </View>
   );
 
-  const wrapperStyle = [styles.wrapper, shadow.lg, { bottom }];
+  const wrapperStyle = [styles.wrapper, shadow.floating, { bottom }];
 
   if (useNativeGlass) {
     return <View style={[...wrapperStyle, styles.wrapperNative]}>{inner}</View>;
@@ -101,42 +98,46 @@ export default function TabLayout() {
 const styles = StyleSheet.create({
   wrapper: {
     position: "absolute",
-    left: 16,
-    right: 16,
-    height: 64,
-    borderRadius: 32,
+    left: 24,
+    right: 24,
+    height: 72,
+    borderRadius: radius.pill,
     overflow: "hidden",
-    borderWidth: 0.5,
-    borderColor: "rgba(255,255,255,0.7)",
+    borderWidth: 1,
+    borderColor: colors.borderTranslucent,
   },
   wrapperNative: {
-    backgroundColor: "rgba(242,243,247,0.72)",
-    borderColor: "rgba(255,255,255,0.5)",
+    backgroundColor: colors.surfaceTranslucent,
+    borderColor: colors.borderTranslucent,
   },
-  blur: { flex: 1, borderRadius: 32, overflow: "hidden" },
+  blur: { flex: 1, borderRadius: radius.pill, overflow: "hidden" },
   inner: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 8,
-    backgroundColor: Platform.OS === "android" ? "rgba(242,243,247,0.95)" : "transparent",
+    paddingHorizontal: 12,
+    backgroundColor: Platform.OS === "android" ? colors.surfaceTranslucent : "transparent",
   },
   innerNative: { backgroundColor: "transparent" },
   tab: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 10,
-    position: "relative",
+    height: "100%",
   },
-  pill: {
-    position: "absolute",
-    top: 6,
-    width: 52,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: PRIMARY_LIGHT,
+  activeIconContainer: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.primary, // Using primary blue now instead of green
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 2,
   },
-  label: { fontSize: 10, fontWeight: "500", color: colors.textTertiary, marginTop: 3 },
-  labelActive: { color: PRIMARY, fontWeight: "600" },
+  label: { 
+    ...typography.micro, 
+    color: colors.textSecondary,
+    display: "none" // Hide label by default, rely on strong active shape
+  },
+  labelActive: { color: colors.primary },
 });

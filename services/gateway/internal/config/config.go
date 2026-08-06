@@ -16,6 +16,7 @@ type Config struct {
 	BranchURL       string
 	AdminURL        string
 	UssdURL         string
+	FraudURL        string
 	NotificationURL string
 	RedisURL        string
 	CORSOrigin      string
@@ -34,6 +35,7 @@ func Load() Config {
 		BranchURL:       getenv("MESOB_GATEWAY_BRANCH_URL", "http://localhost:8008"),
 		AdminURL:        getenv("MESOB_GATEWAY_ADMIN_URL", "http://localhost:8009"),
 		UssdURL:         getenv("MESOB_GATEWAY_USSD_URL", "http://localhost:8010"),
+		FraudURL:        getenv("MESOB_GATEWAY_FRAUD_URL", "http://localhost:9002"),
 		NotificationURL: getenv("MESOB_GATEWAY_NOTIFICATION_URL", "http://localhost:8012"),
 		RedisURL:        getenv("MESOB_GATEWAY_REDIS_URL", "localhost:6379"),
 		CORSOrigin:      getenv("MESOB_GATEWAY_CORS_ORIGIN", "http://localhost:3000"),

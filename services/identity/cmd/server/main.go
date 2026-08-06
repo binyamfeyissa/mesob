@@ -30,13 +30,15 @@ func main() {
 	// Postgres
 	pool, err := pgxpool.New(ctx, cfg.DBURL)
 	if err != nil {
-		log.Fatal().Err(err).Msg("postgres connect failed")
+		log.Warn().Err(err).Msg("postgres connect failed — running without DB")
+	} else {
+		defer pool.Close()
+		if err := pool.Ping(ctx); err != nil {
+			log.Warn().Err(err).Msg("postgres ping failed — running without DB")
+		} else {
+			log.Info().Msg("postgres connected")
+		}
 	}
-	defer pool.Close()
-	if err := pool.Ping(ctx); err != nil {
-		log.Fatal().Err(err).Msg("postgres ping failed")
-	}
-	log.Info().Msg("postgres connected")
 
 	// Redis
 	rdb := goredis.NewClient(&goredis.Options{Addr: cfg.RedisURL})

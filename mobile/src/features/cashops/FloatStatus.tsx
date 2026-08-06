@@ -8,6 +8,7 @@ interface FloatData {
   region_id: string;
   float_minor: number;
   float_limit_minor: number;
+  pending_settlement_minor?: number;
   status: string; // ACTIVE | PENDING | SUSPENDED | UNREGISTERED
 }
 
@@ -32,13 +33,15 @@ export function FloatStatus() {
   const d = data?.data;
   const floatMinor = d?.float_minor ?? 0;
   const limitMinor = d?.float_limit_minor ?? 0;
+  const pendingMinor = d?.pending_settlement_minor ?? 0;
   const agentStatus = d?.status ?? "UNREGISTERED";
 
   const pct = limitMinor > 0 ? Math.min(Math.round((floatMinor / limitMinor) * 100), 100) : 0;
   const isLow = limitMinor > 0 && pct < 20;
 
   const floatETB = (floatMinor / 100).toFixed(2);
-  const ceilingETB = limitMinor > 0 ? (limitMinor / 100).toFixed(0) : "—";
+  const limitETB = limitMinor > 0 ? (limitMinor / 100).toFixed(0) : "—";
+  const pendingETB = (pendingMinor / 100).toFixed(2);
 
   const statusColor = AGENT_STATUS_COLOR[agentStatus] ?? colors.textTertiary;
 
@@ -52,7 +55,7 @@ export function FloatStatus() {
         ) : (
           <>
             <Text style={styles.heroAmount}>{floatETB} ETB</Text>
-            <Text style={styles.heroCeiling}>Ceiling: {ceilingETB} ETB</Text>
+            <Text style={styles.heroCeiling}>Ceiling: {limitETB} ETB</Text>
 
             <View style={styles.barBg}>
               <View
@@ -72,6 +75,13 @@ export function FloatStatus() {
       {isLow && (
         <View style={[styles.warningCard, shadow.sm]}>
           <Text style={styles.warningText}>Float is low — request a top-up from your branch.</Text>
+        </View>
+      )}
+
+      {/* Pending Settlement info */}
+      {pendingMinor > 0 && (
+        <View style={[styles.pendingCard, shadow.sm]}>
+          <Text style={styles.pendingText}>Pending Settlement: {pendingETB} ETB</Text>
         </View>
       )}
 
@@ -95,9 +105,13 @@ export function FloatStatus() {
           <Text style={styles.infoLabel}>Available</Text>
           <Text style={styles.infoValue}>{floatETB} ETB</Text>
         </View>
+        <View style={[styles.infoRow, styles.infoRowBorder]}>
+          <Text style={styles.infoLabel}>Pending Settlement</Text>
+          <Text style={styles.infoValue}>{pendingETB} ETB</Text>
+        </View>
         <View style={styles.infoRow}>
           <Text style={styles.infoLabel}>Ceiling</Text>
-          <Text style={styles.infoValue}>{ceilingETB} ETB</Text>
+          <Text style={styles.infoValue}>{limitETB} ETB</Text>
         </View>
       </View>
     </View>
@@ -129,6 +143,13 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   warningText: { fontSize: 13, color: colors.error, fontWeight: "500" },
+
+  pendingCard: {
+    backgroundColor: colors.warningLight,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  pendingText: { fontSize: 13, color: colors.warning, fontWeight: "500" },
 
   infoCard: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
   infoRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: spacing.md },

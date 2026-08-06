@@ -1,11 +1,8 @@
-import { ScrollView, View, Text, TouchableOpacity, StyleSheet, Alert } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ScrollView, View, Text, TouchableOpacity, StyleSheet, Alert, Dimensions } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import type { IconSvgElement } from "@hugeicons/react-native";
 import {
-  MoneySend01Icon,
-  ReceiptDollarIcon,
-  Store01Icon,
   Notification01Icon,
 } from "@hugeicons/core-free-icons";
 import { BalanceCard } from "../../../../src/features/wallet/BalanceCard";
@@ -15,133 +12,105 @@ import { colors, spacing, radius, shadow, typography } from "../../../../src/the
 import { TAB_BAR_TOTAL_HEIGHT } from "../navigation/AppNavigator";
 import { useNav, SubScreen } from "../navigation/NavContext";
 
+const { height: SCREEN_HEIGHT } = Dimensions.get("window");
+const HEADER_HEIGHT = SCREEN_HEIGHT * 0.45;
+
 function initials(msisdn: string) {
   return msisdn ? msisdn.slice(-2) : "ME";
-}
-
-function ServiceButton({
-  icon,
-  label,
-  color,
-  onPress,
-}: {
-  icon: IconSvgElement;
-  label: string;
-  color: string;
-  onPress: () => void;
-}) {
-  return (
-    <TouchableOpacity style={styles.serviceBtn} onPress={onPress} accessibilityRole="button">
-      <View style={[styles.serviceIcon, { backgroundColor: color + "18" }]}>
-        <HugeiconsIcon icon={icon} size={22} color={color} strokeWidth={1.8} />
-      </View>
-      <Text style={styles.serviceBtnLabel}>{label}</Text>
-    </TouchableOpacity>
-  );
 }
 
 export function WalletScreen() {
   const { user } = useAuthStore();
   const { push } = useNav();
-
-  const services: { icon: IconSvgElement; label: string; color: string; screen: SubScreen }[] = [
-    { icon: MoneySend01Icon, label: "Send Money", color: colors.primary, screen: "send-money" },
-    { icon: ReceiptDollarIcon, label: "Pay Bills", color: colors.success, screen: "pay-bills" },
-    { icon: Store01Icon, label: "Merchant", color: colors.warning, screen: "merchant" },
-  ];
+  const insets = useSafeAreaInsets();
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.root}>
+      {/* Massive Gradient Background (Simulated with Solid Primary Dark) */}
+      <View style={[styles.absoluteHeader, { height: HEADER_HEIGHT }]} />
+
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_TOTAL_HEIGHT + 16 }]}
+        contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_TOTAL_HEIGHT + 16, paddingTop: insets.top + spacing.md }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
-        <View style={styles.header}>
+        {/* Top Bar */}
+        <View style={styles.topBar}>
           <View style={styles.avatarCircle}>
             <Text style={styles.avatarText}>{initials(user?.msisdn ?? "")}</Text>
           </View>
-          <TouchableOpacity style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Notifications">
-            <HugeiconsIcon icon={Notification01Icon} size={20} color={colors.text} strokeWidth={1.8} />
-          </TouchableOpacity>
+          <View style={styles.topBarActions}>
+            <TouchableOpacity style={styles.iconBtn} accessibilityRole="button">
+              <HugeiconsIcon icon={Notification01Icon} size={20} color={colors.textInverse} strokeWidth={1.8} />
+            </TouchableOpacity>
+          </View>
         </View>
 
-        {/* Balance */}
-        <View style={[styles.card, shadow.sm, { marginBottom: spacing.lg }]}>
+        {/* Balance & Quick Actions */}
+        <View style={styles.balanceContainer}>
           <BalanceCard
             onSend={() => push("send-money")}
             onPayBills={() => push("pay-bills")}
-            onAddMoney={() =>
-              Alert.alert(
-                "Add Money",
-                "To add money to your wallet, visit any Mesob Agent near you. They will perform a Cash In on your behalf.",
-                [{ text: "OK" }]
-              )
-            }
+            onAddMoney={() => push("merchant")} // Or placeholder
           />
         </View>
 
-        {/* Services */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionLabel}>SERVICES</Text>
-        </View>
-        <View style={[styles.card, shadow.sm, styles.servicesCard]}>
-          {services.map((s) => (
-            <ServiceButton
-              key={s.screen}
-              icon={s.icon}
-              label={s.label}
-              color={s.color}
-              onPress={() => push(s.screen)}
-            />
-          ))}
-        </View>
-
         {/* Recent Transactions */}
-        <View style={[styles.sectionHeader, { marginTop: spacing.lg }]}>
-          <Text style={styles.sectionLabel}>RECENT TRANSACTIONS</Text>
-          <TouchableOpacity accessibilityRole="button">
-            <Text style={styles.seeAll}>See all</Text>
-          </TouchableOpacity>
-        </View>
-        <View style={[styles.card, shadow.sm]}>
-          <TransactionList />
+        <View style={styles.listContainer}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionLabel}>RECENT TRANSACTIONS</Text>
+            <TouchableOpacity accessibilityRole="button">
+              <Text style={styles.seeAll}>See all</Text>
+            </TouchableOpacity>
+          </View>
+          <View style={styles.card}>
+            <TransactionList />
+          </View>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: colors.bgLight },
+  absoluteHeader: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: colors.primaryDark,
+    borderBottomLeftRadius: 40,
+    borderBottomRightRadius: 40,
+  },
   scroll: { flex: 1 },
-  content: { paddingTop: spacing.md, paddingHorizontal: spacing.md },
-  header: {
+  content: { paddingHorizontal: spacing.lg },
+  topBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: spacing.lg,
+    marginBottom: spacing.xl,
   },
   avatarCircle: {
-    width: 42, height: 42, borderRadius: 21,
-    backgroundColor: colors.bg, borderWidth: 1, borderColor: colors.border,
+    width: 44, height: 44, borderRadius: 22,
+    backgroundColor: colors.surface,
     alignItems: "center", justifyContent: "center",
+    ...shadow.card,
   },
-  avatarText: { fontSize: 14, fontWeight: "700", color: colors.textSecondary },
+  avatarText: { fontSize: 16, fontWeight: "700", color: colors.primaryDark },
+  topBarActions: { flexDirection: "row", gap: spacing.sm },
   iconBtn: {
-    width: 40, height: 40, borderRadius: 20,
-    backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", ...shadow.sm,
+    width: 44, height: 44, borderRadius: 22,
+    backgroundColor: "rgba(255,255,255,0.15)", alignItems: "center", justifyContent: "center",
   },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
-  servicesCard: {
-    flexDirection: "row", paddingVertical: spacing.lg,
-    paddingHorizontal: spacing.md, justifyContent: "space-around",
+  balanceContainer: {
+    marginBottom: spacing.xxl,
   },
-  serviceBtn: { alignItems: "center", gap: spacing.sm },
-  serviceIcon: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center" },
-  serviceBtnLabel: { fontSize: 12, fontWeight: "500", color: colors.textSecondary },
-  sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: spacing.sm },
-  sectionLabel: { ...typography.label },
-  seeAll: { fontSize: 13, fontWeight: "600", color: colors.primary },
+  listContainer: {
+    marginTop: spacing.sm,
+  },
+  sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: spacing.md },
+  sectionLabel: { ...typography.heading },
+  seeAll: { ...typography.bodyBold, color: colors.primary },
+  card: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden", ...shadow.sm },
 });

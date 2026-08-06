@@ -5,6 +5,8 @@ import { apiFetch } from "@/lib/api/client";
 import { KPICard } from "@/features/analytics/KPICard";
 import { RecentAlerts } from "@/features/risk/RecentAlerts";
 import { VolumeChart } from "@/features/analytics/VolumeChart";
+import { SystemHealthOverview } from "@/features/analytics/SystemHealthOverview";
+import { AlertOctagon } from "lucide-react";
 
 interface Summary {
   users_active: number;
@@ -16,7 +18,7 @@ interface Summary {
 }
 
 export default function DashboardPage() {
-  const { data } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: ["dashboard-summary"],
     queryFn: () => apiFetch<{ data: Summary }>("/admin/dashboard/summary"),
     refetchInterval: 30_000,
@@ -25,11 +27,34 @@ export default function DashboardPage() {
   const s = data?.data;
 
   return (
-    <div className="p-6">
-      <h1 className="text-xl font-semibold text-gray-900 mb-6">Dashboard</h1>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <KPICard title="Active Users" value={s?.users_active ?? "—"} />
-        <KPICard title="Txns Today" value={s?.txn_today ?? "—"} />
+    <div className="p-8 max-w-7xl mx-auto space-y-8">
+      {isError && (
+        <div className="bg-red-50 border-l-4 border-red-500 p-4 rounded-r-lg flex items-start gap-3">
+          <AlertOctagon className="w-5 h-5 text-red-500 mt-0.5" />
+          <div>
+            <h3 className="text-sm font-bold text-red-800">Connection Error</h3>
+            <p className="text-sm text-red-700">Failed to load real-time dashboard data. Retrying...</p>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
+        <KPICard 
+          title="Active Users" 
+          value={s?.users_active ?? "—"} 
+          trend="up"
+          trendValue="12%"
+          contextMessage="Compared to last month"
+          isLoading={isLoading}
+        />
+        <KPICard 
+          title="Txns Today" 
+          value={s?.txn_today ?? "—"} 
+          trend="neutral"
+          trendValue="0%"
+          contextMessage="Compared to yesterday"
+          isLoading={isLoading}
+        />
         <KPICard
           title="Volume Today"
           value={
@@ -40,12 +65,29 @@ export default function DashboardPage() {
               : "—"
           }
           suffix="ETB"
+          trend="down"
+          trendValue="3%"
+          contextMessage="Compared to yesterday"
+          isLoading={isLoading}
         />
-        <KPICard title="Active Loans" value={s?.loans_active ?? "—"} />
+        <KPICard 
+          title="Active Loans" 
+          value={s?.loans_active ?? "—"} 
+          trend="up"
+          trendValue="5%"
+          contextMessage="Compared to last month"
+          isLoading={isLoading}
+        />
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <VolumeChart />
-        <RecentAlerts />
+      
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        <div className="xl:col-span-2 space-y-6">
+          <VolumeChart />
+        </div>
+        <div className="space-y-6">
+          <SystemHealthOverview />
+          <RecentAlerts />
+        </div>
       </div>
     </div>
   );

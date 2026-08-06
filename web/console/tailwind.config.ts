@@ -10,12 +10,20 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Mesob design tokens
         mesob: {
-          blue: "#1B4FDE",
-          gold: "#E6A817",
-          dark: "#0F1B3D",
+          brand: "#2563EB", // Primary Blue
+          success: "#10B981",
+          warning: "#F59E0B",
+          danger: "#F43F5E",
+          bg: "#F4F7FE",
+          surface: "#FFFFFF",
+          textMain: "#111827",
+          textMuted: "#64748B",
+          border: "#E2E8F0",
         },
+      },
+      boxShadow: {
+        soft: "0 4px 15px rgba(0, 0, 0, 0.03)",
       },
     },
   },

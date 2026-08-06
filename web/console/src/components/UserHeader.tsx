@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useAuthStore } from "@/lib/auth/store";
 import { apiFetch } from "@/lib/api/client";
+import { Search, Bell, Shield, Download } from "lucide-react";
 
 interface UserProfile {
   user_id: string;
@@ -13,25 +14,12 @@ interface UserProfile {
   status: string;
 }
 
-const ROLE_LABEL: Record<string, string> = {
-  SUPER_ADMIN: "Super Admin",
-  ADMIN: "Admin",
-  BRANCH_MANAGER: "Branch Mgr",
-};
-
-const ROLE_COLOR: Record<string, string> = {
-  SUPER_ADMIN: "bg-purple-100 text-purple-800",
-  ADMIN: "bg-blue-100 text-blue-800",
-  BRANCH_MANAGER: "bg-teal-100 text-teal-800",
-};
-
 export function UserHeader() {
   const { isReady, isAuthenticated, user, logout } = useAuthStore();
   const router = useRouter();
+  const pathname = usePathname();
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [profileLoading, setProfileLoading] = useState(false);
 
-  // Redirect to login if auth check completes and user is not authenticated
   useEffect(() => {
     if (!isReady) return;
     if (!isAuthenticated) {
@@ -39,88 +27,76 @@ export function UserHeader() {
     }
   }, [isReady, isAuthenticated, router]);
 
-  // Fetch the full user profile (MSISDN, status, etc.) once authenticated
   useEffect(() => {
     if (!isReady || !isAuthenticated) return;
-    setProfileLoading(true);
     apiFetch<{ data: UserProfile }>("/identity/me")
       .then((res) => setProfile(res.data))
-      .catch(() => {})
-      .finally(() => setProfileLoading(false));
+      .catch(() => {});
   }, [isReady, isAuthenticated]);
 
-  // While session is being verified, show a header skeleton
-  if (!isReady) {
-    return (
-      <div className="sticky top-0 z-10 bg-white border-b border-gray-200 px-6 py-3 flex items-center justify-between shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-full bg-gray-200 animate-pulse" />
-          <div className="space-y-1.5">
-            <div className="h-4 w-24 bg-gray-200 rounded animate-pulse" />
-            <div className="h-3 w-32 bg-gray-100 rounded animate-pulse" />
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const getPageTitle = (path: string) => {
+    if (path.includes("dashboard")) return "Overview";
+    if (path.includes("users")) return "User Management";
+    if (path.includes("risk")) return "Risk & Fraud Monitoring";
+    if (path.includes("agents")) return "Agent Network";
+    if (path.includes("branches")) return "Branch Network";
+    if (path.includes("finance")) return "Financial Ledger";
+    if (path.includes("ai")) return "AI Center";
+    if (path.includes("emergency")) return "Emergency Controls";
+    if (path.includes("audit")) return "System Audit Log";
+    if (path.includes("reports")) return "Regulatory Reports";
+    if (path.includes("config")) return "System Configuration";
+    if (path.includes("live")) return "Live Monitoring";
+    return "Overview";
+  };
 
-  // If not authenticated (redirect in progress), keep showing skeleton to avoid flash
-  if (!isAuthenticated || !user) {
-    return (
-      <div className="sticky top-0 z-10 bg-white border-b border-gray-200 px-6 py-3 flex items-center justify-between shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-full bg-gray-200 animate-pulse" />
-          <div className="space-y-1.5">
-            <div className="h-4 w-24 bg-gray-200 rounded animate-pulse" />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const roleLabel = ROLE_LABEL[user.role] ?? user.role;
-  const roleColor = ROLE_COLOR[user.role] ?? "bg-gray-100 text-gray-700";
-  const initial = roleLabel.charAt(0).toUpperCase();
+  const title = getPageTitle(pathname || "");
 
   return (
-    <div className="sticky top-0 z-10 bg-white border-b border-gray-200 px-6 py-3 flex items-center justify-between shadow-sm">
-      <div className="flex items-center gap-3">
-        {/* Avatar */}
-        <div className="w-8 h-8 rounded-full bg-mesob-blue flex items-center justify-center text-white text-xs font-bold shrink-0">
-          {initial}
-        </div>
-
-        {/* Identity details */}
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${roleColor}`}>
-              {roleLabel}
-            </span>
-            {profileLoading ? (
-              <div className="h-3.5 w-28 bg-gray-100 rounded animate-pulse" />
-            ) : profile ? (
-              <span className="text-sm text-gray-700 font-mono">{profile.msisdn}</span>
-            ) : (
-              <span className="text-xs text-gray-400 font-mono">{user.userId.slice(-8)}</span>
-            )}
+    <header className="sticky top-0 z-10 bg-white/80 backdrop-blur-md px-8 py-4 flex items-center justify-between border-b border-slate-200">
+      {/* Left section: Title & Environment */}
+      <div className="flex items-center gap-6 flex-1">
+        <h1 className="text-xl font-bold text-slate-900 tracking-tight">{title}</h1>
+        
+        {user?.role === "SUPER_ADMIN" && (
+          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200/50">
+            <Shield className="w-3.5 h-3.5 text-blue-600" />
+            <span className="text-[10px] font-bold text-blue-700 uppercase tracking-widest">Production</span>
           </div>
-          {profile && (
-            <p className="text-xs text-gray-400 mt-0.5">
-              KYC Tier {profile.kyc_tier} · {profile.status}
-            </p>
-          )}
+        )}
+      </div>
+
+      {/* Center: Search */}
+      <div className="hidden lg:flex flex-1 max-w-lg justify-center">
+        <div className="relative w-full max-w-md">
+          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+            <Search className="h-4 w-4 text-slate-400" />
+          </div>
+          <input
+            type="text"
+            placeholder="Search by User ID, Transaction Hash, or MSISDN..."
+            className="block w-full pl-10 pr-3 py-2 border border-slate-200 rounded-lg bg-slate-50/50 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+          />
+          <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
+            <span className="text-xs font-semibold text-slate-400 border border-slate-200 rounded px-1.5 py-0.5 bg-white">⌘K</span>
+          </div>
         </div>
       </div>
 
-      <button
-        onClick={async () => {
-          await logout();
-          router.replace("/login");
-        }}
-        className="text-xs text-gray-400 hover:text-red-600 transition px-3 py-1.5 rounded-lg hover:bg-red-50"
-      >
-        Sign out
-      </button>
-    </div>
+      {/* Right section: Actions */}
+      <div className="flex items-center gap-4 shrink-0 flex-1 justify-end">
+        <button className="relative p-2 text-slate-500 hover:bg-slate-50 hover:text-slate-700 rounded-lg transition-colors border border-transparent hover:border-slate-200">
+          <Bell className="w-5 h-5" />
+          <span className="absolute top-1.5 right-1.5 block h-2 w-2 rounded-full bg-red-500 ring-2 ring-white" />
+        </button>
+
+        <div className="h-6 w-px bg-slate-200 mx-2" />
+
+        <button className="flex items-center gap-2 bg-slate-900 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-slate-800 transition-colors shadow-sm">
+          <Download className="w-4 h-4" />
+          Export Report
+        </button>
+      </div>
+    </header>
   );
 }

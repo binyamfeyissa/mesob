@@ -62,7 +62,7 @@ export function IddirGroupList({ onSelect, onPayPremium, onFileClaim }: Props = 
         return (
           <TouchableOpacity
             key={item.group_id}
-            style={[styles.card, shadow.sm]}
+            style={[styles.card, shadow.card]}
             onPress={() => onSelect?.(item)}
             activeOpacity={onSelect ? 0.7 : 1}
             accessibilityRole={onSelect ? "button" : "none"}
@@ -122,14 +122,14 @@ const styles = StyleSheet.create({
   },
   cardTop: { flexDirection: "row", alignItems: "flex-start" },
   cardInfo: { flex: 1 },
-  name: { fontSize: 16, fontWeight: "600", color: colors.navy, marginBottom: 4 },
+  name: { fontSize: 16, fontWeight: "600", color: colors.textPrimary, marginBottom: 4 },
   meta: { fontSize: 13, color: colors.textSecondary, marginBottom: 4 },
   benefit: { fontSize: 13, color: colors.success, marginBottom: 8 },
   badge: { alignSelf: "flex-start", borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 },
   badgeActive: { backgroundColor: colors.successLight },
   badgeInactive: { backgroundColor: colors.errorLight },
   badgeText: { fontSize: 11, fontWeight: "600" },
-  empty: { fontSize: 13, color: colors.textTertiary },
+  empty: { fontSize: 13, color: colors.textMuted },
   actions: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm },
   actionBtn: { borderRadius: radius.sm, paddingHorizontal: 14, paddingVertical: 7 },
   premiumBtn: { backgroundColor: colors.success },

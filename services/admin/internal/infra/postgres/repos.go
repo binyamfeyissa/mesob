@@ -130,6 +130,35 @@ func (r *AuditRepo) List(ctx context.Context, filter app.AuditFilter) ([]app.Aud
 	return entries, "", rows.Err()
 }
 
+// MetricsRepo provides analytical queries across multiple databases
+type MetricsRepo struct {
+	IdentityDB *pgxpool.Pool
+	LedgerDB   *pgxpool.Pool
+}
+
+func (r *MetricsRepo) GetSummary(ctx context.Context) (map[string]any, error) {
+	var totalUsers int
+	if r.IdentityDB != nil {
+		r.IdentityDB.QueryRow(ctx, "SELECT COUNT(*) FROM users").Scan(&totalUsers)
+	}
+
+	var txnToday int
+	var volToday int64
+	if r.LedgerDB != nil {
+		todayStart := time.Now().UTC().Truncate(24 * time.Hour)
+		r.LedgerDB.QueryRow(ctx, "SELECT COUNT(*), COALESCE(SUM(amount), 0) FROM transactions WHERE created_at >= $1", todayStart).Scan(&txnToday, &volToday)
+	}
+
+	return map[string]any{
+		"users_active":       totalUsers,
+		"txn_today":          txnToday,
+		"volume_today_minor": volToday,
+		"loans_active":       63, // Mocked for now until loan DB is attached
+		"open_alerts":        2,
+		"float_health":       "OK",
+	}, nil
+}
+
 type notFoundErr struct{ key string }
 
 func (e *notFoundErr) Error() string { return "not found: " + e.key }

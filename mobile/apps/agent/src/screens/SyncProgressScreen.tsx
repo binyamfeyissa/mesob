@@ -14,8 +14,8 @@ import { operationQueue, type QueuedOperation } from "../../../../src/sync/queue
 import { syncPendingOperations } from "../../../../src/sync/engine";
 import { getAccessToken } from "../../../../src/api/client";
 import { colors, spacing, radius, shadow, typography } from "../../../../src/theme/tokens";
-
-const PRIMARY = "#16A34A";
+import { HugeiconsIcon } from "@hugeicons/react-native";
+import { ArrowLeft01Icon, TickDouble01Icon, Alert01Icon, CloudDataSyncIcon, Loading02Icon } from "@hugeicons/core-free-icons";
 
 type ItemOutcome = "PENDING" | "SYNCING" | "APPLIED" | "REJECTED";
 
@@ -25,21 +25,12 @@ interface DisplayOp {
   error?: string;
 }
 
-function outcomeColor(outcome: ItemOutcome): string {
+function statusConfig(outcome: ItemOutcome) {
   switch (outcome) {
-    case "APPLIED":  return PRIMARY;
-    case "REJECTED": return colors.error;
-    case "SYNCING":  return colors.warning;
-    default:         return colors.textTertiary;
-  }
-}
-
-function outcomeLabel(outcome: ItemOutcome): string {
-  switch (outcome) {
-    case "APPLIED":  return "Applied";
-    case "REJECTED": return "Rejected";
-    case "SYNCING":  return "Sending…";
-    default:         return "Queued";
+    case "APPLIED":  return { color: colors.success, icon: TickDouble01Icon, label: "Applied" };
+    case "REJECTED": return { color: colors.error, icon: Alert01Icon, label: "Rejected" };
+    case "SYNCING":  return { color: colors.warning, icon: CloudDataSyncIcon, label: "Sending…" };
+    default:         return { color: colors.textSecondary, icon: CloudDataSyncIcon, label: "Queued" };
   }
 }
 
@@ -52,24 +43,29 @@ function formatOp(op: QueuedOperation): string {
 }
 
 function OpRow({ item, anim }: { item: DisplayOp; anim: Animated.Value }): ReactElement {
-  const color = outcomeColor(item.outcome);
+  const config = statusConfig(item.outcome);
   return (
-    <Animated.View style={[styles.row, shadow.sm, { opacity: anim }]}>
-      <View style={styles.rowLeft}>
-        <Text style={styles.opLabel}>{formatOp(item.op)}</Text>
-        <Text style={styles.capturedAt}>
-          {new Date(item.op.capturedAt).toLocaleString()}
-        </Text>
-        {item.error ? (
-          <Text style={styles.errorText} numberOfLines={2}>{item.error}</Text>
-        ) : null}
-      </View>
-      <View style={[styles.badge, { backgroundColor: color + "20" }]}>
-        {item.outcome === "SYNCING" ? (
-          <ActivityIndicator size="small" color={color} />
-        ) : (
-          <Text style={[styles.badgeText, { color }]}>{outcomeLabel(item.outcome)}</Text>
-        )}
+    <Animated.View style={[styles.row, { opacity: anim }]}>
+      <View style={styles.rowContent}>
+        <View style={styles.rowLeft}>
+          <Text style={styles.opLabel}>{formatOp(item.op)}</Text>
+          <Text style={styles.capturedAt}>
+            {new Date(item.op.capturedAt).toLocaleString()}
+          </Text>
+          {item.error ? (
+            <Text style={styles.errorText} numberOfLines={2}>{item.error}</Text>
+          ) : null}
+        </View>
+        <View style={styles.rowRight}>
+          <View style={[styles.badge, { backgroundColor: config.color + "18", borderColor: config.color + "40" }]}>
+            {item.outcome === "SYNCING" ? (
+              <ActivityIndicator size="small" color={config.color} />
+            ) : (
+              <HugeiconsIcon icon={config.icon} size={12} color={config.color} strokeWidth={2} />
+            )}
+            <Text style={[styles.badgeText, { color: config.color }]}>{config.label}</Text>
+          </View>
+        </View>
       </View>
     </Animated.View>
   );
@@ -173,60 +169,72 @@ export function SyncProgressScreen(): ReactElement {
     phase === "done"       ? "Sync complete"          : "Preparing…";
 
   return (
-    <SafeAreaView style={styles.safe}>
-      {/* Header */}
+    <View style={styles.safe}>
+      {/* Immersive Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} accessibilityRole="button">
-          <Text style={styles.backText}>‹ Back</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Sync Progress</Text>
-        <View style={{ width: 60 }} />
-      </View>
+        <SafeAreaView edges={["top"]} />
+        <View style={styles.headerRow}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} accessibilityRole="button">
+            <View style={styles.backIconCircle}>
+              <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color="#FFF" />
+            </View>
+          </TouchableOpacity>
+          <Text style={styles.title}>Sync Progress</Text>
+          <View style={{ width: 44 }} />
+        </View>
 
-      {/* Phase banner */}
-      <View style={[styles.phaseBanner, phase === "done" && !error && styles.phaseBannerDone, error && styles.phaseBannerError]}>
-        {phase !== "done" && <ActivityIndicator size="small" color="#FFF" style={{ marginRight: 8 }} />}
-        <Text style={styles.phaseText}>{error ?? phaseLabel}</Text>
-      </View>
-
-      {/* Summary chips */}
-      {summary && (
-        <View style={styles.summaryRow}>
-          <View style={[styles.chip, { backgroundColor: PRIMARY + "18" }]}>
-            <Text style={[styles.chipText, { color: PRIMARY }]}>
-              {summary.applied} applied
-            </Text>
+        {/* Phase banner */}
+        <View style={[styles.phaseBanner, phase === "done" && !error && styles.phaseBannerDone, error && styles.phaseBannerError]}>
+          <View style={styles.phaseBannerContent}>
+            {phase !== "done" && <ActivityIndicator size="small" color="#FFF" style={{ marginRight: 12 }} />}
+            <Text style={styles.phaseText}>{error ?? phaseLabel}</Text>
           </View>
-          {summary.rejected > 0 && (
-            <View style={[styles.chip, { backgroundColor: colors.error + "18" }]}>
-              <Text style={[styles.chipText, { color: colors.error }]}>
-                {summary.rejected} rejected
+        </View>
+      </View>
+
+      <View style={styles.body}>
+        {/* Summary chips */}
+        {summary && (
+          <View style={styles.summaryRow}>
+            <View style={[styles.chip, { backgroundColor: colors.success + "18", borderColor: colors.success + "40" }]}>
+              <HugeiconsIcon icon={TickDouble01Icon} size={14} color={colors.success} strokeWidth={2.5} />
+              <Text style={[styles.chipText, { color: colors.success }]}>
+                {summary.applied} applied
               </Text>
             </View>
-          )}
-        </View>
-      )}
-
-      {/* Per-op list */}
-      <ScrollView
-        contentContainerStyle={styles.list}
-        showsVerticalScrollIndicator={false}
-      >
-        {items.length === 0 ? (
-          <View style={[styles.emptyCard, shadow.sm]}>
-            <Text style={styles.emptyText}>Nothing to sync</Text>
+            {summary.rejected > 0 && (
+              <View style={[styles.chip, { backgroundColor: colors.error + "18", borderColor: colors.error + "40" }]}>
+                <HugeiconsIcon icon={Alert01Icon} size={14} color={colors.error} strokeWidth={2.5} />
+                <Text style={[styles.chipText, { color: colors.error }]}>
+                  {summary.rejected} rejected
+                </Text>
+              </View>
+            )}
           </View>
-        ) : (
-          items.map((item) => (
-            <OpRow
-              key={item.op.id}
-              item={item}
-              anim={anims.current.get(item.op.id) ?? new Animated.Value(1)}
-            />
-          ))
         )}
-      </ScrollView>
-    </SafeAreaView>
+
+        {/* Per-op list */}
+        <ScrollView
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
+        >
+          {items.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <HugeiconsIcon icon={TickDouble01Icon} size={48} color={colors.primaryLight} strokeWidth={1.5} />
+              <Text style={styles.emptyText}>Nothing to sync</Text>
+            </View>
+          ) : (
+            items.map((item) => (
+              <OpRow
+                key={item.op.id}
+                item={item}
+                anim={anims.current.get(item.op.id) ?? new Animated.Value(1)}
+              />
+            ))
+          )}
+        </ScrollView>
+      </View>
+    </View>
   );
 }
 
@@ -234,50 +242,81 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
 
   header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.sm,
+    backgroundColor: colors.primaryDark,
+    borderBottomLeftRadius: radius.xxl,
+    borderBottomRightRadius: radius.xxl,
+    paddingBottom: spacing.xl,
+    ...shadow.lg,
   },
-  backBtn: { width: 60 },
-  backText: { fontSize: 16, color: PRIMARY, fontWeight: "600" },
-  title: { ...typography.heading, fontSize: 17 },
+  headerRow: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.lg,
+  },
+  backBtn: { width: 44, height: 44, justifyContent: "center", alignItems: "flex-start" },
+  backIconCircle: {
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.15)",
+    alignItems: "center", justifyContent: "center",
+  },
+  title: { ...typography.heading, fontSize: 18, color: "#FFF" },
 
   phaseBanner: {
-    flexDirection: "row", alignItems: "center", justifyContent: "center",
-    backgroundColor: colors.textTertiary,
-    paddingVertical: 10, paddingHorizontal: spacing.md,
-    marginHorizontal: spacing.md, borderRadius: radius.md, marginBottom: spacing.md,
+    backgroundColor: "rgba(255,255,255,0.15)",
+    paddingVertical: 14, paddingHorizontal: spacing.xl,
+    marginHorizontal: spacing.md, borderRadius: radius.lg,
+    borderWidth: 1, borderColor: "rgba(255,255,255,0.2)",
   },
-  phaseBannerDone:  { backgroundColor: PRIMARY },
-  phaseBannerError: { backgroundColor: colors.error },
-  phaseText: { color: "#FFF", fontWeight: "600", fontSize: 14 },
+  phaseBannerContent: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center",
+  },
+  phaseBannerDone:  { backgroundColor: colors.success, borderColor: colors.success },
+  phaseBannerError: { backgroundColor: colors.error, borderColor: colors.error },
+  phaseText: { color: "#FFF", fontWeight: "700", fontSize: 15, letterSpacing: 0.2 },
 
+  body: {
+    flex: 1,
+    paddingTop: spacing.lg,
+  },
   summaryRow: {
     flexDirection: "row", gap: spacing.sm,
-    paddingHorizontal: spacing.md, marginBottom: spacing.sm,
+    paddingHorizontal: spacing.md, marginBottom: spacing.md,
   },
-  chip: { borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 6 },
-  chipText: { fontWeight: "700", fontSize: 13 },
+  chip: { 
+    flexDirection: "row", alignItems: "center", gap: 6,
+    borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6,
+    borderWidth: 1,
+  },
+  chipText: { fontWeight: "800", fontSize: 13, letterSpacing: 0.3 },
 
-  list: { paddingHorizontal: spacing.md, paddingBottom: 40, gap: spacing.sm },
+  list: { paddingHorizontal: spacing.md, paddingBottom: 40, gap: spacing.md },
 
   row: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.md,
+    backgroundColor: colors.surface, borderRadius: radius.lg,
+    padding: spacing.lg,
+    borderWidth: 1, borderColor: colors.borderTranslucent,
+    ...shadow.card,
+  },
+  rowContent: {
+    flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between",
   },
   rowLeft: { flex: 1, marginRight: spacing.sm },
-  opLabel: { fontSize: 14, fontWeight: "600", color: colors.text },
-  capturedAt: { fontSize: 11, color: colors.textTertiary, marginTop: 2 },
-  errorText: { fontSize: 12, color: colors.error, marginTop: 4, lineHeight: 16 },
+  rowRight: { alignItems: "flex-end" },
+  opLabel: { fontSize: 16, fontWeight: "700", color: colors.textPrimary },
+  capturedAt: { fontSize: 12, color: colors.textSecondary, marginTop: 4 },
+  errorText: { fontSize: 13, color: colors.error, marginTop: 8, lineHeight: 18, backgroundColor: colors.error + "10", padding: 8, borderRadius: 8 },
 
   badge: {
-    borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 6,
-    minWidth: 80, alignItems: "center", justifyContent: "center",
+    flexDirection: "row", alignItems: "center", gap: 4,
+    borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4,
+    borderWidth: 1,
   },
-  badgeText: { fontSize: 12, fontWeight: "700" },
+  badgeText: { fontSize: 11, fontWeight: "800", letterSpacing: 0.5 },
 
   emptyCard: {
-    backgroundColor: colors.surface, borderRadius: radius.lg,
-    padding: spacing.xl, alignItems: "center",
+    backgroundColor: colors.surface, borderRadius: radius.xl,
+    padding: spacing.xxl, alignItems: "center", justifyContent: "center",
+    borderWidth: 1, borderColor: colors.borderTranslucent,
+    ...shadow.card,
   },
-  emptyText: { fontSize: 15, color: colors.textTertiary },
+  emptyText: { fontSize: 16, fontWeight: "700", color: colors.textPrimary, marginTop: spacing.md },
 });

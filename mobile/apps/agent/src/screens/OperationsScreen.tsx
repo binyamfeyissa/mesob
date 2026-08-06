@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CashInForm } from "../../../../src/features/cashops/CashInForm";
 import { CashOutForm } from "../../../../src/features/cashops/CashOutForm";
+import { AgentHeader } from "../../../../src/components/AgentHeader";
 import { colors, spacing, radius, shadow } from "../../../../src/theme/tokens";
 import { TAB_BAR_TOTAL_HEIGHT } from "../navigation/AgentNavigator";
 
@@ -14,7 +15,8 @@ export function OperationsScreen() {
   const [activeTab, setActiveTab] = useState<OpTab>("cashin");
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.root}>
+      <AgentHeader title="Operations" />
       <View style={styles.tabRow}>
         {(["cashin", "cashout"] as OpTab[]).map((key) => {
           const isActive = activeTab === key;
@@ -39,12 +41,12 @@ export function OperationsScreen() {
       >
         {activeTab === "cashin" ? <CashInForm /> : <CashOutForm />}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: colors.bgLight },
   tabRow: {
     flexDirection: "row",
     marginHorizontal: spacing.md,

@@ -22,50 +22,70 @@ export function FloatHeroCard({ floatMinor, limitMinor, agentStatus, isLoading }
   const isLow = limitMinor > 0 && pct < 20;
   const floatETB = (floatMinor / 100).toFixed(2);
   const ceilingETB = limitMinor > 0 ? (limitMinor / 100).toFixed(0) : "—";
-  const statusColor = STATUS_COLOR[agentStatus] ?? colors.textTertiary;
+  const statusColor = STATUS_COLOR[agentStatus] ?? colors.textMutedInverse;
 
   return (
-    <View style={styles.hero}>
-      <Text style={styles.label}>FLOAT BALANCE</Text>
+    <View style={styles.container}>
+      <View style={styles.headerRow}>
+        <Text style={styles.label}>FLOAT BALANCE</Text>
+        <View style={[styles.badge, { backgroundColor: statusColor + "25" }]}>
+          <Text style={[styles.badgeText, { color: statusColor }]}>{agentStatus}</Text>
+        </View>
+      </View>
+      
       {isLoading ? (
-        <ActivityIndicator color="#FFF" style={{ marginVertical: spacing.lg }} />
+        <ActivityIndicator color={colors.textInverse} style={{ marginVertical: spacing.lg }} />
       ) : (
-        <>
-          <Text style={styles.amount}>{floatETB} ETB</Text>
+        <View style={styles.content}>
+          <View style={styles.amountRow}>
+            <Text style={styles.amount}>{floatETB}</Text>
+            <Text style={styles.currency}> ETB</Text>
+          </View>
           <Text style={styles.ceiling}>Ceiling: {ceilingETB} ETB</Text>
-          <View style={styles.barBg}>
-            <View style={[styles.barFill, { width: `${pct}%` as any }, isLow && styles.barLow]} />
-          </View>
-          <View style={styles.footer}>
-            <Text style={styles.pct}>{pct}% utilized</Text>
-            <View style={[styles.badge, { backgroundColor: statusColor + "33" }]}>
-              <Text style={[styles.badgeText, { color: statusColor }]}>{agentStatus}</Text>
+          
+          <View style={styles.barContainer}>
+            <View style={styles.barBg}>
+              <View style={[styles.barFill, { width: `${pct}%` as any }, isLow && styles.barLow]} />
             </View>
+            <Text style={styles.pct}>{pct}%</Text>
           </View>
-        </>
+        </View>
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  hero: {
-    backgroundColor: PRIMARY,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
+  container: {
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.lg,
+    alignItems: "flex-start",
+  },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    marginBottom: spacing.xs,
   },
   label: {
-    fontSize: 11, fontWeight: "600",
-    color: "rgba(255,255,255,0.7)",
-    letterSpacing: 0.8, marginBottom: spacing.sm,
+    fontSize: 13, fontWeight: "600",
+    color: colors.textMutedInverse,
+    letterSpacing: 0.5,
   },
-  amount: { fontSize: 36, fontWeight: "800", color: "#FFF", marginBottom: 4 },
-  ceiling: { fontSize: 13, color: "rgba(255,255,255,0.65)", marginBottom: spacing.md },
-  barBg: { height: 8, backgroundColor: "rgba(255,255,255,0.25)", borderRadius: 4, marginBottom: 6 },
-  barFill: { height: 8, backgroundColor: colors.gold, borderRadius: 4 },
+  content: { width: "100%" },
+  amountRow: { flexDirection: "row", alignItems: "flex-end", marginBottom: 2 },
+  amount: { fontSize: 48, fontWeight: "900", color: colors.textInverse, letterSpacing: -1, lineHeight: 54 },
+  currency: { fontSize: 20, fontWeight: "700", color: colors.textMutedInverse, paddingBottom: 6 },
+  ceiling: { fontSize: 14, color: colors.textMutedInverse, marginBottom: spacing.xl, fontWeight: "500" },
+  barContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+  },
+  barBg: { flex: 1, height: 10, backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 5, overflow: "hidden" },
+  barFill: { height: 10, backgroundColor: colors.gold, borderRadius: 5 },
   barLow: { backgroundColor: colors.error },
-  footer: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  pct: { fontSize: 12, color: "rgba(255,255,255,0.6)" },
-  badge: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
-  badgeText: { fontSize: 11, fontWeight: "700" },
+  pct: { fontSize: 14, fontWeight: "700", color: colors.textInverse },
+  badge: { borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 4 },
+  badgeText: { fontSize: 11, fontWeight: "800" },
 });

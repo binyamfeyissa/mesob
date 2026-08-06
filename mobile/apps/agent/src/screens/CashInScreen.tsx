@@ -1,23 +1,26 @@
-import { ScrollView, StyleSheet } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CashInForm } from "../../../../src/features/cashops/CashInForm";
-import { colors, spacing } from "../../../../src/theme/tokens";
+import { AgentHeader } from "../../../../src/components/AgentHeader";
+import { colors } from "../../../../src/theme/tokens";
 import { TAB_BAR_TOTAL_HEIGHT } from "../navigation/AgentNavigator";
 
 export function CashInScreen() {
+  const insets = useSafeAreaInsets();
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.root}>
+      <AgentHeader title="Cash In" showBack />
       <ScrollView
-        contentContainerStyle={{ paddingBottom: TAB_BAR_TOTAL_HEIGHT + 16, paddingTop: spacing.md }}
+        contentContainerStyle={{ paddingBottom: TAB_BAR_TOTAL_HEIGHT + 16, paddingTop: 16 }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <CashInForm />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: colors.bgLight },
 });

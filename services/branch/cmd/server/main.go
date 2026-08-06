@@ -33,11 +33,39 @@ func main() {
 		defer pool.Close()
 	}
 
+	identityPool, err := pgxpool.New(ctx, cfg.IdentityDBURL)
+	if err == nil {
+		if err := identityPool.Ping(ctx); err == nil {
+			defer identityPool.Close()
+		} else {
+			identityPool = nil
+		}
+	} else {
+		identityPool = nil
+	}
+
+	ledgerPool, err := pgxpool.New(ctx, cfg.LedgerDBURL)
+	if err == nil {
+		if err := ledgerPool.Ping(ctx); err == nil {
+			defer ledgerPool.Close()
+		} else {
+			ledgerPool = nil
+		}
+	} else {
+		ledgerPool = nil
+	}
+
 	var settlementRepo *postgres.SettlementRepo
 	var disputeRepo *postgres.DisputeRepo
+	var queryRepo *postgres.QueryRepo
 	if pool != nil {
 		settlementRepo = &postgres.SettlementRepo{DB: pool}
 		disputeRepo = &postgres.DisputeRepo{DB: pool}
+		queryRepo = &postgres.QueryRepo{
+			BranchDB:   pool,
+			IdentityDB: identityPool,
+			LedgerDB:   ledgerPool,
+		}
 	}
 
 	h := &branchhttp.Handler{
@@ -48,6 +76,7 @@ func main() {
 		ResolveDispute: &app.ResolveDisputeUseCase{
 			Disputes: disputeRepo,
 		},
+		Queries: queryRepo,
 	}
 
 	mux := http.NewServeMux()

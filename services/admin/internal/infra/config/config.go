@@ -6,6 +6,8 @@ type Config struct {
 	HTTPPort     string
 	GRPCPort     string
 	DBURL        string
+	IdentityDBURL string
+	LedgerDBURL   string
 	KafkaBrokers string
 	RedisURL     string
 }
@@ -15,6 +17,8 @@ func Load() Config {
 		HTTPPort:     getenv("MESOB_ADMIN_HTTP_PORT", "8009"),
 		GRPCPort:     getenv("MESOB_ADMIN_GRPC_PORT", "9109"),
 		DBURL:        getenv("MESOB_ADMIN_DB_URL", "postgres://mesob:mesob@localhost:5432/mesob_admin?sslmode=disable"),
+		IdentityDBURL: getenv("MESOB_IDENTITY_DB_URL", "postgres://mesob:mesob@localhost:5432/mesob_identity?sslmode=disable"),
+		LedgerDBURL:   getenv("MESOB_LEDGER_DB_URL", "postgres://mesob:mesob@localhost:5432/mesob_ledger?sslmode=disable"),
 		KafkaBrokers: getenv("MESOB_ADMIN_KAFKA_BROKERS", "localhost:9092"),
 		RedisURL:     getenv("MESOB_ADMIN_REDIS_URL", "localhost:6379"),
 	}

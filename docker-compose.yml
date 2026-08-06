@@ -102,6 +102,7 @@ services:
       MESOB_GATEWAY_BRANCH_URL: "http://branch:8008"
       MESOB_GATEWAY_ADMIN_URL: "http://admin:8009"
       MESOB_GATEWAY_USSD_URL: "http://ussd:8010"
+      MESOB_GATEWAY_FRAUD_URL: "http://fraud:9002"
       MESOB_GATEWAY_NOTIFICATION_URL: "http://notification:8012"
       MESOB_GATEWAY_REDIS_URL: "redis:6379"
       MESOB_GATEWAY_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
@@ -279,6 +280,8 @@ services:
       MESOB_BRANCH_REDIS_URL: "redis:6379"
       MESOB_BRANCH_LEDGER_GRPC: "ledger:9102"
       MESOB_BRANCH_IDENTITY_GRPC: "identity:9101"
+      MESOB_IDENTITY_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_identity?sslmode=disable"
+      MESOB_LEDGER_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_ledger?sslmode=disable"
       MESOB_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
     volumes:
       - ./shared:/workspace/shared:ro

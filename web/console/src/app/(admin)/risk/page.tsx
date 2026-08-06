@@ -5,6 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
 import { Badge } from "@/components/ui/Badge";
 import { AlertDisposition } from "@/features/risk/AlertDisposition";
+import { ShieldAlert, ArrowLeft } from "lucide-react";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { Card, CardContent } from "@/components/ui/Card";
 
 interface Alert {
   alert_id: string;
@@ -29,39 +33,55 @@ export default function RiskPage() {
   const alerts = data?.data ?? [];
 
   return (
-    <div className="p-6">
-      <h1 className="text-xl font-semibold text-gray-900 mb-6">Risk & Fraud Alerts</h1>
+    <div className="p-8 max-w-5xl mx-auto">
+      <div className="mb-8">
+        <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
+          <ShieldAlert className="w-6 h-6 text-red-500" />
+          Risk & Fraud Alerts
+        </h1>
+        <p className="text-sm text-slate-500 mt-1">Investigate and disposition flagged activities.</p>
+      </div>
 
       {selected ? (
-        <div className="max-w-lg">
+        <div className="max-w-2xl">
           <button
             onClick={() => setSelected(null)}
-            className="text-sm text-mesob-blue mb-4 hover:underline"
+            className="text-sm font-semibold text-slate-600 mb-6 hover:text-slate-900 flex items-center gap-1.5 transition-colors"
           >
-            ← Back to alerts
+            <ArrowLeft className="w-4 h-4" /> Back to alerts
           </button>
           <AlertDisposition alert={selected} onDone={() => { setSelected(null); refetch(); }} />
         </div>
       ) : (
-        <div className="space-y-3">
-          {isLoading && <p className="text-gray-400 text-sm">Loading...</p>}
+        <div className="space-y-4 max-w-4xl">
+          {isLoading && (
+            <div className="space-y-4">
+               <Skeleton className="h-24 w-full" />
+               <Skeleton className="h-24 w-full" />
+               <Skeleton className="h-24 w-full" />
+            </div>
+          )}
           {alerts.length === 0 && !isLoading && (
-            <p className="text-gray-400 text-sm">No open alerts.</p>
+             <Card>
+               <CardContent className="p-12">
+                 <EmptyState title="No active alerts" description="All clear! There are no pending risk alerts to review." />
+               </CardContent>
+             </Card>
           )}
           {alerts.map((a) => (
             <button
               key={a.alert_id}
               onClick={() => setSelected(a)}
-              className="w-full text-left bg-white rounded-xl border border-gray-200 p-4 hover:border-mesob-blue transition"
+              className="w-full text-left bg-white rounded-xl border border-slate-200 shadow-sm p-5 hover:border-blue-300 hover:ring-2 hover:ring-blue-100 transition-all duration-200"
             >
               <div className="flex items-center justify-between">
-                <span className="font-mono text-sm font-medium text-gray-800">{a.rule}</span>
+                <span className="font-mono text-base font-semibold text-slate-900">{a.rule}</span>
                 <Badge
                   label={a.severity}
                   color={a.severity === "HIGH" ? "red" : a.severity === "MEDIUM" ? "yellow" : "gray"}
                 />
               </div>
-              <p className="text-xs text-gray-400 mt-1">Txn: {a.transaction_id}</p>
+              <p className="text-sm text-slate-500 mt-2 font-mono">Txn: <span className="bg-slate-50 px-1 py-0.5 rounded border border-slate-100">{a.transaction_id}</span></p>
             </button>
           ))}
         </div>

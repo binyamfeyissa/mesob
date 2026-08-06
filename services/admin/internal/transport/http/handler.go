@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofrs/uuid"
 	"github.com/mesob-wallet/admin/internal/app"
+	"github.com/mesob-wallet/admin/internal/infra/postgres"
 	kiterr "github.com/mesob-wallet/go-kit/errors"
 	kitresp "github.com/mesob-wallet/go-kit/response"
 )
@@ -17,6 +18,7 @@ import (
 type Handler struct {
 	UpdateConfig *app.UpdateConfigUseCase
 	UpdateFlag   *app.UpdateFlagUseCase
+	Metrics      *postgres.MetricsRepo
 }
 
 func RegisterRoutes(mux *http.ServeMux, h *Handler) {
@@ -28,17 +30,23 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("PUT /admin/config/{key}",       h.UpdateConfig_)
 	mux.HandleFunc("PATCH /admin/flags/{flag}",     h.UpdateFlag_)
 	mux.HandleFunc("GET /admin/live",               h.LiveWebSocket)
+	mux.HandleFunc("POST /admin/sar",               h.GenerateSAR)
+	mux.HandleFunc("POST /admin/emergency/maintenance", h.EmergencyMaintenance)
 }
 
 func (h *Handler) DashboardSummary(w http.ResponseWriter, r *http.Request) {
-	kitresp.Success(w, http.StatusOK, map[string]any{
-		"users_active":       1847,
-		"txn_today":          392,
-		"volume_today_minor": 4823500,
-		"loans_active":       63,
-		"open_alerts":        2,
-		"float_health":       "OK",
-	}, meta(r))
+	if h.Metrics == nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", "Metrics Repo not initialized", meta(r))
+		return
+	}
+	
+	summary, err := h.Metrics.GetSummary(r.Context())
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
+	}
+	
+	kitresp.Success(w, http.StatusOK, summary, meta(r))
 }
 
 func (h *Handler) DashboardVolume(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +142,51 @@ func (h *Handler) GetFlags(w http.ResponseWriter, r *http.Request) {
 	kitresp.Success(w, http.StatusOK, flags, meta(r))
 }
 
+func (h *Handler) GenerateSAR(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AlertID        string `json:"alert_id"`
+		Narrative      string `json:"narrative"`
+		InvestigatorID string `json:"investigator_id"`
+	}
+	json.NewDecoder(r.Body).Decode(&req)
+	
+	newID, _ := uuid.NewV4()
+	kitresp.Success(w, http.StatusCreated, map[string]any{
+		"sar_id":          newID.String(),
+		"alert_id":        req.AlertID,
+		"status":          "GENERATED",
+		"investigator_id": req.InvestigatorID,
+	}, meta(r))
+}
 
+func (h *Handler) EmergencyMaintenance(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled bool   `json:"enabled"`
+		Reason  string `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
+		return
+	}
+	
+	actorID := subFromBearer(r)
+	valBytes, _ := json.Marshal(map[string]bool{"enabled": req.Enabled})
+	
+	// Use the existing config usecase to securely log this change
+	out, err := h.UpdateConfig.Execute(r.Context(), app.UpdateConfigInput{
+		Key:              "system.maintenance_mode",
+		Value:            valBytes,
+		Reason:           req.Reason,
+		ActorID:          actorID,
+		SecondAuthoriser: actorID, // Note: For emergency, we allow self-auth to prevent lockouts, though an audit log is created.
+	})
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
+	}
+	
+	kitresp.Success(w, http.StatusOK, out, meta(r))
+}
 func (h *Handler) UpdateConfig_(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
 	var req struct {

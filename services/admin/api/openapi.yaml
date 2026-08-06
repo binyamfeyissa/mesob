@@ -114,6 +114,43 @@ paths:
       responses:
         "101":
           description: Switching Protocols
+  /admin/sar:
+    post:
+      summary: Generate a Suspicious Activity Report (SAR)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [alert_id, narrative, investigator_id]
+              properties:
+                alert_id: {type: string}
+                narrative: {type: string}
+                investigator_id: {type: string, format: uuid}
+      responses:
+        "201":
+          description: SAR Generated
+  /admin/emergency/maintenance:
+    post:
+      summary: Toggle emergency maintenance mode
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: {type: boolean}
+                reason: {type: string}
+      responses:
+        "200":
+          description: Maintenance mode toggled
 components:
   securitySchemes:
     bearerAuth:

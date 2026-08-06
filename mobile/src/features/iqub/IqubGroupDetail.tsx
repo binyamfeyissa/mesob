@@ -39,7 +39,7 @@ interface Props {
 
 const STATE_COLOR: Record<string, string> = {
   PAID: colors.success,
-  PENDING: colors.textTertiary,
+  PENDING: colors.textMuted,
   MISSED: colors.error,
   RECEIVED: colors.primary,
 };
@@ -139,7 +139,7 @@ export function IqubGroupDetail({ group, currentUserId, onBack }: Props) {
       keyboardShouldPersistTaps="handled"
     >
       {/* Hero card */}
-      <View style={[styles.hero, shadow.sm]}>
+      <View style={[styles.hero, shadow.card]}>
         <View style={styles.heroTop}>
           <Text style={styles.heroName}>{group.name}</Text>
           <View style={styles.freqBadge}>
@@ -154,7 +154,7 @@ export function IqubGroupDetail({ group, currentUserId, onBack }: Props) {
 
       {/* Cycle progress */}
       {hasCycle ? (
-        <View style={[styles.card, shadow.sm]}>
+        <View style={[styles.card, shadow.card]}>
           <View style={styles.cycleHeader}>
             <Text style={styles.cardTitle}>Cycle {group.cycle!.number}</Text>
             <Text style={styles.cycleDue}>Due {group.cycle!.due_date}</Text>
@@ -167,7 +167,7 @@ export function IqubGroupDetail({ group, currentUserId, onBack }: Props) {
           </Text>
         </View>
       ) : (
-        <View style={[styles.card, shadow.sm, styles.noCycleCard]}>
+        <View style={[styles.card, shadow.card, styles.noCycleCard]}>
           <Text style={styles.noCycleText}>No active cycle — group is forming</Text>
         </View>
       )}
@@ -200,7 +200,7 @@ export function IqubGroupDetail({ group, currentUserId, onBack }: Props) {
       </View>
 
       {/* Invite / join code */}
-      <View style={[styles.card, shadow.sm]}>
+      <View style={[styles.card, shadow.card]}>
         <Text style={styles.cardTitle}>Invite Members</Text>
         <Text style={styles.inviteHint}>
           Share the join code and Group ID with people you want to invite.
@@ -224,7 +224,7 @@ export function IqubGroupDetail({ group, currentUserId, onBack }: Props) {
       </View>
 
       {/* Members tab */}
-      <View style={[styles.card, shadow.sm]}>
+      <View style={[styles.card, shadow.card]}>
         <Text style={styles.cardTitle}>Members</Text>
         {membersLoading && <ActivityIndicator color={colors.primary} style={{ margin: 16 }} />}
         {!membersLoading && members.length === 0 && (
@@ -235,8 +235,8 @@ export function IqubGroupDetail({ group, currentUserId, onBack }: Props) {
             <Text style={styles.memberId} numberOfLines={1}>
               {m.user_id === currentUserId ? "You" : `…${m.user_id.slice(-6)}`}
             </Text>
-            <View style={[styles.stateBadge, { backgroundColor: (STATE_COLOR[m.cycle_state] ?? colors.textTertiary) + "22" }]}>
-              <Text style={[styles.stateText, { color: STATE_COLOR[m.cycle_state] ?? colors.textTertiary }]}>
+            <View style={[styles.stateBadge, { backgroundColor: (STATE_COLOR[m.cycle_state] ?? colors.textMuted) + "22" }]}>
+              <Text style={[styles.stateText, { color: STATE_COLOR[m.cycle_state] ?? colors.textMuted }]}>
                 {m.cycle_state}
               </Text>
             </View>
@@ -272,16 +272,16 @@ const styles = StyleSheet.create({
   heroSub: { fontSize: 13, color: "rgba(255,255,255,0.75)" },
 
   card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md },
-  cardTitle: { fontSize: 14, fontWeight: "700", color: colors.text, marginBottom: spacing.sm },
+  cardTitle: { fontSize: 14, fontWeight: "700", color: colors.textPrimary, marginBottom: spacing.sm },
 
   cycleHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
-  cycleDue: { fontSize: 12, color: colors.textTertiary },
-  progressBar: { height: 8, backgroundColor: colors.bg, borderRadius: 4, overflow: "hidden", marginBottom: 6 },
+  cycleDue: { fontSize: 12, color: colors.textMuted },
+  progressBar: { height: 8, backgroundColor: colors.bgLight, borderRadius: 4, overflow: "hidden", marginBottom: 6 },
   progressFill: { height: "100%", backgroundColor: colors.success, borderRadius: 4 },
   cycleStats: { fontSize: 13, color: colors.textSecondary },
 
   noCycleCard: { alignItems: "center", paddingVertical: spacing.lg },
-  noCycleText: { fontSize: 13, color: colors.textTertiary },
+  noCycleText: { fontSize: 13, color: colors.textMuted },
 
   actionsRow: { flexDirection: "row", gap: spacing.sm },
   actionBtn: {
@@ -290,27 +290,27 @@ const styles = StyleSheet.create({
   },
   contributeBtn: { backgroundColor: colors.success },
   payoutBtn: { backgroundColor: colors.primary },
-  inviteBtn: { backgroundColor: colors.navy, marginTop: spacing.sm },
+  inviteBtn: { backgroundColor: colors.primaryDark, marginTop: spacing.sm },
   btnDisabled: { opacity: 0.45 },
   actionBtnText: { fontSize: 14, fontWeight: "700", color: "#FFF" },
 
   inviteHint: { fontSize: 13, color: colors.textSecondary, marginBottom: spacing.sm, lineHeight: 18 },
   codeBox: {
-    backgroundColor: colors.bg, borderRadius: radius.sm,
+    backgroundColor: colors.bgLight, borderRadius: radius.sm,
     paddingVertical: 12, alignItems: "center", marginBottom: spacing.sm,
   },
-  codeText: { fontSize: 24, fontWeight: "800", letterSpacing: 6, color: colors.navy },
+  codeText: { fontSize: 24, fontWeight: "800", letterSpacing: 6, color: colors.primaryDark },
 
   groupIdRow: { marginTop: spacing.sm, flexDirection: "row", alignItems: "center", gap: spacing.xs },
-  groupIdLabel: { fontSize: 11, fontWeight: "600", color: colors.textTertiary },
-  groupIdValue: { fontSize: 11, color: colors.textTertiary, flex: 1 },
+  groupIdLabel: { fontSize: 11, fontWeight: "600", color: colors.textMuted },
+  groupIdValue: { fontSize: 11, color: colors.textMuted, flex: 1 },
 
   memberRow: {
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.divider,
+    paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.border,
   },
-  memberId: { fontSize: 13, color: colors.text, flex: 1 },
+  memberId: { fontSize: 13, color: colors.textPrimary, flex: 1 },
   stateBadge: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
   stateText: { fontSize: 11, fontWeight: "600" },
-  emptyText: { fontSize: 13, color: colors.textTertiary, paddingVertical: spacing.sm },
+  emptyText: { fontSize: 13, color: colors.textMuted, paddingVertical: spacing.sm },
 });

@@ -1,22 +1,25 @@
-import { ScrollView, StyleSheet } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { SyncStatus } from "../../../../src/features/cashops/SyncStatus";
+import { AgentHeader } from "../../../../src/components/AgentHeader";
 import { colors, spacing } from "../../../../src/theme/tokens";
 import { TAB_BAR_TOTAL_HEIGHT } from "../navigation/AgentNavigator";
 
 export function SyncScreen() {
+  const insets = useSafeAreaInsets();
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.root}>
+      <AgentHeader title="Offline Queue" />
       <ScrollView
-        contentContainerStyle={{ paddingBottom: TAB_BAR_TOTAL_HEIGHT + 16, paddingTop: spacing.md }}
+        contentContainerStyle={{ paddingBottom: TAB_BAR_TOTAL_HEIGHT + 16, paddingTop: 16 }}
         showsVerticalScrollIndicator={false}
       >
         <SyncStatus />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: colors.bg },
 });

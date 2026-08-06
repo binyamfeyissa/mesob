@@ -51,7 +51,7 @@ export function IqubGroupList({ onSelect, onContribute }: Props = {}) {
       {groups.map((item) => (
         <TouchableOpacity
           key={item.group_id}
-          style={[styles.card, shadow.sm]}
+          style={[styles.card, shadow.card]}
           onPress={() => onSelect?.(item)}
           activeOpacity={onSelect ? 0.7 : 1}
           accessibilityRole={onSelect ? "button" : "none"}
@@ -94,11 +94,11 @@ const styles = StyleSheet.create({
   },
   cardTop: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
   cardInfo: { flex: 1, marginRight: spacing.sm },
-  name: { fontSize: 16, fontWeight: "600", color: colors.navy, marginBottom: 4 },
+  name: { fontSize: 16, fontWeight: "600", color: colors.textPrimary, marginBottom: 4 },
   meta: { fontSize: 13, color: colors.textSecondary, marginBottom: 4 },
   cycle: { fontSize: 13, color: colors.primary },
-  due: { fontSize: 12, color: colors.textTertiary, marginTop: 2 },
-  empty: { fontSize: 13, color: colors.textTertiary },
+  due: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
+  empty: { fontSize: 13, color: colors.textMuted },
   actionBtn: {
     backgroundColor: colors.primary,
     borderRadius: radius.sm,
