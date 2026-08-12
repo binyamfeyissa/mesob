@@ -51,3 +51,15 @@ CREATE TABLE outbox_events (
 );
 
 CREATE INDEX ix_outbox_unpublished ON outbox_events(created_at) WHERE published = false;
+
+CREATE TABLE iqub_group_invitations (
+    id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    group_id     UUID        NOT NULL REFERENCES iqub_groups(id),
+    inviter_id   UUID        NOT NULL,
+    invitee_id   UUID        NOT NULL,
+    status       VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX ix_invitations_invitee ON iqub_group_invitations(invitee_id) WHERE status = 'PENDING';
+CREATE UNIQUE INDEX uq_invitation ON iqub_group_invitations(group_id, invitee_id) WHERE status = 'PENDING';

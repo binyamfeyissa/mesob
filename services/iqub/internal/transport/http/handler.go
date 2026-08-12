@@ -18,6 +18,9 @@ type Handler struct {
 	CreateGroup *app.CreateGroupUseCase
 	Contribute  *app.ContributeUseCase
 	Cycles      app.CycleRepository
+	CreateInvitation *app.CreateInvitationUseCase
+	ListInvitations  *app.ListInvitationsUseCase
+	RespondInvitation *app.RespondInvitationUseCase
 }
 
 func RegisterRoutes(mux *http.ServeMux, h *Handler) {
@@ -28,6 +31,11 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("GET /iqub/groups/{id}", h.GetGroup)
 	mux.HandleFunc("GET /iqub/groups", h.ListGroups)
 	mux.HandleFunc("POST /iqub/cycles/{id}/close", h.CloseCycle)
+	
+	mux.HandleFunc("POST /iqub/groups/{id}/invitations", h.CreateInvitation_)
+	mux.HandleFunc("GET /iqub/invitations", h.ListInvitations_)
+	mux.HandleFunc("POST /iqub/invitations/{id}/accept", h.AcceptInvitation_)
+	mux.HandleFunc("POST /iqub/invitations/{id}/reject", h.RejectInvitation_)
 }
 
 func (h *Handler) CreateGroup_(w http.ResponseWriter, r *http.Request) {
@@ -229,6 +237,84 @@ func (h *Handler) CloseCycle(w http.ResponseWriter, r *http.Request) {
 	kitresp.Success(w, http.StatusOK, map[string]string{"status": "CLOSED"}, meta(r))
 }
 
+func (h *Handler) CreateInvitation_(w http.ResponseWriter, r *http.Request) {
+	groupID, err := uuid.FromString(r.PathValue("id"))
+	if err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid group id", meta(r))
+		return
+	}
+	var req struct {
+		PhoneNumber string `json:"phone_number"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
+		return
+	}
+	inviterID := subFromBearer(r)
+	if h.CreateInvitation == nil {
+		kitresp.Err(w, http.StatusServiceUnavailable, "UNAVAILABLE", "create invitation usecase not configured", meta(r))
+		return
+	}
+	err = h.CreateInvitation.Execute(r.Context(), inviterID, groupID, req.PhoneNumber)
+	if err != nil {
+		mapError(w, r, err)
+		return
+	}
+	kitresp.Success(w, http.StatusCreated, map[string]string{"status": "INVITED"}, meta(r))
+}
+
+func (h *Handler) ListInvitations_(w http.ResponseWriter, r *http.Request) {
+	userID := subFromBearer(r)
+	if h.ListInvitations == nil {
+		kitresp.Success(w, http.StatusOK, []any{}, meta(r))
+		return
+	}
+	invites, err := h.ListInvitations.Execute(r.Context(), userID)
+	if err != nil {
+		mapError(w, r, err)
+		return
+	}
+	kitresp.Success(w, http.StatusOK, invites, meta(r))
+}
+
+func (h *Handler) AcceptInvitation_(w http.ResponseWriter, r *http.Request) {
+	invitationID, err := uuid.FromString(r.PathValue("id"))
+	if err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid invitation id", meta(r))
+		return
+	}
+	inviteeID := subFromBearer(r)
+	if h.RespondInvitation == nil {
+		kitresp.Err(w, http.StatusServiceUnavailable, "UNAVAILABLE", "respond invitation usecase not configured", meta(r))
+		return
+	}
+	err = h.RespondInvitation.Execute(r.Context(), inviteeID, invitationID, true)
+	if err != nil {
+		mapError(w, r, err)
+		return
+	}
+	kitresp.Success(w, http.StatusOK, map[string]string{"status": "ACCEPTED"}, meta(r))
+}
+
+func (h *Handler) RejectInvitation_(w http.ResponseWriter, r *http.Request) {
+	invitationID, err := uuid.FromString(r.PathValue("id"))
+	if err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid invitation id", meta(r))
+		return
+	}
+	inviteeID := subFromBearer(r)
+	if h.RespondInvitation == nil {
+		kitresp.Err(w, http.StatusServiceUnavailable, "UNAVAILABLE", "respond invitation usecase not configured", meta(r))
+		return
+	}
+	err = h.RespondInvitation.Execute(r.Context(), inviteeID, invitationID, false)
+	if err != nil {
+		mapError(w, r, err)
+		return
+	}
+	kitresp.Success(w, http.StatusOK, map[string]string{"status": "REJECTED"}, meta(r))
+}
+
 func mapError(w http.ResponseWriter, r *http.Request, err error) {
 	if de, ok := err.(*kiterr.DomainError); ok {
 		status := http.StatusUnprocessableEntity
@@ -237,8 +323,12 @@ func mapError(w http.ResponseWriter, r *http.Request, err error) {
 			status = http.StatusNotFound
 		case "GROUP_UNAVAILABLE":
 			status = http.StatusServiceUnavailable
-		case "NOT_MEMBER":
+		case "NOT_MEMBER", "FORBIDDEN":
 			status = http.StatusForbidden
+		case "ALREADY_MEMBER", "LIMIT_EXCEEDED":
+			status = http.StatusConflict
+		case "INVALID_REQUEST":
+			status = http.StatusBadRequest
 		}
 		kitresp.Err(w, status, de.Code, de.Message, meta(r))
 		return

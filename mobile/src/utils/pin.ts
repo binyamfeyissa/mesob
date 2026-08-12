@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 
 const PIN_KEY = "mesob_pin_hash";
+const RAW_PIN_KEY = "mesob_raw_pin";
 
 // Very simple deterministic derivation — prevents raw PIN from being stored in plaintext.
 // Each digit is XOR'd with its position + a constant, then the result is hex-encoded.
@@ -16,6 +17,11 @@ function derive(pin: string): string {
 
 export async function storePin(pin: string): Promise<void> {
   await SecureStore.setItemAsync(PIN_KEY, derive(pin));
+  await SecureStore.setItemAsync(RAW_PIN_KEY, pin);
+}
+
+export async function getStoredRawPin(): Promise<string | null> {
+  return await SecureStore.getItemAsync(RAW_PIN_KEY);
 }
 
 export async function verifyPin(pin: string): Promise<boolean> {

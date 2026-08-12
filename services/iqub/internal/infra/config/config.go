@@ -9,6 +9,7 @@ type Config struct {
 	KafkaBrokers string
 	RedisURL     string
 	LedgerGRPC   string
+	IdentityURL  string
 }
 
 func Load() Config {
@@ -19,6 +20,7 @@ func Load() Config {
 		KafkaBrokers: getenv("MESOB_IQUB_KAFKA_BROKERS", "localhost:9092"),
 		RedisURL:     getenv("MESOB_IQUB_REDIS_URL", "localhost:6379"),
 		LedgerGRPC:   getenv("MESOB_IQUB_LEDGER_GRPC", "localhost:9102"),
+		IdentityURL:  getenv("MESOB_IQUB_IDENTITY_URL", "http://localhost:8001"),
 	}
 }
 

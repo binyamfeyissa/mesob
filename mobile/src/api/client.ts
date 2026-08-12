@@ -29,7 +29,8 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   const res = await fetch(`${GATEWAY_URL}/v1${path}`, { ...options, headers });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body?.error?.code ?? `API error ${res.status}`);
+    const errorMessage = body?.error?.message || body?.error?.code || `API error ${res.status}`;
+    throw new Error(errorMessage);
   }
   if (res.status === 204 || res.headers.get("content-length") === "0") {
     return {} as T;

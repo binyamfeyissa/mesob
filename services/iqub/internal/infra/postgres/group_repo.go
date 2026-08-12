@@ -31,7 +31,7 @@ func (r *GroupRepo) Save(ctx context.Context, g *domain.Group) error {
 func (r *GroupRepo) ListByUserID(ctx context.Context, userID uuid.UUID) ([]app.GroupWithCycleInfo, error) {
 	rows, err := r.DB.Query(ctx, `
 		SELECT
-			g.id, g.name, g.cycle_minor, g.frequency, g.member_limit,
+			g.id, g.name, g.cycle_minor, g.frequency, g.member_limit, g.leader_id,
 			c.id,
 			COALESCE(c.number, 0),
 			c.due_date,
@@ -58,11 +58,13 @@ func (r *GroupRepo) ListByUserID(ctx context.Context, userID uuid.UUID) ([]app.G
 		var dueDate *time.Time
 		var nextPayout string
 		var paid, total int64
-		if err := rows.Scan(&gid, &g.Name, &g.CycleMinor, &g.Frequency, &g.MemberLimit,
+		var leaderID uuid.UUID
+		if err := rows.Scan(&gid, &g.Name, &g.CycleMinor, &g.Frequency, &g.MemberLimit, &leaderID,
 			&cycleID, &cycleNumber, &dueDate, &nextPayout, &paid, &total); err != nil {
 			return nil, err
 		}
 		g.GroupID = gid.String()
+		g.LeaderID = leaderID.String()
 		if cycleID != nil {
 			dueDateStr := ""
 			if dueDate != nil {

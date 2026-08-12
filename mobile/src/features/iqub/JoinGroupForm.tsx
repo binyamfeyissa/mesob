@@ -13,6 +13,26 @@ export function JoinGroupForm({ groupId: initialGroupId = "", onJoined }: JoinGr
   const [joinCode, setJoinCode] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const handleGroupIdChange = (text: string) => {
+    // Check if the pasted text is a deep link (e.g. mesob-user://iqub/join?id=...&code=...)
+    if (text.includes("mesob-user://iqub/join")) {
+      try {
+        const urlMatch = text.match(/mesob-user:\/\/iqub\/join\?(.+)/);
+        if (urlMatch && urlMatch[1]) {
+          const queryParams = new URLSearchParams(urlMatch[1].replace(/\n/g, "&"));
+          const id = queryParams.get("id");
+          const code = queryParams.get("code");
+          if (id) setGroupId(id);
+          if (code) setJoinCode(code);
+          return;
+        }
+      } catch (e) {
+        // Fallback to standard change if parsing fails
+      }
+    }
+    setGroupId(text);
+  };
+
   const handleJoin = async () => {
     const gid = groupId.trim();
     const code = joinCode.trim();
@@ -44,7 +64,7 @@ export function JoinGroupForm({ groupId: initialGroupId = "", onJoined }: JoinGr
       <TextInput
         style={styles.input}
         value={groupId}
-        onChangeText={setGroupId}
+        onChangeText={handleGroupIdChange}
         autoCapitalize="none"
         autoCorrect={false}
         placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"

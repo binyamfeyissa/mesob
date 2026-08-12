@@ -14,8 +14,14 @@
       "supportsTablet": false
     },
     "plugins": [
-      ["expo-router", { "root": "app" }],
-      "expo-secure-store"
+      [
+        "expo-router",
+        {
+          "root": "app"
+        }
+      ],
+      "expo-secure-store",
+      "expo-font"
     ],
     "web": {
       "bundler": "metro"

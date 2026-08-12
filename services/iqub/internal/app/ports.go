@@ -28,6 +28,7 @@ type GroupWithCycleInfo struct {
 	CycleMinor  int64      `json:"cycle_minor"`
 	Frequency   string     `json:"frequency"`
 	MemberLimit int        `json:"member_limit"`
+	LeaderID    string     `json:"leader_id,omitempty"`
 	Cycle       *CycleInfo `json:"cycle,omitempty"`
 }
 
@@ -62,4 +63,19 @@ type CycleRepository interface {
 
 type EventPublisher interface {
 	Publish(ctx context.Context, eventType, aggregateID string, payload any) error
+}
+
+type IdentityGateway interface {
+	GetUserByMSISDN(ctx context.Context, msisdn string) (*UserInfo, error)
+}
+
+type UserInfo struct {
+	UserID    string `json:"user_id"`
+	AccountID string `json:"account_id"`
+}
+
+type InvitationRepository interface {
+	Save(ctx context.Context, inv *domain.Invitation) error
+	FindByID(ctx context.Context, id uuid.UUID) (*domain.Invitation, error)
+	ListPendingByUser(ctx context.Context, userID uuid.UUID) ([]*domain.Invitation, error)
 }

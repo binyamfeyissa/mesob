@@ -38,16 +38,19 @@ func main() {
 	var groupRepo *postgres.GroupRepo
 	var membershipRepo *postgres.MembershipRepo
 	var cycleRepo *postgres.CycleRepo
+	var invitationRepo *postgres.InvitationRepo
 	if pool != nil {
 		groupRepo = &postgres.GroupRepo{DB: pool}
 		membershipRepo = &postgres.MembershipRepo{DB: pool}
 		cycleRepo = &postgres.CycleRepo{DB: pool}
+		invitationRepo = &postgres.InvitationRepo{DB: pool}
 	}
 
 	ledgerClient := &httpinfra.LedgerHTTPClient{
 		BaseURL:    getenv("MESOB_IQUB_LEDGER_URL", "http://ledger:8002"),
 		HTTPClient: &http.Client{Timeout: 10 * time.Second},
 	}
+	identityGateway := httpinfra.NewIdentityGateway(cfg.IdentityURL)
 	publisher := &iquboutbox.Publisher{DB: pool}
 	relay := &iquboutbox.Relay{DB: pool, KafkaBrokers: cfg.KafkaBrokers}
 	go relay.Run(ctx)
@@ -65,6 +68,21 @@ func main() {
 			Memberships: membershipRepo,
 			Ledger:      ledgerClient,
 			Events:      publisher,
+		},
+		CreateInvitation: &app.CreateInvitationUseCase{
+			Groups:      groupRepo,
+			Invitations: invitationRepo,
+			Memberships: membershipRepo,
+			Identity:    identityGateway,
+		},
+		ListInvitations: &app.ListInvitationsUseCase{
+			Invitations: invitationRepo,
+			Groups:      groupRepo,
+		},
+		RespondInvitation: &app.RespondInvitationUseCase{
+			Invitations: invitationRepo,
+			Groups:      groupRepo,
+			Memberships: membershipRepo,
 		},
 	}
 

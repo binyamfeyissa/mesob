@@ -32,7 +32,8 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             setRegionId(r);
             setLang(l);
             setStep("otp"); 
-          }} 
+          }}
+          onLogin={() => setStep("login")}
         />
       )}
       {step === "otp" && (

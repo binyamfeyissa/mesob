@@ -35,6 +35,7 @@ export const colors = {
   text: "#171717",
   successLight: "#D1FAE5",
   errorLight: "#FEE2E2",
+  divider: "#E5E7EB",
 };
 
 export const spacing = {
@@ -82,6 +83,20 @@ export const shadow = {
     shadowOpacity: 0.05,
     shadowRadius: 4,
     elevation: 1,
+  },
+  md: {
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  lg: {
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    elevation: 6,
   }
 };
 
@@ -95,4 +110,5 @@ export const typography = {
   captionBold: { fontSize: 14, fontWeight: "600" as const, color: colors.textSecondary },
   caption: { fontSize: 14, fontWeight: "400" as const, color: colors.textSecondary },
   micro: { fontSize: 12, fontWeight: "500" as const, color: colors.textSecondary, letterSpacing: 0.5 },
+  label: { fontSize: 14, fontWeight: "600" as const, color: colors.textPrimary },
 };
