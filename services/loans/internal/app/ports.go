@@ -11,6 +11,8 @@ type LoanRepository interface {
 	FindByID(ctx context.Context, id uuid.UUID) (*domain.Loan, error)
 	ListByUser(ctx context.Context, userID uuid.UUID) ([]domain.Loan, error)
 	Update(ctx context.Context, l *domain.Loan) error
+	SaveRepayment(ctx context.Context, r *domain.Repayment) error
+	GetTransactions(ctx context.Context, loanID uuid.UUID) ([]domain.LoanTransaction, error)
 }
 
 type ScoringClient interface {

@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"fmt"
+	"time"
 	"github.com/gofrs/uuid"
+	"github.com/mesob-wallet/loans/internal/domain"
 )
 
 type RepayLoanInput struct {
@@ -37,8 +39,9 @@ func (uc *RepayLoanUseCase) Execute(ctx context.Context, in RepayLoanInput) (*Re
 		return nil, &invalidStateError{string(loan.Status)}
 	}
 
+	var txnIDStr string
 	if uc.Ledger != nil {
-		_, err = uc.Ledger.PostTransaction(ctx, "LOAN_REPAYMENT", in.IdempotencyKey,
+		txnIDStr, err = uc.Ledger.PostTransaction(ctx, "LOAN_REPAYMENT", in.IdempotencyKey,
 			in.UserID.String(), "APP", []LedgerEntry{
 				{AccountID: in.UserID.String() + "-wallet", Direction: "D", AmountMinor: in.AmountMinor},
 				{AccountID: "mfi-clearing", Direction: "C", AmountMinor: in.AmountMinor},
@@ -52,6 +55,23 @@ func (uc *RepayLoanUseCase) Execute(ctx context.Context, in RepayLoanInput) (*Re
 	if err := uc.Loans.Update(ctx, loan); err != nil {
 		return nil, err
 	}
+
+	repID, _ := uuid.NewV7()
+	var txnID *uuid.UUID
+	if txnIDStr != "" {
+		id, err := uuid.FromString(txnIDStr)
+		if err == nil {
+			txnID = &id
+		}
+	}
+	rep := &domain.Repayment{
+		ID:            repID,
+		LoanID:        loan.ID,
+		AmountMinor:   in.AmountMinor,
+		TransactionID: txnID,
+		CreatedAt:     time.Now().UTC(),
+	}
+	uc.Loans.SaveRepayment(ctx, rep)
 
 	if uc.Events != nil {
 		uc.Events.Publish(ctx, "LoanRepaid", loan.ID.String(), map[string]any{

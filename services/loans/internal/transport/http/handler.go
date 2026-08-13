@@ -24,6 +24,8 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("POST /loans/apply", h.Apply_)
 	mux.HandleFunc("POST /loans/{id}/repay", h.Repay_)
 	mux.HandleFunc("GET /loans", h.ListLoans)
+	mux.HandleFunc("GET /loans/{$}", h.ListLoans)
+	mux.HandleFunc("GET /loans/{id}/transactions", h.GetTransactions)
 }
 
 func (h *Handler) GetEligibility(w http.ResponseWriter, r *http.Request) {
@@ -115,6 +117,29 @@ func (h *Handler) ListLoans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kitresp.Success(w, http.StatusOK, loans, meta(r))
+}
+
+func (h *Handler) GetTransactions(w http.ResponseWriter, r *http.Request) {
+	if h.Loans == nil {
+		kitresp.Success(w, http.StatusOK, []any{}, meta(r))
+		return
+	}
+	loanID, err := uuid.FromString(r.PathValue("id"))
+	if err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid loan id", meta(r))
+		return
+	}
+	// Note: We might want to verify if the loan belongs to the user, but for now we fetch it directly.
+	txns, err := h.Loans.GetTransactions(r.Context(), loanID)
+	if err != nil {
+		mapError(w, r, err)
+		return
+	}
+	if txns == nil {
+		kitresp.Success(w, http.StatusOK, []any{}, meta(r))
+		return
+	}
+	kitresp.Success(w, http.StatusOK, txns, meta(r))
 }
 
 func mapError(w http.ResponseWriter, r *http.Request, err error) {

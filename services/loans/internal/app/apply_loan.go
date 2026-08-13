@@ -106,8 +106,11 @@ func (uc *ApplyLoanUseCase) Execute(ctx context.Context, in ApplyLoanInput) (*Ap
 		Status:           domain.LoanActive,
 		Mode:             "DIGITAL",
 		DueDate:          dueDate,
-		MFIFacilityID:    facilityID,
+		Purpose:          in.Purpose,
 		CreatedAt:        time.Now().UTC(),
+	}
+	if facilityID != "" {
+		loan.MFIFacilityID = &facilityID
 	}
 	if uc.Loans != nil {
 		uc.Loans.Save(ctx, loan)

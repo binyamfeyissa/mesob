@@ -24,7 +24,9 @@ type Loan struct {
 	Status           LoanStatus
 	Mode             string
 	DueDate          time.Time
-	MFIFacilityID    string
+	MFIFacilityID    *string
+	Purpose          string
+	RepaidAt         *time.Time
 	CreatedAt        time.Time
 }
 
@@ -35,5 +37,22 @@ func (l *Loan) ApplyRepayment(amountMinor int64) {
 	if l.OutstandingMinor <= 0 {
 		l.OutstandingMinor = 0
 		l.Status = LoanRepaid
+		now := time.Now()
+		l.RepaidAt = &now
 	}
+}
+
+type Repayment struct {
+	ID            uuid.UUID
+	LoanID        uuid.UUID
+	AmountMinor   int64
+	TransactionID *uuid.UUID
+	CreatedAt     time.Time
+}
+
+type LoanTransaction struct {
+	Type          string // "DISBURSEMENT" or "REPAYMENT"
+	AmountMinor   int64
+	TransactionID *uuid.UUID
+	CreatedAt     time.Time
 }

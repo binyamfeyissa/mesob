@@ -28,6 +28,8 @@ CREATE TABLE loans (
     mode             VARCHAR(16) NOT NULL DEFAULT 'INTERNAL',
     due_date         DATE        NOT NULL,
     mfi_facility_id  VARCHAR(128),
+    purpose          VARCHAR(64),
+    repaid_at        TIMESTAMPTZ,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
