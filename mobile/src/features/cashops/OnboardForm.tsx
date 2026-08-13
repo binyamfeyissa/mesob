@@ -1,9 +1,7 @@
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from "react-native";
 import { useState } from "react";
 import { apiFetch } from "../../api/client";
-import { colors, spacing, radius, shadow, typography } from "../../theme/tokens";
-
-const AGENT_PRIMARY = "#16A34A";
+import { colors } from "../../theme/tokens";
 
 export function OnboardForm() {
   const [fan, setFan] = useState("");
@@ -40,44 +38,44 @@ export function OnboardForm() {
 
   return (
     <View style={styles.wrapper}>
-      <View style={[styles.card, shadow.sm]}>
+      <View style={styles.card}>
         <Text style={styles.title}>Agent Onboarding</Text>
-        <Text style={styles.subtitle}>Submit your application to become a Mesob agent</Text>
+        <Text style={styles.subtitle}>Submit customer application to register as a Mesob agent</Text>
 
-        <Text style={styles.label}>Fayda Account Number (FAN)*</Text>
-        <View style={styles.inputWrapper}>
+        <View style={styles.inputGroup}>
+          <Text style={styles.inputLabel}>FAYDA ACCOUNT NUMBER (FAN) *</Text>
           <TextInput
-            style={styles.input}
+            style={styles.fieldInput}
             value={fan}
             onChangeText={setFan}
-            placeholder="Your national ID number"
-            placeholderTextColor={colors.textTertiary}
+            placeholder="FAN-1234-5678-9012"
+            placeholderTextColor="#94A3B8"
             autoCapitalize="none"
             accessibilityLabel="Fayda Account Number"
           />
         </View>
 
-        <Text style={[styles.label, { marginTop: spacing.md }]}>Region ID*</Text>
-        <View style={styles.inputWrapper}>
+        <View style={styles.inputGroup}>
+          <Text style={styles.inputLabel}>REGION ID *</Text>
           <TextInput
-            style={styles.input}
+            style={styles.fieldInput}
             value={regionId}
             onChangeText={setRegionId}
-            placeholder="UUID of your region"
-            placeholderTextColor={colors.textTertiary}
+            placeholder="UUID of region"
+            placeholderTextColor="#94A3B8"
             autoCapitalize="none"
             accessibilityLabel="Region ID"
           />
         </View>
 
-        <Text style={[styles.label, { marginTop: spacing.md }]}>Business Name (optional)</Text>
-        <View style={styles.inputWrapper}>
+        <View style={styles.inputGroup}>
+          <Text style={styles.inputLabel}>BUSINESS NAME (OPTIONAL)</Text>
           <TextInput
-            style={styles.input}
+            style={styles.fieldInput}
             value={businessName}
             onChangeText={setBusinessName}
             placeholder="e.g. Haile General Store"
-            placeholderTextColor={colors.textTertiary}
+            placeholderTextColor="#94A3B8"
             accessibilityLabel="Business name"
           />
         </View>
@@ -92,7 +90,7 @@ export function OnboardForm() {
         </TouchableOpacity>
 
         <Text style={styles.hint}>
-          A branch officer will review your application and approve your float account.
+          A branch officer will review the application and approve the float account.
         </Text>
       </View>
     </View>
@@ -100,21 +98,51 @@ export function OnboardForm() {
 }
 
 const styles = StyleSheet.create({
-  wrapper: { paddingHorizontal: spacing.md },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg },
-  title: { ...typography.heading, marginBottom: 4 },
-  subtitle: { fontSize: 13, color: colors.textSecondary, marginBottom: spacing.xl },
-  label: { ...typography.captionBold, color: colors.textSecondary, marginBottom: spacing.sm },
-  inputWrapper: {
-    borderWidth: 1.5, borderColor: colors.border, borderRadius: radius.md,
-    backgroundColor: colors.surface, paddingHorizontal: spacing.md, height: 54, justifyContent: "center",
+  wrapper: { paddingHorizontal: 20 },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: "#E8EDF3",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.03,
+    shadowRadius: 12,
+    elevation: 2,
   },
-  input: { fontSize: 16, color: colors.text },
+  title: { fontSize: 20, fontWeight: "800", color: "#1E293B", marginBottom: 4 },
+  subtitle: { fontSize: 12, color: "#64748B", marginBottom: 20 },
+  
+  inputGroup: {
+    marginBottom: 16,
+  },
+  inputLabel: {
+    fontSize: 9,
+    fontWeight: "800",
+    letterSpacing: 0.7,
+    color: "#94A3B8",
+    marginBottom: 6,
+  },
+  fieldInput: {
+    height: 50,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#DDE4EC",
+    backgroundColor: "#F8FAFC",
+    paddingHorizontal: 14,
+    fontSize: 14,
+    color: "#111827",
+  },
   btn: {
-    backgroundColor: AGENT_PRIMARY, borderRadius: radius.md,
-    height: 54, alignItems: "center", justifyContent: "center", marginTop: spacing.lg, ...shadow.md,
+    backgroundColor: colors.primary,
+    borderRadius: 15,
+    height: 52,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 10,
   },
   btnDisabled: { opacity: 0.55 },
-  btnText: { color: "#FFF", fontWeight: "700", fontSize: 16 },
-  hint: { fontSize: 12, color: colors.textTertiary, textAlign: "center", marginTop: spacing.md, lineHeight: 18 },
+  btnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 15 },
+  hint: { fontSize: 11, color: "#94A3B8", textAlign: "center", marginTop: 14, lineHeight: 16 },
 });

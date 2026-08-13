@@ -1,7 +1,8 @@
-import { View, Text, StyleSheet, ActivityIndicator } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
-import { colors, spacing, radius, shadow, typography } from "../../theme/tokens";
+import { colors, spacing, radius, shadow } from "../../theme/tokens";
+import { FloatHeroCard } from "./FloatHeroCard";
 
 interface FloatData {
   agent_id: string;
@@ -17,10 +18,10 @@ interface FloatResponse {
 }
 
 const AGENT_STATUS_COLOR: Record<string, string> = {
-  ACTIVE: "#16A34A",
-  PENDING: "#D97706",
-  SUSPENDED: "#DC2626",
-  UNREGISTERED: "#6B7280",
+  ACTIVE: "#10B981",
+  PENDING: "#F59E0B",
+  SUSPENDED: "#EF4444",
+  UNREGISTERED: "#9CA3AF",
 };
 
 export function FloatStatus() {
@@ -39,64 +40,48 @@ export function FloatStatus() {
   const pct = limitMinor > 0 ? Math.min(Math.round((floatMinor / limitMinor) * 100), 100) : 0;
   const isLow = limitMinor > 0 && pct < 20;
 
-  const floatETB = (floatMinor / 100).toFixed(2);
-  const limitETB = limitMinor > 0 ? (limitMinor / 100).toFixed(0) : "—";
-  const pendingETB = (pendingMinor / 100).toFixed(2);
+  const floatETB = (floatMinor / 100).toLocaleString("en-ET", { minimumFractionDigits: 2 });
+  const limitETB = limitMinor > 0 ? (limitMinor / 100).toLocaleString("en-ET") : "—";
+  const pendingETB = (pendingMinor / 100).toLocaleString("en-ET", { minimumFractionDigits: 2 });
 
   const statusColor = AGENT_STATUS_COLOR[agentStatus] ?? colors.textTertiary;
 
   return (
     <View style={styles.wrapper}>
-      {/* Hero card */}
-      <View style={[styles.heroCard, shadow.md]}>
-        <Text style={styles.heroLabel}>FLOAT BALANCE</Text>
-        {isLoading ? (
-          <ActivityIndicator color="#FFF" style={{ marginVertical: spacing.lg }} />
-        ) : (
-          <>
-            <Text style={styles.heroAmount}>{floatETB} ETB</Text>
-            <Text style={styles.heroCeiling}>Ceiling: {limitETB} ETB</Text>
-
-            <View style={styles.barBg}>
-              <View
-                style={[
-                  styles.barFill,
-                  { width: `${pct}%` as any },
-                  isLow && styles.barLow,
-                ]}
-              />
-            </View>
-            <Text style={styles.barPct}>{pct}% utilized</Text>
-          </>
-        )}
-      </View>
+      {/* Hero Card */}
+      <FloatHeroCard
+        floatMinor={floatMinor}
+        limitMinor={limitMinor}
+        agentStatus={agentStatus}
+        isLoading={isLoading}
+      />
 
       {/* Low-float warning */}
       {isLow && (
-        <View style={[styles.warningCard, shadow.sm]}>
+        <View style={styles.warningCard}>
           <Text style={styles.warningText}>Float is low — request a top-up from your branch.</Text>
         </View>
       )}
 
       {/* Pending Settlement info */}
       {pendingMinor > 0 && (
-        <View style={[styles.pendingCard, shadow.sm]}>
+        <View style={styles.pendingCard}>
           <Text style={styles.pendingText}>Pending Settlement: {pendingETB} ETB</Text>
         </View>
       )}
 
-      {/* Info card */}
-      <View style={[styles.infoCard, shadow.sm]}>
+      {/* Info Card */}
+      <View style={styles.infoCard}>
         <View style={styles.infoRow}>
           <Text style={styles.infoLabel}>Agent Status</Text>
-          <View style={[styles.badge, { backgroundColor: statusColor + "22" }]}>
+          <View style={[styles.badge, { backgroundColor: statusColor + "18" }]}>
             <Text style={[styles.badgeText, { color: statusColor }]}>{agentStatus}</Text>
           </View>
         </View>
         <View style={[styles.infoRow, styles.infoRowBorder]}>
           <Text style={styles.infoLabel}>Float Health</Text>
-          <View style={[styles.badge, { backgroundColor: isLow ? colors.errorLight : colors.successLight }]}>
-            <Text style={[styles.badgeText, { color: isLow ? colors.error : colors.success }]}>
+          <View style={[styles.badge, { backgroundColor: isLow ? "#FEE2E2" : "#D1FAE5" }]}>
+            <Text style={[styles.badgeText, { color: isLow ? "#DC2626" : "#059669" }]}>
               {isLow ? "LOW" : "HEALTHY"}
             </Text>
           </View>
@@ -109,8 +94,8 @@ export function FloatStatus() {
           <Text style={styles.infoLabel}>Pending Settlement</Text>
           <Text style={styles.infoValue}>{pendingETB} ETB</Text>
         </View>
-        <View style={styles.infoRow}>
-          <Text style={styles.infoLabel}>Ceiling</Text>
+        <View style={[styles.infoRow, styles.infoRowBorder]}>
+          <Text style={styles.infoLabel}>Ceiling Limit</Text>
           <Text style={styles.infoValue}>{limitETB} ETB</Text>
         </View>
       </View>
@@ -118,44 +103,49 @@ export function FloatStatus() {
   );
 }
 
-const AGENT_PRIMARY = "#16A34A";
-
 const styles = StyleSheet.create({
-  wrapper: { paddingHorizontal: spacing.md, gap: spacing.md },
-
-  heroCard: {
-    backgroundColor: AGENT_PRIMARY,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-  },
-  heroLabel: { fontSize: 11, fontWeight: "600", color: "rgba(255,255,255,0.7)", letterSpacing: 0.8, marginBottom: spacing.sm },
-  heroAmount: { fontSize: 36, fontWeight: "800", color: "#FFF", marginBottom: 4 },
-  heroCeiling: { fontSize: 13, color: "rgba(255,255,255,0.65)", marginBottom: spacing.md },
-
-  barBg: { height: 8, backgroundColor: "rgba(255,255,255,0.25)", borderRadius: 4, marginBottom: 6 },
-  barFill: { height: 8, backgroundColor: colors.gold, borderRadius: 4 },
-  barLow: { backgroundColor: colors.error },
-  barPct: { fontSize: 12, color: "rgba(255,255,255,0.6)" },
+  wrapper: { paddingHorizontal: 20, gap: 16 },
 
   warningCard: {
-    backgroundColor: colors.errorLight,
-    borderRadius: radius.md,
-    padding: spacing.md,
+    backgroundColor: "#FEF2F2",
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: "#FECACA",
   },
-  warningText: { fontSize: 13, color: colors.error, fontWeight: "500" },
+  warningText: { fontSize: 13, color: "#DC2626", fontWeight: "600" },
 
   pendingCard: {
-    backgroundColor: colors.warningLight,
-    borderRadius: radius.md,
-    padding: spacing.md,
+    backgroundColor: "#FFFBEB",
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: "#FDE68A",
   },
-  pendingText: { fontSize: 13, color: colors.warning, fontWeight: "500" },
+  pendingText: { fontSize: 13, color: "#D97706", fontWeight: "600" },
 
-  infoCard: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
-  infoRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: spacing.md },
-  infoRowBorder: { borderTopWidth: 1, borderColor: colors.divider },
-  infoLabel: { fontSize: 14, color: colors.textSecondary },
-  infoValue: { fontSize: 14, fontWeight: "600", color: colors.text },
-  badge: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
-  badgeText: { fontSize: 11, fontWeight: "700" },
+  infoCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#E8EDF3",
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.03,
+    shadowRadius: 12,
+    elevation: 2,
+  },
+  infoRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  infoRowBorder: { borderTopWidth: 1, borderColor: "#F1F5F9" },
+  infoLabel: { fontSize: 13, color: "#64748B", fontWeight: "500" },
+  infoValue: { fontSize: 14, fontWeight: "700", color: "#1E293B" },
+  badge: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
+  badgeText: { fontSize: 11, fontWeight: "800" },
 });

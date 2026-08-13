@@ -35,7 +35,8 @@ function LiquidTabBar({ state, navigation }: any) {
     <View style={[styles.inner, useNativeGlass && styles.innerNative]}>
       {state.routes.map((route: any, index: number) => {
         const isActive = state.index === index;
-        const meta = TABS.find((t) => t.name === route.name) ?? TABS[0];
+        const meta = TABS.find((t) => t.name === route.name);
+        if (!meta) return null; // Hide routes not in TABS array (e.g. sync-progress, float, onboard)
         return (
           <TouchableOpacity
             key={route.key}

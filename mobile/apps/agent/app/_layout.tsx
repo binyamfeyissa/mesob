@@ -42,7 +42,7 @@ function AuthGuard() {
   if (!isReady) {
     return (
       <View style={styles.splash}>
-        <ActivityIndicator color="#16A34A" size="large" />
+        <ActivityIndicator color="#2563EB" size="large" />
       </View>
     );
   }
@@ -51,5 +51,5 @@ function AuthGuard() {
 }
 
 const styles = StyleSheet.create({
-  splash: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#F5F6FA" },
+  splash: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#F9FAFC" },
 });

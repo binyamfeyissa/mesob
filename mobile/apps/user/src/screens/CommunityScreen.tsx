@@ -2,9 +2,9 @@ import { useState } from "react";
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Image } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft01Icon, Menu01Icon, Notification01Icon, ArrowRight01Icon, UserGroupIcon, Shield01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, Notification01Icon, ArrowRight01Icon, UserGroupIcon, Shield01Icon } from "@hugeicons/core-free-icons";
 import { IqubGroupList } from "../../../../src/features/iqub/IqubGroupList";
-import { IddirGroupList } from "../../../../src/features/iddir/IddirGroupList";
+import { IddirDashboard } from "../../../../src/features/iddir/IddirDashboard";
 import { IqubGroupDetail } from "../../../../src/features/iqub/IqubGroupDetail";
 import { IddirGroupDetail } from "../../../../src/features/iddir/IddirGroupDetail";
 import { CreateIqubForm } from "../../../../src/features/iqub/CreateIqubForm";
@@ -66,26 +66,22 @@ export function CommunityScreen() {
       <SafeAreaView style={styles.safe}>
         <SubHeader
           title={viewTitle(view)}
-          leftIcon={isDetail || view.tag === "create-iqub" || view.tag === "create-iddir" || view.tag === "join-iqub" ? ArrowLeft01Icon : Menu01Icon}
+          leftIcon={ArrowLeft01Icon}
           onBack={() => {
             if (isDetail && view.tag === "iqub-detail") goIqubList();
             else if (isDetail && view.tag === "iddir-detail") goIddirList();
             else goHome();
           }}
         />
-        <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: 160 }]}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+        <View style={{ flex: 1 }}>
           {view.tag === "iqub-list" && <IqubGroupList onSelect={(group) => setView({ tag: "iqub-detail", group })} onCreate={() => setView({ tag: "create-iqub" })} onJoin={() => setView({ tag: "join-iqub" })} />}
-          {view.tag === "iddir-list" && <IddirGroupList onSelect={(group) => setView({ tag: "iddir-detail", group })} />}
+          {view.tag === "iddir-list" && <IddirDashboard onCreateIddir={() => setView({ tag: "create-iddir" })} onSelectGroup={(groupId, groupName) => setView({ tag: "iddir-detail", group: { group_id: groupId, name: groupName } as any })} />}
           {view.tag === "create-iqub" && <CreateIqubForm onDone={goIqubList} />}
           {view.tag === "create-iddir" && <CreateIddirForm onDone={goIddirList} />}
           {view.tag === "join-iqub" && <JoinGroupForm groupId="" onJoined={goIqubList} />}
           {view.tag === "iqub-detail" && <IqubGroupDetail group={view.group} currentUserId={user?.userId ?? ""} onBack={goIqubList} />}
           {view.tag === "iddir-detail" && <IddirGroupDetail group={view.group} onBack={goIddirList} />}
-        </ScrollView>
+        </View>
         {view.tag === "iqub-list" && (
           <TouchableOpacity
             style={styles.fab}
@@ -103,8 +99,8 @@ export function CommunityScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.mainHeader}>
-        <TouchableOpacity style={styles.menuBtn}>
-          <HugeiconsIcon icon={Menu01Icon} size={24} color={colors.text} strokeWidth={1.5} />
+        <TouchableOpacity style={styles.menuBtn} onPress={goHome}>
+          <HugeiconsIcon icon={ArrowLeft01Icon} size={24} color={colors.text} strokeWidth={2} />
         </TouchableOpacity>
         <Text style={styles.mainTitle}>Choose a Service</Text>
         <TouchableOpacity style={styles.iconBtn}>
@@ -331,11 +327,11 @@ const styles = StyleSheet.create({
   },
   fab: {
     position: "absolute",
-    bottom: 140,
+    bottom: 24,
     right: 20,
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: "#1B4FDE",
     alignItems: "center",
     justifyContent: "center",

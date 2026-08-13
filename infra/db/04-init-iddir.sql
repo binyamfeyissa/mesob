@@ -5,6 +5,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE TABLE iddir_groups (
     id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     name            VARCHAR(128) NOT NULL,
+    description     VARCHAR(256) DEFAULT '',
     premium_minor   BIGINT      NOT NULL,
     frequency       VARCHAR(16) NOT NULL,
     benefit_minor   BIGINT      NOT NULL,

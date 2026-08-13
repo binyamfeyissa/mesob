@@ -50,6 +50,7 @@ func (h *Handler) ListGroups(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name         string `json:"name"`
+		Description  string `json:"description"`
 		PremiumMinor int64  `json:"premium_minor"`
 		Frequency    string `json:"frequency"`
 		BenefitMinor int64  `json:"benefit_minor"`
@@ -63,6 +64,7 @@ func (h *Handler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 	group := &domain.IddirGroup{
 		ID:           id,
 		Name:         req.Name,
+		Description:  req.Description,
 		PremiumMinor: req.PremiumMinor,
 		Frequency:    req.Frequency,
 		BenefitMinor: req.BenefitMinor,
@@ -101,14 +103,22 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 		kitresp.Err(w, http.StatusNotFound, "NOT_FOUND", "group not found", meta(r))
 		return
 	}
+	var membersCount int
+	if h.Memberships != nil {
+		membersCount, _ = h.Memberships.CountByGroup(r.Context(), groupID)
+	}
+	
 	kitresp.Success(w, http.StatusOK, map[string]any{
-		"group_id":       g.ID.String(),
-		"name":           g.Name,
-		"premium_minor":  g.PremiumMinor,
-		"benefit_minor":  g.BenefitMinor,
-		"frequency":      g.Frequency,
-		"status":         g.Status,
-		"leader_id":      g.LeaderID.String(),
+		"group_id":           g.ID.String(),
+		"name":               g.Name,
+		"description":        g.Description,
+		"premium_minor":      g.PremiumMinor,
+		"benefit_minor":      g.BenefitMinor,
+		"frequency":          g.Frequency,
+		"status":             g.Status,
+		"leader_id":          g.LeaderID.String(),
+		"total_members":      membersCount,
+		"pool_balance_minor": 0,
 	}, meta(r))
 }
 

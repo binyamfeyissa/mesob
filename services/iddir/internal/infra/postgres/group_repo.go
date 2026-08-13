@@ -18,12 +18,13 @@ type GroupRepo struct {
 
 func (r *GroupRepo) Save(ctx context.Context, g *domain.IddirGroup) error {
 	_, err := r.DB.Exec(ctx, `
-		INSERT INTO iddir_groups (id, name, premium_minor, frequency, benefit_minor, status, leader_id, pool_account_id, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO iddir_groups (id, name, description, premium_minor, frequency, benefit_minor, status, leader_id, pool_account_id, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (id) DO UPDATE SET
 			status = EXCLUDED.status,
-			pool_account_id = EXCLUDED.pool_account_id
-	`, g.ID, g.Name, g.PremiumMinor, g.Frequency, g.BenefitMinor, g.Status, g.LeaderID, g.PoolAccountID, g.CreatedAt)
+			pool_account_id = EXCLUDED.pool_account_id,
+			description = EXCLUDED.description
+	`, g.ID, g.Name, g.Description, g.PremiumMinor, g.Frequency, g.BenefitMinor, g.Status, g.LeaderID, g.PoolAccountID, g.CreatedAt)
 	return err
 }
 
@@ -56,9 +57,9 @@ func (r *GroupRepo) FindByID(ctx context.Context, id uuid.UUID) (*domain.IddirGr
 	g := &domain.IddirGroup{}
 	var createdAt time.Time
 	err := r.DB.QueryRow(ctx, `
-		SELECT id, name, premium_minor, frequency, benefit_minor, status, leader_id, pool_account_id, created_at
+		SELECT id, name, description, premium_minor, frequency, benefit_minor, status, leader_id, pool_account_id, created_at
 		FROM iddir_groups WHERE id=$1 AND deleted_at IS NULL
-	`, id).Scan(&g.ID, &g.Name, &g.PremiumMinor, &g.Frequency, &g.BenefitMinor, &g.Status, &g.LeaderID, &g.PoolAccountID, &createdAt)
+	`, id).Scan(&g.ID, &g.Name, &g.Description, &g.PremiumMinor, &g.Frequency, &g.BenefitMinor, &g.Status, &g.LeaderID, &g.PoolAccountID, &createdAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, &notFoundErr{"iddir_group"}

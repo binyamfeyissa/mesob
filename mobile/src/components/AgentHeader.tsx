@@ -1,4 +1,4 @@
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Image } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Notification01Icon, ArrowLeft01Icon } from "@hugeicons/core-free-icons";
@@ -22,27 +22,39 @@ export function AgentHeader({ title, subtitle, showBack = false, transparent = f
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
+  const textColor = transparent ? "#FFFFFF" : "#111827";
+  const subtextColor = transparent ? "rgba(255, 255, 255, 0.75)" : "#64748B";
+
   return (
-    <View style={[styles.container, transparent && styles.transparentContainer, { paddingTop: insets.top + spacing.md }]}>
+    <View style={[styles.container, transparent && styles.transparentContainer, { paddingTop: insets.top + 12 }]}>
       <View style={styles.topBar}>
         {showBack ? (
-          <TouchableOpacity style={styles.iconBtn} onPress={() => router.back()} accessibilityRole="button">
-            <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.textInverse} strokeWidth={1.8} />
+          <TouchableOpacity
+            style={[styles.iconBtn, !transparent && styles.iconBtnLight]}
+            onPress={() => router.back()}
+            accessibilityRole="button"
+          >
+            <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={textColor} strokeWidth={2} />
           </TouchableOpacity>
         ) : (
-          <View style={styles.avatarCircle}>
-            <Text style={styles.avatarText}>{initials(user?.msisdn ?? "")}</Text>
+          <View style={[styles.avatarCircle, !transparent && styles.avatarCircleLight]}>
+            <Text style={[styles.avatarText, !transparent && styles.avatarTextLight]}>
+              {initials(user?.msisdn ?? "")}
+            </Text>
           </View>
         )}
 
         <View style={styles.topBarCenter}>
-          {title && <Text style={styles.greeting}>{title}</Text>}
-          {subtitle && <Text style={styles.msisdn}>{subtitle}</Text>}
+          {title && <Text style={[styles.greeting, { color: textColor }]}>{title}</Text>}
+          {subtitle && <Text style={[styles.msisdn, { color: subtextColor }]}>{subtitle}</Text>}
         </View>
 
         <View style={styles.topBarActions}>
-          <TouchableOpacity style={styles.iconBtn} accessibilityRole="button">
-            <HugeiconsIcon icon={Notification01Icon} size={20} color={colors.textInverse} strokeWidth={1.8} />
+          <TouchableOpacity
+            style={[styles.iconBtn, !transparent && styles.iconBtnLight]}
+            accessibilityRole="button"
+          >
+            <HugeiconsIcon icon={Notification01Icon} size={20} color={textColor} strokeWidth={1.8} />
           </TouchableOpacity>
         </View>
       </View>
@@ -52,40 +64,63 @@ export function AgentHeader({ title, subtitle, showBack = false, transparent = f
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: colors.primaryDark,
-    borderBottomLeftRadius: 32,
-    borderBottomRightRadius: 32,
-    paddingBottom: spacing.xl,
-    ...shadow.md,
+    backgroundColor: "#F9FAFC",
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(0,0,0,0.06)",
   },
   transparentContainer: {
     backgroundColor: "transparent",
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
+    borderBottomWidth: 0,
     paddingBottom: 0,
-    shadowColor: "transparent",
-    elevation: 0,
   },
   topBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: spacing.lg,
-    gap: spacing.sm,
+    paddingHorizontal: 20,
+    gap: 14,
   },
   avatarCircle: {
-    width: 44, height: 44, borderRadius: 22,
-    backgroundColor: colors.surface,
-    alignItems: "center", justifyContent: "center",
-    ...shadow.card,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "rgba(255,255,255,0.2)",
+    alignItems: "center",
+    justifyContent: "center",
   },
-  avatarText: { fontSize: 16, fontWeight: "700", color: colors.primaryDark },
+  avatarCircleLight: {
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  avatarText: { fontSize: 15, fontWeight: "800", color: "#FFFFFF" },
+  avatarTextLight: { color: colors.primary },
   topBarCenter: { flex: 1, alignItems: "flex-start" },
-  greeting: { fontSize: 18, fontWeight: "700", color: colors.textMutedInverse },
-  msisdn: { fontSize: 13, color: colors.textMutedInverse, marginTop: 2 },
+  greeting: { fontSize: 18, fontWeight: "800", letterSpacing: -0.3 },
+  msisdn: { fontSize: 12, marginTop: 1 },
   topBarActions: { flexDirection: "row", gap: spacing.sm },
   iconBtn: {
-    width: 44, height: 44, borderRadius: 22,
-    backgroundColor: "rgba(255,255,255,0.15)", alignItems: "center", justifyContent: "center",
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "rgba(255,255,255,0.18)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconBtnLight: {
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 2,
   },
 });

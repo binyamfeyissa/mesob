@@ -8,6 +8,7 @@ import (
 type IddirGroup struct {
 	ID             uuid.UUID
 	Name           string
+	Description    string
 	PremiumMinor   int64
 	Frequency      string
 	BenefitMinor   int64

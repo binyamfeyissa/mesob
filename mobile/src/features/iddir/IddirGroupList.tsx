@@ -24,7 +24,7 @@ function currentPeriod(): string {
 }
 
 interface Props {
-  onSelect?: (group: IddirGroupData) => void;
+  onSelect?: (group: any) => void;
   onPayPremium?: (groupId: string, premiumMinor: number, period: string, groupName: string) => void;
   onFileClaim?: (groupId: string, groupName: string) => void;
 }

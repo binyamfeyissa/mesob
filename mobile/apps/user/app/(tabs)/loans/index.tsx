@@ -2,7 +2,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Image } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { Menu01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { Dashboard } from "../../../src/features/loans/Dashboard";
 import { colors } from "../../../../../src/theme/tokens";
 
@@ -12,8 +12,8 @@ export default function LoansDashboardRoute() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.menuBtn}>
-          <HugeiconsIcon icon={Menu01Icon} size={24} color={colors.textPrimary} />
+        <TouchableOpacity style={styles.menuBtn} onPress={() => router.back()}>
+          <HugeiconsIcon icon={ArrowLeft01Icon} size={24} color={colors.textPrimary} strokeWidth={2} />
         </TouchableOpacity>
         
         <Text style={styles.headerTitle}>Loans & Credit</Text>

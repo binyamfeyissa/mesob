@@ -13,9 +13,9 @@ import { useRouter } from "expo-router";
 import { operationQueue, type QueuedOperation } from "../../../../src/sync/queue";
 import { syncPendingOperations } from "../../../../src/sync/engine";
 import { getAccessToken } from "../../../../src/api/client";
-import { colors, spacing, radius, shadow, typography } from "../../../../src/theme/tokens";
+import { colors } from "../../../../src/theme/tokens";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft01Icon, TickDouble01Icon, Alert01Icon, CloudDataSyncIcon, Loading02Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, TickDouble01Icon, Alert01Icon, CloudSyncIcon } from "@hugeicons/core-free-icons";
 
 type ItemOutcome = "PENDING" | "SYNCING" | "APPLIED" | "REJECTED";
 
@@ -27,10 +27,10 @@ interface DisplayOp {
 
 function statusConfig(outcome: ItemOutcome) {
   switch (outcome) {
-    case "APPLIED":  return { color: colors.success, icon: TickDouble01Icon, label: "Applied" };
-    case "REJECTED": return { color: colors.error, icon: Alert01Icon, label: "Rejected" };
-    case "SYNCING":  return { color: colors.warning, icon: CloudDataSyncIcon, label: "Sending…" };
-    default:         return { color: colors.textSecondary, icon: CloudDataSyncIcon, label: "Queued" };
+    case "APPLIED":  return { color: "#10B981", icon: TickDouble01Icon, label: "Applied" };
+    case "REJECTED": return { color: "#EF4444", icon: Alert01Icon, label: "Rejected" };
+    case "SYNCING":  return { color: "#F59E0B", icon: CloudSyncIcon, label: "Sending…" };
+    default:         return { color: "#64748B", icon: CloudSyncIcon, label: "Queued" };
   }
 }
 
@@ -170,7 +170,7 @@ export function SyncProgressScreen(): ReactElement {
 
   return (
     <View style={styles.safe}>
-      {/* Immersive Header */}
+      {/* Header */}
       <View style={styles.header}>
         <SafeAreaView edges={["top"]} />
         <View style={styles.headerRow}>
@@ -196,16 +196,16 @@ export function SyncProgressScreen(): ReactElement {
         {/* Summary chips */}
         {summary && (
           <View style={styles.summaryRow}>
-            <View style={[styles.chip, { backgroundColor: colors.success + "18", borderColor: colors.success + "40" }]}>
-              <HugeiconsIcon icon={TickDouble01Icon} size={14} color={colors.success} strokeWidth={2.5} />
-              <Text style={[styles.chipText, { color: colors.success }]}>
+            <View style={[styles.chip, { backgroundColor: "#ECFDF5", borderColor: "#A7F3D0" }]}>
+              <HugeiconsIcon icon={TickDouble01Icon} size={14} color="#059669" strokeWidth={2.5} />
+              <Text style={[styles.chipText, { color: "#059669" }]}>
                 {summary.applied} applied
               </Text>
             </View>
             {summary.rejected > 0 && (
-              <View style={[styles.chip, { backgroundColor: colors.error + "18", borderColor: colors.error + "40" }]}>
-                <HugeiconsIcon icon={Alert01Icon} size={14} color={colors.error} strokeWidth={2.5} />
-                <Text style={[styles.chipText, { color: colors.error }]}>
+              <View style={[styles.chip, { backgroundColor: "#FEF2F2", borderColor: "#FECACA" }]}>
+                <HugeiconsIcon icon={Alert01Icon} size={14} color="#DC2626" strokeWidth={2.5} />
+                <Text style={[styles.chipText, { color: "#DC2626" }]}>
                   {summary.rejected} rejected
                 </Text>
               </View>
@@ -220,7 +220,7 @@ export function SyncProgressScreen(): ReactElement {
         >
           {items.length === 0 ? (
             <View style={styles.emptyCard}>
-              <HugeiconsIcon icon={TickDouble01Icon} size={48} color={colors.primaryLight} strokeWidth={1.5} />
+              <HugeiconsIcon icon={TickDouble01Icon} size={42} color={colors.primary} strokeWidth={1.5} />
               <Text style={styles.emptyText}>Nothing to sync</Text>
             </View>
           ) : (
@@ -239,84 +239,126 @@ export function SyncProgressScreen(): ReactElement {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
+  safe: { flex: 1, backgroundColor: "#F9FAFC" },
 
   header: {
-    backgroundColor: colors.primaryDark,
-    borderBottomLeftRadius: radius.xxl,
-    borderBottomRightRadius: radius.xxl,
-    paddingBottom: spacing.xl,
-    ...shadow.lg,
+    backgroundColor: colors.primary,
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
+    paddingBottom: 20,
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.2,
+    shadowRadius: 16,
+    elevation: 4,
   },
   headerRow: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.lg,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 16,
   },
   backBtn: { width: 44, height: 44, justifyContent: "center", alignItems: "flex-start" },
   backIconCircle: {
-    width: 36, height: 36, borderRadius: 18,
-    backgroundColor: "rgba(255,255,255,0.15)",
-    alignItems: "center", justifyContent: "center",
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.18)",
+    alignItems: "center",
+    justifyContent: "center",
   },
-  title: { ...typography.heading, fontSize: 18, color: "#FFF" },
+  title: { fontSize: 18, fontWeight: "800", color: "#FFFFFF", letterSpacing: -0.3 },
 
   phaseBanner: {
-    backgroundColor: "rgba(255,255,255,0.15)",
-    paddingVertical: 14, paddingHorizontal: spacing.xl,
-    marginHorizontal: spacing.md, borderRadius: radius.lg,
-    borderWidth: 1, borderColor: "rgba(255,255,255,0.2)",
+    backgroundColor: "rgba(255,255,255,0.14)",
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    marginHorizontal: 20,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.2)",
   },
   phaseBannerContent: {
-    flexDirection: "row", alignItems: "center", justifyContent: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
   },
-  phaseBannerDone:  { backgroundColor: colors.success, borderColor: colors.success },
-  phaseBannerError: { backgroundColor: colors.error, borderColor: colors.error },
-  phaseText: { color: "#FFF", fontWeight: "700", fontSize: 15, letterSpacing: 0.2 },
+  phaseBannerDone:  { backgroundColor: "rgba(16, 185, 129, 0.2)", borderColor: "rgba(16, 185, 129, 0.4)" },
+  phaseBannerError: { backgroundColor: "rgba(239, 68, 68, 0.2)", borderColor: "rgba(239, 68, 68, 0.4)" },
+  phaseText: { color: "#FFFFFF", fontWeight: "800", fontSize: 14, letterSpacing: 0.2 },
 
   body: {
     flex: 1,
-    paddingTop: spacing.lg,
+    paddingTop: 16,
   },
   summaryRow: {
-    flexDirection: "row", gap: spacing.sm,
-    paddingHorizontal: spacing.md, marginBottom: spacing.md,
+    flexDirection: "row",
+    gap: 10,
+    paddingHorizontal: 20,
+    marginBottom: 14,
   },
   chip: { 
-    flexDirection: "row", alignItems: "center", gap: 6,
-    borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderWidth: 1,
   },
-  chipText: { fontWeight: "800", fontSize: 13, letterSpacing: 0.3 },
+  chipText: { fontWeight: "800", fontSize: 12, letterSpacing: 0.3 },
 
-  list: { paddingHorizontal: spacing.md, paddingBottom: 40, gap: spacing.md },
+  list: { paddingHorizontal: 20, paddingBottom: 40, gap: 12 },
 
   row: {
-    backgroundColor: colors.surface, borderRadius: radius.lg,
-    padding: spacing.lg,
-    borderWidth: 1, borderColor: colors.borderTranslucent,
-    ...shadow.card,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E8EDF3",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.03,
+    shadowRadius: 12,
+    elevation: 2,
   },
   rowContent: {
-    flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between",
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
   },
-  rowLeft: { flex: 1, marginRight: spacing.sm },
+  rowLeft: { flex: 1, marginRight: 12 },
   rowRight: { alignItems: "flex-end" },
-  opLabel: { fontSize: 16, fontWeight: "700", color: colors.textPrimary },
-  capturedAt: { fontSize: 12, color: colors.textSecondary, marginTop: 4 },
-  errorText: { fontSize: 13, color: colors.error, marginTop: 8, lineHeight: 18, backgroundColor: colors.error + "10", padding: 8, borderRadius: 8 },
+  opLabel: { fontSize: 15, fontWeight: "700", color: "#1E293B" },
+  capturedAt: { fontSize: 11, color: "#64748B", marginTop: 4 },
+  errorText: { fontSize: 12, color: "#DC2626", marginTop: 8, lineHeight: 16, backgroundColor: "#FEF2F2", padding: 8, borderRadius: 8 },
 
   badge: {
-    flexDirection: "row", alignItems: "center", gap: 4,
-    borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderWidth: 1,
   },
-  badgeText: { fontSize: 11, fontWeight: "800", letterSpacing: 0.5 },
+  badgeText: { fontSize: 10, fontWeight: "800", letterSpacing: 0.5 },
 
   emptyCard: {
-    backgroundColor: colors.surface, borderRadius: radius.xl,
-    padding: spacing.xxl, alignItems: "center", justifyContent: "center",
-    borderWidth: 1, borderColor: colors.borderTranslucent,
-    ...shadow.card,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    padding: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#E8EDF3",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.03,
+    shadowRadius: 12,
+    elevation: 2,
   },
-  emptyText: { fontSize: 16, fontWeight: "700", color: colors.textPrimary, marginTop: spacing.md },
+  emptyText: { fontSize: 16, fontWeight: "800", color: "#1E293B", marginTop: 12 },
 });

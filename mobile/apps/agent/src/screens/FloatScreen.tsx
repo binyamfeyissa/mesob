@@ -1,17 +1,13 @@
 import { ScrollView, StyleSheet, View } from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { FloatStatus } from "../../../../src/features/cashops/FloatStatus";
 import { AgentHeader } from "../../../../src/components/AgentHeader";
-import { colors, spacing } from "../../../../src/theme/tokens";
-import { TAB_BAR_TOTAL_HEIGHT } from "../navigation/AgentNavigator";
 
 export function FloatScreen() {
-  const insets = useSafeAreaInsets();
   return (
     <View style={styles.root}>
-      <AgentHeader title="My Float" />
+      <AgentHeader title="My Float" subtitle="Float balance & utilization limit" />
       <ScrollView
-        contentContainerStyle={{ paddingBottom: TAB_BAR_TOTAL_HEIGHT + 16, paddingTop: 16 }}
+        contentContainerStyle={{ paddingBottom: 110, paddingTop: 16 }}
         showsVerticalScrollIndicator={false}
       >
         <FloatStatus />
@@ -21,5 +17,5 @@ export function FloatScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: "#F9FAFC" },
 });

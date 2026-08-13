@@ -136,7 +136,7 @@ export function LoginScreen({ onSuccess, onRegister }: LoginScreenProps) {
         >
           {/* Logo */}
           <View style={styles.logoContainer}>
-            <Image source={require("../../../apps/user/assets/images/mesob logo ver.png")} style={styles.logoImage} />
+            <Image source={require("../../assets/images/mesob logo ver.png")} style={styles.logoImage} />
           </View>
 
           {loginStep === "phone" ? (

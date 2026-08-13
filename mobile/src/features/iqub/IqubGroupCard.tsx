@@ -1,139 +1,426 @@
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import React, { useMemo } from "react";
+import {
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { UserGroupIcon } from "@hugeicons/core-free-icons";
-import { shadow } from "../../theme/tokens";
+import {
+  Calendar03Icon,
+  UserGroupIcon,
+  ArrowRight01Icon,
+} from "@hugeicons/core-free-icons";
 
-export function IqubGroupCard({ item, index, isLeader, onPress }: any) {
-  const isEven = index % 2 === 0;
-  
-  // Match exactly the colors from screenshot
-  const cardBg = isEven ? "#F4F8FF" : "#FFFDF5";
-  const iconBg = isEven ? "#E6F0FF" : "#FFF5E5";
-  const themeColor = isEven ? "#1B4FDE" : "#D97706";
-  
-  const badgeText = isLeader ? "Leader" : "Member";
-  
-  // Fallbacks if data doesn't exist
-  const totalPool = item.cycle_minor ? (item.cycle_minor * item.member_limit / 100).toLocaleString() : "0";
-  const nextCollection = item.cycle?.due_date ?? "Waiting to start";
-  const position = item.cycle?.number ?? 1;
-  
-  // Format frequency (e.g. "Monthly")
-  const freq = item.frequency ? item.frequency.charAt(0).toUpperCase() + item.frequency.slice(1).toLowerCase() : "";
+interface IqubGroupCardProps {
+  item: any;
+  index: number;
+  isLeader: boolean;
+  onPress: () => void;
+}
+
+const formatETB = (minor: number) => {
+  const amount = minor / 100;
+
+  return amount.toLocaleString("en-US", {
+    maximumFractionDigits: 0,
+  });
+};
+
+const formatDate = (value?: string) => {
+  if (!value) return "Waiting to start";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+};
+
+const getFrequency = (frequency?: string) => {
+  if (!frequency) return "Regular";
 
   return (
-    <View style={{ marginBottom: 16 }}>
-      <TouchableOpacity
-        style={[styles.groupCard, { backgroundColor: cardBg }, shadow.sm]}
-        onPress={onPress}
-        activeOpacity={0.8}
+    frequency.charAt(0).toUpperCase() +
+    frequency.slice(1).toLowerCase()
+  );
+};
+
+export function IqubGroupCard({
+  item,
+  isLeader,
+  onPress,
+}: IqubGroupCardProps) {
+  /* ---------------------------------------------------------------------- */
+  /* Pool                                                                   */
+  /* ---------------------------------------------------------------------- */
+
+  const totalPool = useMemo(() => {
+    const cycleMinor = Number(item?.cycle_minor) || 0;
+    const memberLimit = Number(item?.member_limit) || 0;
+
+    return cycleMinor * memberLimit;
+  }, [item?.cycle_minor, item?.member_limit]);
+
+  /* ---------------------------------------------------------------------- */
+  /* Group data                                                             */
+  /* ---------------------------------------------------------------------- */
+
+  const memberLimit = Number(item?.member_limit) || 0;
+
+  const memberCount =
+    Number(
+      item?.member_count ??
+      item?.members_count ??
+      item?.current_members ??
+      memberLimit
+    ) || memberLimit;
+
+  const frequency = getFrequency(item?.frequency);
+  const nextCollection = item?.cycle?.due_date;
+
+  const position =
+    item?.position ??
+    item?.member_position ??
+    item?.your_position ??
+    item?.cycle?.position ??
+    item?.cycle?.member_position ??
+    item?.cycle?.number ??
+    null;
+
+  const hasPosition =
+    position !== null &&
+    position !== undefined &&
+    position !== "";
+
+  /* ---------------------------------------------------------------------- */
+  /* Render                                                                 */
+  /* ---------------------------------------------------------------------- */
+
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.cardContainer,
+        pressed && styles.cardPressed,
+      ]}
+    >
+      <LinearGradient
+        colors={["#C7D2FE", "#E0E7FF", "#F5F8FF"]}
+        start={{ x: 0, y: 0.5 }}
+        end={{ x: 1, y: 0.5 }}
+        style={styles.card}
       >
-        <View style={styles.cardHeader}>
-          <View style={[styles.iconWrapper, { backgroundColor: iconBg }]}>
-            <HugeiconsIcon icon={UserGroupIcon} size={24} color={themeColor} />
+        {/* -------------------------------------------------------------- */}
+        {/* Background Watermark Image (Behind all text)                    */}
+        {/* -------------------------------------------------------------- */}
+
+        <Image
+          source={require("../../assets/images/mesob icon for light background.png")}
+          style={styles.cardWatermark}
+          resizeMode="contain"
+        />
+
+        {/* -------------------------------------------------------------- */}
+        {/* Top section                                                     */}
+        {/* -------------------------------------------------------------- */}
+
+        <View style={styles.topSection}>
+          <View style={styles.groupIcon}>
+            <HugeiconsIcon
+              icon={UserGroupIcon}
+              size={24}
+              color="#1D4ED8"
+            />
           </View>
-          <View style={styles.cardHeaderInfo}>
-            <View style={styles.nameRow}>
-              <Text style={styles.groupName}>{item.name}</Text>
-              <View style={[styles.badge, { backgroundColor: themeColor }]}>
-                <Text style={styles.badgeText}>{badgeText}</Text>
+
+          <View style={styles.groupIdentity}>
+            <View style={styles.nameLine}>
+              <Text
+                style={styles.groupName}
+                numberOfLines={1}
+              >
+                {item?.name || "Iqub Group"}
+              </Text>
+
+              <View style={styles.roleBadge}>
+                <Text style={styles.roleBadgeText}>
+                  {isLeader ? "Leader" : "Member"}
+                </Text>
               </View>
             </View>
-            <Text style={styles.groupMeta}>{item.member_limit} Members • {freq}</Text>
+
+            <Text style={styles.groupMeta}>
+              {memberCount}{" "}
+              {memberCount === 1 ? "Member" : "Members"}{" "}
+              <Text style={styles.dot}>•</Text>{" "}
+              {frequency}
+            </Text>
           </View>
-          <View style={styles.poolInfo}>
+
+          <View style={styles.pool}>
             <Text style={styles.poolLabel}>Total Pool</Text>
-            <Text style={styles.poolValue}>ETB {totalPool}</Text>
+            <Text style={styles.poolAmount}>
+              ETB {formatETB(totalPool)}
+            </Text>
           </View>
         </View>
 
-        <View style={styles.cardFooter}>
-          <View>
-            <Text style={styles.footerLabel}>Next Collection</Text>
-            <Text style={styles.footerValue}>{nextCollection}</Text>
+        {/* -------------------------------------------------------------- */}
+        {/* Divider                                                         */}
+        {/* -------------------------------------------------------------- */}
+
+        <View style={styles.divider} />
+
+        {/* -------------------------------------------------------------- */}
+        {/* Bottom information                                              */}
+        {/* -------------------------------------------------------------- */}
+
+        <View style={styles.bottomSection}>
+          <View style={styles.infoBlock}>
+            <View style={styles.infoLabelRow}>
+              <HugeiconsIcon
+                icon={Calendar03Icon}
+                size={14}
+                color="#475569"
+              />
+
+              <Text style={styles.infoLabel}>Next Collection</Text>
+            </View>
+
+            <Text style={styles.infoValue}>
+              {formatDate(nextCollection)}
+            </Text>
           </View>
-          <View style={{ alignItems: "flex-end" }}>
-            <Text style={styles.footerLabel}>Your Position</Text>
-            <Text style={[styles.footerValue, { color: themeColor }]}>{position} / {item.member_limit}</Text>
+
+          <View style={[styles.infoBlock, styles.positionBlock]}>
+            <Text style={styles.infoLabel}>Your Position</Text>
+
+            <Text style={styles.positionValue}>
+              {hasPosition
+                ? `${position} / ${memberLimit}`
+                : "—"}
+            </Text>
           </View>
         </View>
-      </TouchableOpacity>
-    </View>
+
+
+
+        {/* -------------------------------------------------------------- */}
+        {/* Small navigation affordance                                     */}
+        {/* -------------------------------------------------------------- */}
+
+        <View style={styles.arrowButton}>
+          <HugeiconsIcon
+            icon={ArrowRight01Icon}
+            size={16}
+            color="#1D4ED8"
+          />
+        </View>
+      </LinearGradient>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  groupCard: {
+  cardContainer: {
     borderRadius: 24,
-    padding: 20,
+    marginBottom: 12,
+    shadowColor: "#0F172A",
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.04,
+    shadowRadius: 12,
+    elevation: 2,
   },
-  cardHeader: {
+
+  card: {
+    position: "relative",
+    overflow: "hidden",
+    borderRadius: 24,
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 17,
+  },
+
+  cardPressed: {
+    opacity: 0.92,
+    transform: [{ scale: 0.992 }],
+  },
+
+  /* Top */
+
+  topSection: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 20,
+    zIndex: 1,
   },
-  iconWrapper: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+
+  groupIcon: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 14,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 3,
+    borderColor: "#FFFFFF",
+    marginRight: 12,
   },
-  cardHeaderInfo: {
+
+  groupIdentity: {
     flex: 1,
+    minWidth: 0,
+    paddingRight: 8,
   },
-  nameRow: {
+
+  nameLine: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginBottom: 4,
+    minWidth: 0,
   },
+
   groupName: {
+    flexShrink: 1,
     fontSize: 16,
+    lineHeight: 20,
     fontWeight: "700",
-    color: "#111827",
+    color: "#0F172A",
   },
-  badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
+
+  roleBadge: {
+    flexShrink: 0,
+    marginLeft: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: "#1D4ED8",
   },
-  badgeText: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "#FFF",
+
+  roleBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 9,
+    lineHeight: 12,
+    fontWeight: "800",
   },
+
   groupMeta: {
-    fontSize: 13,
-    color: "#6B7280",
+    fontSize: 12,
+    color: "#475569",
+    marginTop: 5,
   },
-  poolInfo: {
+
+  dot: {
+    color: "#94A3B8",
+  },
+
+  /* Pool */
+
+  pool: {
+    alignItems: "flex-end",
+    minWidth: 82,
+  },
+
+  poolLabel: {
+    fontSize: 11,
+    color: "#475569",
+    marginBottom: 3,
+  },
+
+  poolAmount: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#000000",
+    letterSpacing: -0.2,
+  },
+
+  /* Divider */
+
+  divider: {
+    height: 1,
+    backgroundColor: "rgba(148, 163, 184, 0.22)",
+    marginTop: 17,
+    marginBottom: 14,
+  },
+
+  /* Bottom */
+
+  bottomSection: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    paddingRight: 34,
+    zIndex: 1,
+  },
+
+  infoBlock: {
+    minWidth: 0,
+  },
+
+  positionBlock: {
     alignItems: "flex-end",
   },
-  poolLabel: {
-    fontSize: 12,
-    color: "#6B7280",
-    marginBottom: 4,
-  },
-  poolValue: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#111827",
-  },
-  cardFooter: {
+
+  infoLabelRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
+    gap: 4,
   },
-  footerLabel: {
-    fontSize: 12,
-    color: "#6B7280",
-    marginBottom: 4,
+
+  infoLabel: {
+    fontSize: 11,
+    color: "#475569",
   },
-  footerValue: {
+
+  infoValue: {
     fontSize: 15,
-    fontWeight: "600",
-    color: "#111827",
+    fontWeight: "700",
+    color: "#0F172A",
+    marginTop: 5,
+  },
+
+  positionValue: {
+    fontSize: 17,
+    fontWeight: "800",
+    color: "#000000",
+    marginTop: 5,
+  },
+
+  /* Arrow */
+
+  arrowButton: {
+    position: "absolute",
+    right: 16,
+    bottom: 16,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "#EFF6FF",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+    zIndex: 2,
+  },
+
+  cardWatermark: {
+    position: "absolute",
+    right: -50,
+    bottom: -50,
+    width: 170,
+    height: 170,
+    opacity: 0.32,
+    zIndex: 0,
+    pointerEvents: "none",
   },
 });

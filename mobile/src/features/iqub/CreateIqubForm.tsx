@@ -16,7 +16,7 @@ import { colors, spacing, radius, shadow } from "../../theme/tokens";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 
-const PRIMARY = "#1B4FDE";
+const PRIMARY = "#173B8F";
 const SCREEN_WIDTH = Dimensions.get("window").width;
 
 interface CreateIqubPayload {

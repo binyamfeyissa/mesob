@@ -74,7 +74,7 @@ export function RegisterScreen({ onSuccess, onBack, onLogin }: RegisterScreenPro
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} bounces={false}>
           {/* Logo */}
           <View style={styles.logoContainer}>
-            <Image source={require("../../../apps/user/assets/images/mesob logo ver.png")} style={styles.logoImage} />
+            <Image source={require("../../assets/images/mesob logo ver.png")} style={styles.logoImage} />
           </View>
 
           <Text style={styles.title}>Create Your Account</Text>

@@ -11,16 +11,15 @@ import {
   Platform,
   ScrollView,
   ActivityIndicator,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { CallIcon, LockIcon, EyeIcon, EyeOffIcon } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../../../src/api/client";
 import { useAuthStore } from "../../../../src/lib/authStore";
-import { colors, spacing, radius, shadow, typography } from "../../../../src/theme/tokens";
+import { colors } from "../../../../src/theme/tokens";
 
-const AGENT_PRIMARY = "#16A34A";
-const AGENT_PRIMARY_LIGHT = "rgba(22,163,74,0.12)";
 const DEMO_AGENT = { msisdn: "+251911000004", pin: "111111" };
 
 export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
@@ -77,35 +76,40 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Brand mark */}
-          <View style={styles.brandRow}>
-            <View style={styles.brandIcon}>
-              <Text style={styles.brandLetter}>M</Text>
-            </View>
+          {/* Logo */}
+          <View style={styles.logoContainer}>
+            <Image
+              source={require("../../../../src/assets/images/mesob logo ver.png")}
+              style={styles.logoImage}
+            />
           </View>
 
-          <Text style={styles.heading}>Mesob Agent</Text>
-          <Text style={styles.subheading}>For registered agents only</Text>
+          <Text style={styles.heading}>Mesob Agent Console</Text>
+          <Text style={styles.subheading}>Log in with your registered agent credentials</Text>
 
+          {/* Form Fields */}
           <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Phone Number</Text>
+            <Text style={styles.fieldLabel}>PHONE NUMBER</Text>
             <View style={styles.inputWrapper}>
-              <HugeiconsIcon icon={CallIcon} size={18} color={colors.textTertiary} strokeWidth={1.8} style={styles.inputIcon} />
+              <View style={styles.countryCode}>
+                <Text style={styles.flagEmoji}>🇪🇹</Text>
+              </View>
+              <View style={styles.divider} />
               <TextInput
                 style={styles.input}
                 value={msisdn}
                 onChangeText={setMsisdn}
                 keyboardType="phone-pad"
                 placeholder="+2519XXXXXXXX"
-                placeholderTextColor={colors.textTertiary}
+                placeholderTextColor="#9CA3AF"
                 autoComplete="tel"
                 accessibilityLabel="Phone number"
               />
             </View>
 
-            <Text style={[styles.fieldLabel, { marginTop: spacing.md }]}>PIN</Text>
+            <Text style={[styles.fieldLabel, { marginTop: 16 }]}>SECURITY PIN</Text>
             <View style={styles.inputWrapper}>
-              <HugeiconsIcon icon={LockIcon} size={18} color={colors.textTertiary} strokeWidth={1.8} style={styles.inputIcon} />
+              <HugeiconsIcon icon={LockIcon} size={18} color="#6B7280" strokeWidth={1.8} style={styles.inputIcon} />
               <TextInput
                 style={[styles.input, styles.inputFlex]}
                 value={pin}
@@ -114,14 +118,14 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
                 secureTextEntry={!pinVisible}
                 maxLength={6}
                 placeholder="••••••"
-                placeholderTextColor={colors.textTertiary}
+                placeholderTextColor="#9CA3AF"
                 accessibilityLabel="PIN"
               />
               <TouchableOpacity onPress={() => setPinVisible((v) => !v)} style={styles.eyeBtn}>
                 <HugeiconsIcon
                   icon={pinVisible ? EyeIcon : EyeOffIcon}
                   size={18}
-                  color={colors.textTertiary}
+                  color="#6B7280"
                   strokeWidth={1.8}
                 />
               </TouchableOpacity>
@@ -141,14 +145,14 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
           </TouchableOpacity>
 
           <View style={styles.demoSection}>
-            <Text style={styles.demoLabel}>Demo Agent Account</Text>
+            <Text style={styles.demoLabel}>DEMO AGENT ACCOUNT</Text>
             <TouchableOpacity
               style={styles.demoBtn}
               onPress={() => doLogin(DEMO_AGENT.msisdn, DEMO_AGENT.pin)}
               disabled={loading}
               accessibilityRole="button"
             >
-              <Text style={styles.demoBtnText}>{DEMO_AGENT.msisdn}</Text>
+              <Text style={styles.demoBtnText}>Use Demo: {DEMO_AGENT.msisdn}</Text>
               <Text style={styles.demoBtnSub}>PIN: {DEMO_AGENT.pin}</Text>
             </TouchableOpacity>
           </View>
@@ -159,44 +163,91 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.surface },
+  safe: { flex: 1, backgroundColor: "#FFFFFF" },
   flex: { flex: 1 },
-  container: { flexGrow: 1, paddingHorizontal: spacing.lg, paddingTop: spacing.xl, paddingBottom: spacing.xxl },
-  brandRow: { marginBottom: spacing.lg },
-  brandIcon: {
-    width: 52, height: 52, borderRadius: 14,
-    backgroundColor: AGENT_PRIMARY, alignItems: "center", justifyContent: "center",
+  container: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 20, paddingBottom: 40 },
+  
+  logoContainer: {
+    alignItems: "center",
+    marginBottom: 20,
+    marginTop: 10,
   },
-  brandLetter: { fontSize: 22, fontWeight: "800", color: "#FFF" },
-  heading: { ...typography.title, marginBottom: spacing.xs },
-  subheading: { ...typography.body, color: colors.textSecondary, marginBottom: spacing.xl },
-  fieldGroup: { marginBottom: spacing.lg },
-  fieldLabel: { ...typography.captionBold, color: colors.textSecondary, marginBottom: spacing.sm },
+  logoImage: {
+    width: 110,
+    height: 110,
+    resizeMode: "contain",
+  },
+  heading: {
+    fontSize: 26,
+    fontWeight: "800",
+    color: "#111827",
+    textAlign: "center",
+    marginBottom: 6,
+  },
+  subheading: {
+    fontSize: 14,
+    color: "#6B7280",
+    textAlign: "center",
+    marginBottom: 28,
+  },
+  fieldGroup: { marginBottom: 24 },
+  fieldLabel: {
+    fontSize: 9,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+    color: "#94A3B8",
+    marginBottom: 8,
+  },
   inputWrapper: {
-    flexDirection: "row", alignItems: "center",
-    backgroundColor: colors.surface, borderRadius: radius.md,
-    borderWidth: 1.5, borderColor: colors.border,
-    paddingHorizontal: spacing.md, height: 54,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    paddingHorizontal: 16,
+    height: 56,
   },
-  inputIcon: { marginRight: spacing.sm },
-  input: { flex: 1, fontSize: 16, color: colors.text, height: "100%" },
+  countryCode: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginRight: 10,
+  },
+  flagEmoji: { fontSize: 20 },
+  divider: { width: 1, height: 26, backgroundColor: "#E5E7EB", marginRight: 12 },
+  inputIcon: { marginRight: 10 },
+  input: { flex: 1, fontSize: 16, color: "#111827", height: "100%", fontWeight: "500" },
   inputFlex: { flex: 1 },
-  eyeBtn: { padding: spacing.xs },
+  eyeBtn: { padding: 4 },
   btn: {
-    backgroundColor: AGENT_PRIMARY, borderRadius: radius.md,
-    height: 54, alignItems: "center", justifyContent: "center", ...shadow.md,
+    backgroundColor: "#1B4FDE",
+    borderRadius: 16,
+    height: 56,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#1B4FDE",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 4,
   },
-  btnDisabled: { opacity: 0.55 },
-  btnText: { color: "#FFF", fontSize: 16, fontWeight: "700" },
+  btnDisabled: { opacity: 0.6 },
+  btnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "800" },
   demoSection: {
-    marginTop: spacing.xl, paddingTop: spacing.lg,
-    borderTopWidth: 1, borderTopColor: colors.divider, alignItems: "center",
+    marginTop: 32,
+    paddingTop: 24,
+    borderTopWidth: 1,
+    borderTopColor: "#F3F4F6",
+    alignItems: "center",
   },
-  demoLabel: { ...typography.label, marginBottom: spacing.md },
+  demoLabel: { fontSize: 10, fontWeight: "800", letterSpacing: 0.8, color: "#94A3B8", marginBottom: 12 },
   demoBtn: {
-    backgroundColor: AGENT_PRIMARY_LIGHT, borderRadius: radius.md,
-    paddingHorizontal: spacing.xl, paddingVertical: spacing.md, alignItems: "center",
+    backgroundColor: "#DBEAFE",
+    borderRadius: 14,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    alignItems: "center",
   },
-  demoBtnText: { fontSize: 13, fontWeight: "600", color: AGENT_PRIMARY },
-  demoBtnSub: { fontSize: 11, color: colors.textSecondary, marginTop: 2 },
+  demoBtnText: { fontSize: 13, fontWeight: "700", color: "#1E3A8A" },
+  demoBtnSub: { fontSize: 11, color: "#3B82F6", marginTop: 2, fontWeight: "600" },
 });

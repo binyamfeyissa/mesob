@@ -1,19 +1,14 @@
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, ActivityIndicator } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, ActivityIndicator, Image } from "react-native";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AgentHeader } from "../../../../src/components/AgentHeader";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { Logout01Icon, UserCircleIcon, Location01Icon, Wallet01Icon, ArrowReloadHorizontalIcon } from "@hugeicons/core-free-icons";
+import { Logout01Icon, UserCircleIcon, Location01Icon, Wallet01Icon, ArrowReloadHorizontalIcon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import { useAuthStore } from "../../../../src/lib/authStore";
 import { apiFetch, getAccessToken } from "../../../../src/api/client";
 import { operationQueue } from "../../../../src/sync/queue";
 import { syncPendingOperations } from "../../../../src/sync/engine";
-import { colors, spacing, radius, shadow } from "../../../../src/theme/tokens";
-import { TAB_BAR_TOTAL_HEIGHT } from "../navigation/AgentNavigator";
-
-const AGENT_PRIMARY = "#16A34A";
-const AGENT_PRIMARY_LIGHT = "rgba(22,163,74,0.12)";
+import { colors } from "../../../../src/theme/tokens";
 
 interface FloatData {
   agent_id: string;
@@ -24,10 +19,17 @@ interface FloatData {
 }
 
 const AGENT_STATUS_COLOR: Record<string, string> = {
-  ACTIVE: "#16A34A",
+  ACTIVE: "#059669",
   PENDING: "#D97706",
   SUSPENDED: "#DC2626",
   UNREGISTERED: "#6B7280",
+};
+
+const AGENT_STATUS_BG: Record<string, string> = {
+  ACTIVE: "#ECFDF5",
+  PENDING: "#FFF7ED",
+  SUSPENDED: "#FEF2F2",
+  UNREGISTERED: "#F1F5F9",
 };
 
 export function ProfileScreen() {
@@ -58,12 +60,13 @@ export function ProfileScreen() {
 
   const agentData = data?.data;
   const agentStatus = agentData?.status ?? "UNREGISTERED";
-  const statusColor = AGENT_STATUS_COLOR[agentStatus] ?? colors.textTertiary;
+  const statusColor = AGENT_STATUS_COLOR[agentStatus] ?? "#64748B";
+  const statusBg = AGENT_STATUS_BG[agentStatus] ?? "#F1F5F9";
 
   const handleLogout = () => {
     Alert.alert(
       "Log Out",
-      "Are you sure you want to log out?",
+      "Are you sure you want to sign out of your agent account?",
       [
         { text: "Cancel", style: "cancel" },
         { text: "Log Out", style: "destructive", onPress: logout },
@@ -75,26 +78,70 @@ export function ProfileScreen() {
     ? agentData.agent_id.slice(0, 8) + "…"
     : "—";
 
+  const msisdn = user?.msisdn ?? "—";
+  const initials = msisdn ? msisdn.slice(-2) : "AG";
+
   return (
     <View style={styles.root}>
-      <AgentHeader title="Profile & Settings" />
+      <AgentHeader title="Profile & Settings" subtitle="Agent account & preferences" />
       <ScrollView
-        contentContainerStyle={{ paddingBottom: TAB_BAR_TOTAL_HEIGHT + 32, paddingTop: spacing.md }}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 110, paddingTop: 14 }}
         showsVerticalScrollIndicator={false}
       >
-        {/* Avatar + name card */}
-        <View style={[styles.heroCard, shadow.md]}>
-          <View style={styles.avatarCircle}>
-            <HugeiconsIcon icon={UserCircleIcon} size={44} color="#FFF" strokeWidth={1.6} />
-          </View>
-          <Text style={styles.heroMsisdn}>{user?.msisdn ?? "—"}</Text>
-          <View style={[styles.statusBadge, { backgroundColor: statusColor + "33" }]}>
-            <Text style={[styles.statusBadgeText, { color: statusColor }]}>{agentStatus}</Text>
+        {/* Hero Identity Card */}
+        <View style={styles.heroCard}>
+          {/* Watermark logo */}
+          <Image
+            source={require("../../../../src/assets/images/mesob icon for light background.png")}
+            style={styles.heroWatermark}
+            resizeMode="contain"
+          />
+
+          <View style={styles.heroTop}>
+            <View style={styles.avatarWrap}>
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>{initials}</Text>
+              </View>
+              <View style={styles.avatarBadge}>
+                <HugeiconsIcon icon={CheckmarkCircle02Icon} size={15} color="#059669" />
+              </View>
+            </View>
+
+            <View style={styles.heroIdentityText}>
+              <Text style={styles.displayName}>{msisdn}</Text>
+              <Text style={styles.phoneText}>Registered Agent</Text>
+
+              <View
+                style={[
+                  styles.tierPill,
+                  {
+                    backgroundColor: statusBg,
+                    borderColor: statusColor,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.tierDot,
+                    { backgroundColor: statusColor },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.tierPillText,
+                    { color: statusColor },
+                  ]}
+                >
+                  {agentStatus}
+                </Text>
+              </View>
+            </View>
           </View>
         </View>
 
-        {/* Details card */}
-        <View style={[styles.card, shadow.sm]}>
+        {/* Account Details Card */}
+        <Text style={styles.sectionTitle}>ACCOUNT DETAILS</Text>
+        <View style={styles.menuCard}>
           <Row icon={UserCircleIcon} label="Agent ID" value={shortId} />
           <Divider />
           <Row icon={Location01Icon} label="Region" value={agentData?.region_id ? agentData.region_id.slice(0, 8) + "…" : "—"} />
@@ -102,28 +149,31 @@ export function ProfileScreen() {
           <Row icon={Wallet01Icon} label="Role" value={user?.role ?? "AGENT"} />
         </View>
 
-        {/* Sync */}
+        {/* Offline Queue Sync */}
+        <Text style={styles.sectionTitle}>DATA & SYNC</Text>
         <TouchableOpacity
-          style={[styles.syncBtn, shadow.sm, syncing && styles.btnDisabled]}
+          style={[styles.syncBtn, syncing && styles.btnDisabled]}
           onPress={handleSync}
           disabled={syncing}
           accessibilityRole="button"
         >
           {syncing ? (
-            <ActivityIndicator color={AGENT_PRIMARY} size="small" />
+            <ActivityIndicator color={colors.primary} size="small" />
           ) : (
-            <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={18} color={AGENT_PRIMARY} strokeWidth={2} />
+            <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={18} color={colors.primary} strokeWidth={2} />
           )}
           <Text style={styles.syncText}>
             Sync Offline Queue {pendingCount > 0 ? `(${pendingCount} pending)` : ""}
           </Text>
         </TouchableOpacity>
 
-        {/* Logout */}
-        <TouchableOpacity style={[styles.logoutBtn, shadow.sm]} onPress={handleLogout} accessibilityRole="button">
-          <HugeiconsIcon icon={Logout01Icon} size={18} color={colors.error} strokeWidth={2} />
-          <Text style={styles.logoutText}>Log Out</Text>
+        {/* Log Out Button */}
+        <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout} accessibilityRole="button">
+          <HugeiconsIcon icon={Logout01Icon} size={18} color="#DC2626" strokeWidth={2} />
+          <Text style={styles.logoutText}>Log Out of Account</Text>
         </TouchableOpacity>
+
+        <Text style={styles.copyrightText}>Mesob Agent Console • v1.4.2</Text>
       </ScrollView>
     </View>
   );
@@ -141,7 +191,7 @@ function Row({
   return (
     <View style={styles.row}>
       <View style={styles.rowIcon}>
-        <HugeiconsIcon icon={icon} size={16} color={AGENT_PRIMARY} strokeWidth={1.8} />
+        <HugeiconsIcon icon={icon} size={18} color={colors.primary} strokeWidth={1.8} />
       </View>
       <Text style={styles.rowLabel}>{label}</Text>
       <Text style={styles.rowValue} numberOfLines={1}>{value}</Text>
@@ -154,34 +204,109 @@ function Divider() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bgLight },
-  content: { paddingHorizontal: spacing.lg },
+  root: { flex: 1, backgroundColor: "#F9FAFC" },
 
   heroCard: {
-    margin: spacing.md,
-    backgroundColor: AGENT_PRIMARY,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    alignItems: "center",
+    position: "relative",
+    overflow: "hidden",
+    backgroundColor: "#F4F7FF",
+    borderRadius: 24,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: "#E7EEFC",
+    marginBottom: 20,
   },
-  avatarCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: "rgba(255,255,255,0.2)",
+  heroWatermark: {
+    position: "absolute",
+    right: -35,
+    bottom: -35,
+    width: 160,
+    height: 160,
+    opacity: 0.18,
+    zIndex: 0,
+    pointerEvents: "none",
+  },
+  heroTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    zIndex: 1,
+  },
+  avatarWrap: {
+    position: "relative",
+    marginRight: 14,
+  },
+  avatar: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: spacing.md,
+    borderWidth: 3,
+    borderColor: "#FFFFFF",
   },
-  heroMsisdn: { fontSize: 20, fontWeight: "700", color: "#FFF", marginBottom: spacing.sm },
-  statusBadge: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 4 },
-  statusBadgeText: { fontSize: 12, fontWeight: "700" },
+  avatarText: {
+    color: "#FFFFFF",
+    fontSize: 20,
+    fontWeight: "800",
+  },
+  avatarBadge: {
+    position: "absolute",
+    bottom: 0,
+    right: 0,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 10,
+    padding: 1,
+  },
+  heroIdentityText: {
+    flex: 1,
+  },
+  displayName: {
+    fontSize: 17,
+    fontWeight: "800",
+    color: "#1E293B",
+  },
+  phoneText: {
+    fontSize: 12,
+    color: "#64748B",
+    marginTop: 2,
+  },
+  tierPill: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginTop: 6,
+  },
+  tierDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 5,
+  },
+  tierPillText: {
+    fontSize: 10,
+    fontWeight: "800",
+  },
 
-  card: {
-    marginHorizontal: spacing.md,
-    marginBottom: spacing.md,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+  sectionTitle: {
+    fontSize: 9,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+    color: "#94A3B8",
+    marginBottom: 9,
+    marginLeft: 4,
+  },
+
+  menuCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#E8EDF3",
+    marginBottom: 20,
     overflow: "hidden",
   },
 
@@ -189,44 +314,54 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingVertical: 14,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: 16,
   },
   rowIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: AGENT_PRIMARY_LIGHT,
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    backgroundColor: "#EEF4FF",
     alignItems: "center",
     justifyContent: "center",
-    marginRight: spacing.md,
+    marginRight: 12,
   },
-  rowLabel: { flex: 1, fontSize: 14, color: colors.textSecondary },
-  rowValue: { fontSize: 14, fontWeight: "600", color: colors.text, maxWidth: 180 },
+  rowLabel: { flex: 1, fontSize: 14, fontWeight: "700", color: "#1E293B" },
+  rowValue: { fontSize: 13, fontWeight: "600", color: "#64748B", maxWidth: 180 },
 
-  divider: { height: 1, backgroundColor: colors.divider, marginLeft: 32 + spacing.md + spacing.md },
+  divider: { height: 1, backgroundColor: "#F1F5F9", marginLeft: 38 + 16 + 12 },
 
   syncBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    marginHorizontal: spacing.md,
-    marginBottom: spacing.md,
-    backgroundColor: AGENT_PRIMARY_LIGHT,
-    borderRadius: radius.md,
+    marginBottom: 16,
+    backgroundColor: "#EEF4FF",
+    borderRadius: 16,
     height: 52,
-    gap: spacing.sm,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "#E4EDFF",
   },
-  syncText: { fontSize: 15, fontWeight: "600", color: AGENT_PRIMARY },
+  syncText: { fontSize: 14, fontWeight: "800", color: colors.primary },
   btnDisabled: { opacity: 0.55 },
+
   logoutBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    marginHorizontal: spacing.md,
-    backgroundColor: colors.errorLight,
-    borderRadius: radius.md,
     height: 52,
-    gap: spacing.sm,
+    borderRadius: 16,
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    gap: 8,
+    marginBottom: 16,
   },
-  logoutText: { fontSize: 15, fontWeight: "700", color: colors.error },
+  logoutText: { fontSize: 14, fontWeight: "800", color: "#DC2626" },
+  copyrightText: {
+    textAlign: "center",
+    fontSize: 10,
+    color: "#94A3B8",
+    marginBottom: 12,
+  },
 });

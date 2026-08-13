@@ -16,13 +16,44 @@ import { colors, spacing, shadow } from "../../../../src/theme/tokens";
 import { useNav } from "../navigation/NavContext";
 import { useRouter } from "expo-router";
 
-function ActionButton({ icon, label, onPress, color, bgColor }: any) {
+function ActionButton({
+  label,
+  subtitle,
+  onPress,
+  color,
+  bgColor,
+  borderColor,
+}: {
+  label: string;
+  subtitle?: string;
+  onPress: () => void;
+  color: string;
+  bgColor: string;
+  borderColor?: string;
+}) {
   return (
-    <TouchableOpacity style={[styles.actionBtn, { backgroundColor: bgColor }]} onPress={onPress}>
-      <View style={[styles.actionIconWrapper, { backgroundColor: color }]}>
-        <HugeiconsIcon icon={icon} size={24} color="#FFF" strokeWidth={2} />
+    <TouchableOpacity
+      style={[
+        styles.actionBtn,
+        {
+          backgroundColor: bgColor,
+          borderColor: borderColor || "rgba(0,0,0,0.06)",
+        },
+      ]}
+      onPress={onPress}
+      activeOpacity={0.8}
+    >
+      {/* Background Watermark Image */}
+      <Image
+        source={require("../../assets/images/mesob icon for light background.png")}
+        style={styles.actionWatermark}
+        resizeMode="contain"
+      />
+
+      <View style={styles.actionTextWrap}>
+        <Text style={[styles.actionLabel, { color }]}>{label}</Text>
+        {subtitle && <Text style={styles.actionSubtitle}>{subtitle}</Text>}
       </View>
-      <Text style={styles.actionLabel}>{label}</Text>
     </TouchableOpacity>
   );
 }
@@ -70,30 +101,36 @@ export function WalletScreen() {
 
         {/* Balance Card */}
         <View style={styles.cardContainer}>
-          <BalanceCard onAddMoney={() => pushSubScreen("merchant")} />
+          <BalanceCard
+            onAddMoney={() => pushSubScreen("merchant")}
+            onWithdrawMoney={() => pushSubScreen("send-money")}
+          />
         </View>
 
         {/* Quick Actions */}
         <View style={styles.actionsGrid}>
           <ActionButton 
-            icon={UserGroupIcon} 
             label="Iqub" 
-            color="#1B4FDE" 
-            bgColor="#F0F4FF" 
+            subtitle="Savings Pool"
+            color="#2453C5" 
+            bgColor="#F4F7FF" 
+            borderColor="#E4EDFF"
             onPress={() => router.push("/community")} 
           />
           <ActionButton 
-            icon={Shield01Icon} 
-            label="Idiir" 
+            label="Iddir" 
+            subtitle="Protection"
             color="#D97706" 
-            bgColor="#FFF8F0" 
+            bgColor="#FFF7ED" 
+            borderColor="#FFEDD5"
             onPress={() => router.push("/community")} 
           />
           <ActionButton 
-            icon={Coins01Icon} 
             label="Loan" 
+            subtitle="Instant Credit"
             color="#059669" 
             bgColor="#ECFDF5" 
+            borderColor="#D1FAE5"
             onPress={() => router.push("/loans")} 
           />
         </View>
@@ -197,28 +234,49 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     marginBottom: 32,
-    marginHorizontal: -6,
+    marginHorizontal: -4,
   },
   actionBtn: {
-    alignItems: "center",
+    position: "relative",
+    overflow: "hidden",
+    alignItems: "flex-start",
     justifyContent: "center",
     borderRadius: 20,
     flex: 1,
-    marginHorizontal: 6,
-    height: 104,
+    marginHorizontal: 4,
+    height: 82,
+    borderWidth: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 3,
   },
-  actionIconWrapper: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 10,
+  actionWatermark: {
+    position: "absolute",
+    right: -12,
+    bottom: -12,
+    width: 76,
+    height: 76,
+    opacity: 0.22,
+    zIndex: 0,
+    pointerEvents: "none",
+  },
+  actionTextWrap: {
+    alignItems: "flex-start",
+    zIndex: 1,
   },
   actionLabel: {
-    fontSize: 13,
+    fontSize: 15,
+    fontWeight: "850",
+  },
+  actionSubtitle: {
+    fontSize: 9,
     fontWeight: "600",
-    color: "#111827",
+    color: "#64748B",
+    marginTop: 2,
   },
   transactionsSection: {
     marginBottom: 20,

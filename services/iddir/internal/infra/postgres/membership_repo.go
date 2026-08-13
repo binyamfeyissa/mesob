@@ -20,3 +20,9 @@ func (r *MembershipRepo) Save(ctx context.Context, groupID, userID uuid.UUID) er
 	`, id, groupID, userID)
 	return err
 }
+
+func (r *MembershipRepo) CountByGroup(ctx context.Context, groupID uuid.UUID) (int, error) {
+	var count int
+	err := r.DB.QueryRow(ctx, "SELECT COUNT(*) FROM iddir_memberships WHERE group_id = $1", groupID).Scan(&count)
+	return count, err
+}

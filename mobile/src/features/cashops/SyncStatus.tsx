@@ -2,9 +2,9 @@ import { View, Text, TouchableOpacity, StyleSheet, Alert } from "react-native";
 import { useState } from "react";
 import { useRouter } from "expo-router";
 import { operationQueue, type QueuedOperation } from "../../sync/queue";
-import { colors, spacing, radius, shadow, typography } from "../../theme/tokens";
+import { colors } from "../../theme/tokens";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowReloadHorizontalIcon, TickDouble01Icon, Alert01Icon, CloudDataSyncIcon } from "@hugeicons/core-free-icons";
+import { ArrowReloadHorizontalIcon, TickDouble01Icon, Alert01Icon, CloudSyncIcon } from "@hugeicons/core-free-icons";
 
 function formatOp(op: QueuedOperation): string {
   const msisdn = (op.payload as any).customer_msisdn ?? "";
@@ -16,10 +16,10 @@ function formatOp(op: QueuedOperation): string {
 
 function statusConfig(status: QueuedOperation["status"]) {
   switch (status) {
-    case "PENDING":  return { color: colors.warning, icon: CloudDataSyncIcon, label: "PENDING" };
-    case "SYNCED":   return { color: colors.success, icon: TickDouble01Icon, label: "SYNCED" };
-    case "REJECTED": return { color: colors.error, icon: Alert01Icon, label: "REJECTED" };
-    default:         return { color: colors.textSecondary, icon: CloudDataSyncIcon, label: status };
+    case "PENDING":  return { color: "#F59E0B", icon: CloudSyncIcon, label: "PENDING" };
+    case "SYNCED":   return { color: "#10B981", icon: TickDouble01Icon, label: "SYNCED" };
+    case "REJECTED": return { color: "#EF4444", icon: Alert01Icon, label: "REJECTED" };
+    default:         return { color: "#64748B", icon: CloudSyncIcon, label: status };
   }
 }
 
@@ -57,7 +57,7 @@ export function SyncStatus() {
             onPress={() => router.push("/(tabs)/sync-progress")}
             accessibilityRole="button"
           >
-            <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={16} color="#FFF" />
+            <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={15} color="#FFF" />
             <Text style={styles.syncBtnText}>Sync Now</Text>
           </TouchableOpacity>
         )}
@@ -66,7 +66,7 @@ export function SyncStatus() {
       {/* Queue list */}
       {ops.length === 0 ? (
         <View style={styles.emptyCard}>
-          <HugeiconsIcon icon={TickDouble01Icon} size={48} color={colors.primaryLight} strokeWidth={1.5} />
+          <HugeiconsIcon icon={TickDouble01Icon} size={42} color={colors.primary} strokeWidth={1.5} />
           <Text style={styles.emptyText}>All caught up</Text>
           <Text style={styles.emptySubtext}>No pending or rejected operations.</Text>
         </View>
@@ -99,7 +99,7 @@ export function SyncStatus() {
 
                 {item.status === "REJECTED" && (
                   <View style={styles.actionRow}>
-                    <TouchableOpacity onPress={() => handleRetry(item.id)} style={[styles.actionBtn, { backgroundColor: colors.primary + "18" }]}>
+                    <TouchableOpacity onPress={() => handleRetry(item.id)} style={[styles.actionBtn, { backgroundColor: "#EEF4FF" }]}>
                       <Text style={[styles.actionText, { color: colors.primary }]}>Retry Sync</Text>
                     </TouchableOpacity>
                     <TouchableOpacity onPress={() => {
@@ -111,8 +111,8 @@ export function SyncStatus() {
                           { text: "Dismiss", style: "destructive", onPress: () => handleDismiss(item.id) },
                         ]
                       );
-                    }} style={[styles.actionBtn, { backgroundColor: colors.error + "18" }]}>
-                      <Text style={[styles.actionText, { color: colors.error }]}>Dismiss</Text>
+                    }} style={[styles.actionBtn, { backgroundColor: "#FEF2F2" }]}>
+                      <Text style={[styles.actionText, { color: "#DC2626" }]}>Dismiss</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -129,52 +129,91 @@ const styles = StyleSheet.create({
   wrapper: { width: "100%" },
 
   pageHeader: {
-    flexDirection: "row", justifyContent: "space-between",
-    alignItems: "center", marginBottom: spacing.md,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 14,
   },
-  pageTitle: { ...typography.heading },
-  pageSubtitle: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
+  pageTitle: { fontSize: 18, fontWeight: "800", color: "#1E293B" },
+  pageSubtitle: { fontSize: 12, color: "#64748B", marginTop: 2 },
 
   syncBtn: {
-    backgroundColor: colors.primaryDark, borderRadius: radius.pill,
-    paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
-    alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 6, ...shadow.sm,
+    backgroundColor: colors.primary,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: 6,
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    elevation: 3,
   },
-  syncBtnText: { color: "#FFF", fontWeight: "700", fontSize: 13 },
+  syncBtnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
 
   emptyCard: {
-    backgroundColor: colors.surface, borderRadius: radius.xl,
-    padding: spacing.xxl, alignItems: "center", justifyContent: "center",
-    borderWidth: 1, borderColor: colors.borderTranslucent,
-    ...shadow.card,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    padding: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#E8EDF3",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.03,
+    shadowRadius: 12,
+    elevation: 2,
   },
-  emptyText: { fontSize: 18, fontWeight: "700", color: colors.textPrimary, marginTop: spacing.md, marginBottom: 4 },
-  emptySubtext: { fontSize: 14, color: colors.textSecondary },
+  emptyText: { fontSize: 16, fontWeight: "800", color: "#1E293B", marginTop: 12, marginBottom: 2 },
+  emptySubtext: { fontSize: 13, color: "#64748B" },
 
-  list: { gap: spacing.md },
+  list: { gap: 12 },
   row: {
-    backgroundColor: colors.surface, borderRadius: radius.lg,
-    padding: spacing.lg,
-    borderWidth: 1, borderColor: colors.borderTranslucent,
-    ...shadow.card,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E8EDF3",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.03,
+    shadowRadius: 12,
+    elevation: 2,
   },
   rowContent: {
-    flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
   },
-  rowLeft: { flex: 1, marginRight: spacing.sm },
+  rowLeft: { flex: 1, marginRight: 12 },
   rowRight: { alignItems: "flex-end" },
-  opType: { fontSize: 16, fontWeight: "700", color: colors.textPrimary },
-  capturedAt: { fontSize: 12, color: colors.textSecondary, marginTop: 4 },
-  errorText: { fontSize: 13, color: colors.error, marginTop: 8, lineHeight: 18, backgroundColor: colors.error + "10", padding: 8, borderRadius: 8 },
+  opType: { fontSize: 15, fontWeight: "700", color: "#1E293B" },
+  capturedAt: { fontSize: 11, color: "#64748B", marginTop: 4 },
+  errorText: { fontSize: 12, color: "#DC2626", marginTop: 8, lineHeight: 16, backgroundColor: "#FEF2F2", padding: 8, borderRadius: 8 },
 
   badge: { 
-    flexDirection: "row", alignItems: "center", gap: 4,
-    borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderWidth: 1,
   },
-  badgeText: { fontSize: 11, fontWeight: "800", letterSpacing: 0.5 },
+  badgeText: { fontSize: 10, fontWeight: "800", letterSpacing: 0.5 },
 
-  actionRow: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.lg, borderTopWidth: 1, borderTopColor: colors.borderTranslucent, paddingTop: spacing.md },
-  actionBtn: { paddingVertical: 8, paddingHorizontal: 16, borderRadius: radius.md, flex: 1, alignItems: "center" },
-  actionText: { fontSize: 14, fontWeight: "700" },
+  actionRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: "#F1F5F9",
+    paddingTop: 12,
+  },
+  actionBtn: { paddingVertical: 8, paddingHorizontal: 16, borderRadius: 12, flex: 1, alignItems: "center" },
+  actionText: { fontSize: 13, fontWeight: "800" },
 });

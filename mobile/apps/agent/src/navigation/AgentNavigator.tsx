@@ -32,8 +32,8 @@ const TAB_BAR_BOTTOM = 24;
 // Native tab bar handles its own insets; this constant is kept for any remaining screen imports
 export const TAB_BAR_TOTAL_HEIGHT = 0;
 
-const AGENT_PRIMARY = "#16A34A";
-const AGENT_PRIMARY_LIGHT = "rgba(22,163,74,0.12)";
+const AGENT_PRIMARY = colors.primary;
+const AGENT_PRIMARY_LIGHT = colors.primaryLight;
 
 const iosVersion = Platform.OS === "ios" ? parseFloat(Platform.Version as string) : 0;
 const useNativeGlass = iosVersion >= 26;

@@ -1,5 +1,5 @@
-import { ScrollView, View, Text, TouchableOpacity, StyleSheet, Dimensions } from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { ScrollView, View, Text, TouchableOpacity, StyleSheet, Image } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import type { IconSvgElement } from "@hugeicons/react-native";
@@ -8,7 +8,6 @@ import {
   ArrowUp01Icon,
   UserAdd01Icon,
   ArrowReloadHorizontalIcon,
-  Notification01Icon,
 } from "@hugeicons/core-free-icons";
 import { useQuery } from "@tanstack/react-query";
 import { FloatHeroCard } from "../../../../src/features/cashops/FloatHeroCard";
@@ -16,10 +15,7 @@ import { SyncStatus } from "../../../../src/features/cashops/SyncStatus";
 import { AgentHeader } from "../../../../src/components/AgentHeader";
 import { apiFetch } from "../../../../src/api/client";
 import { operationQueue } from "../../../../src/sync/queue";
-import { colors, spacing, radius, shadow, typography } from "../../../../src/theme/tokens";
-
-const { height: SCREEN_HEIGHT } = Dimensions.get("window");
-const HEADER_HEIGHT = SCREEN_HEIGHT * 0.45;
+import { colors } from "../../../../src/theme/tokens";
 
 interface FloatData {
   agent_id: string;
@@ -28,32 +24,60 @@ interface FloatData {
   status: string;
 }
 
-function initials(msisdn: string) {
-  return msisdn ? msisdn.slice(-2) : "AG";
-}
-
-function QuickAction({
-  icon,
+function ActionButton({
   label,
+  subtitle,
+  icon,
   onPress,
+  color,
+  bgColor,
+  borderColor,
   badge,
 }: {
-  icon: IconSvgElement;
   label: string;
+  subtitle?: string;
+  icon: IconSvgElement;
   onPress: () => void;
+  color: string;
+  bgColor: string;
+  borderColor?: string;
   badge?: number;
 }) {
   return (
-    <TouchableOpacity style={styles.actionBtn} onPress={onPress} accessibilityRole="button">
-      <View style={styles.actionCircle}>
-        <HugeiconsIcon icon={icon} size={24} color={colors.textInverse} strokeWidth={2} />
+    <TouchableOpacity
+      style={[
+        styles.actionBtn,
+        {
+          backgroundColor: bgColor,
+          borderColor: borderColor || "rgba(0,0,0,0.06)",
+        },
+      ]}
+      onPress={onPress}
+      activeOpacity={0.8}
+      accessibilityRole="button"
+    >
+      {/* Background Watermark Image */}
+      <Image
+        source={require("../../../../src/assets/images/mesob icon for light background.png")}
+        style={styles.actionWatermark}
+        resizeMode="contain"
+      />
+
+      <View style={styles.actionIconRow}>
+        <View style={[styles.actionIconCircle, { backgroundColor: color + "18" }]}>
+          <HugeiconsIcon icon={icon} size={20} color={color} strokeWidth={2.2} />
+        </View>
         {badge != null && badge > 0 && (
           <View style={styles.badge}>
             <Text style={styles.badgeText}>{badge > 9 ? "9+" : badge}</Text>
           </View>
         )}
       </View>
-      <Text style={styles.actionLabel}>{label}</Text>
+
+      <View style={styles.actionTextWrap}>
+        <Text style={[styles.actionLabel, { color }]}>{label}</Text>
+        {subtitle && <Text style={styles.actionSubtitle}>{subtitle}</Text>}
+      </View>
     </TouchableOpacity>
   );
 }
@@ -77,60 +101,77 @@ export function AgentHomeScreen() {
 
   const isLow = limitMinor > 0 && floatMinor / limitMinor < 0.2;
 
-  const actions: { icon: IconSvgElement; label: string; route: string; badge?: number }[] = [
-    { icon: ArrowDown01Icon,              label: "Cash In",  route: "/(tabs)/operations" },
-    { icon: ArrowUp01Icon,                label: "Cash Out", route: "/(tabs)/operations" },
-    { icon: UserAdd01Icon,                label: "Onboard",  route: "/(tabs)/onboard" },
-    { icon: ArrowReloadHorizontalIcon,    label: "Sync",     route: "/(tabs)/sync-progress", badge: pendingCount },
-  ];
-
   return (
     <View style={styles.root}>
-      {/* Massive Gradient Background (Simulated with Solid Primary Dark) */}
-      <View style={[styles.absoluteHeader, { height: HEADER_HEIGHT }]} />
-
-      <AgentHeader title="Agent Dashboard" transparent />
+      {/* Top Header */}
+      <AgentHeader title="Agent Dashboard" subtitle="Overview & Operations" />
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.content, { paddingBottom: 120, paddingTop: spacing.md }]}
+        contentContainerStyle={[styles.content, { paddingBottom: 110, paddingTop: 16 }]}
         showsVerticalScrollIndicator={false}
       >
-
         {/* Low-float warning */}
         {isLow && (
-          <View style={[styles.warningBanner, shadow.sm]}>
+          <View style={styles.warningBanner}>
             <Text style={styles.warningText}>Float is low — request a top-up from your branch.</Text>
           </View>
         )}
 
-        {/* Float Hero & Quick Actions (Integrated in dark header) */}
-        <View style={styles.balanceContainer}>
+        {/* Float Balance Card */}
+        <View style={styles.cardContainer}>
           <FloatHeroCard
             floatMinor={floatMinor}
             limitMinor={limitMinor}
             agentStatus={agentStatus}
             isLoading={!data}
           />
-          
-          <View style={styles.actionsRow}>
-            {actions.map((a) => (
-              <QuickAction
-                key={a.label}
-                icon={a.icon}
-                label={a.label}
-                badge={a.badge}
-                onPress={() => router.push(a.route as any)}
-              />
-            ))}
-          </View>
         </View>
 
-        {/* Offline queue */}
-        <View style={styles.listContainer}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionLabel}>OFFLINE QUEUE</Text>
-          </View>
+        {/* Quick Operations Grid */}
+        <Text style={styles.sectionTitle}>QUICK OPERATIONS</Text>
+        <View style={styles.actionsGrid}>
+          <ActionButton
+            label="Cash In"
+            subtitle="Deposit Cash"
+            icon={ArrowDown01Icon}
+            color="#2453C5"
+            bgColor="#F4F7FF"
+            borderColor="#E4EDFF"
+            onPress={() => router.push("/(tabs)/operations" as any)}
+          />
+          <ActionButton
+            label="Cash Out"
+            subtitle="Withdraw Cash"
+            icon={ArrowUp01Icon}
+            color="#D97706"
+            bgColor="#FFF7ED"
+            borderColor="#FFEDD5"
+            onPress={() => router.push("/(tabs)/operations" as any)}
+          />
+          <ActionButton
+            label="Onboard"
+            subtitle="New Customer"
+            icon={UserAdd01Icon}
+            color="#059669"
+            bgColor="#ECFDF5"
+            borderColor="#D1FAE5"
+            onPress={() => router.push("/(tabs)/onboard" as any)}
+          />
+          <ActionButton
+            label="Sync"
+            subtitle="Offline Queue"
+            icon={ArrowReloadHorizontalIcon}
+            color="#7C3AED"
+            bgColor="#F5F3FF"
+            borderColor="#DDD6FE"
+            badge={pendingCount}
+            onPress={() => router.push("/(tabs)/sync-progress" as any)}
+          />
+        </View>
+
+        {/* Offline Queue Section */}
+        <View style={styles.queueContainer}>
           <SyncStatus />
         </View>
       </ScrollView>
@@ -139,51 +180,104 @@ export function AgentHomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bgLight },
-  absoluteHeader: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: colors.primaryDark,
-    borderBottomLeftRadius: 40,
-    borderBottomRightRadius: 40,
-  },
+  root: { flex: 1, backgroundColor: "#F9FAFC" },
   scroll: { flex: 1 },
-  content: { paddingHorizontal: spacing.lg },
+  content: { paddingHorizontal: 20 },
 
   warningBanner: {
-    backgroundColor: colors.errorLight,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginBottom: spacing.md,
+    backgroundColor: "#FEF2F2",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: "#FECACA",
   },
-  warningText: { fontSize: 13, color: colors.error, fontWeight: "500" },
+  warningText: { fontSize: 13, color: "#DC2626", fontWeight: "600" },
 
-  balanceContainer: {
-    marginBottom: spacing.xxl,
+  cardContainer: {
+    marginBottom: 20,
   },
-  
-  actionsRow: { flexDirection: "row", justifyContent: "space-between", width: "100%", gap: 12, marginTop: spacing.md },
-  actionBtn: { alignItems: "center", gap: 8, flex: 1 },
-  actionCircle: {
-    width: 60, height: 60, borderRadius: 30,
-    backgroundColor: "rgba(255,255,255,0.15)", alignItems: "center", justifyContent: "center",
+
+  sectionTitle: {
+    fontSize: 9,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+    color: "#94A3B8",
+    marginBottom: 10,
+    marginLeft: 4,
   },
-  actionLabel: { fontSize: 13, fontWeight: "600", color: colors.textInverse, textAlign: "center" },
+
+  actionsGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+    marginBottom: 24,
+  },
+
+  actionBtn: {
+    width: "48%",
+    borderRadius: 20,
+    padding: 14,
+    borderWidth: 1,
+    position: "relative",
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+
+  actionWatermark: {
+    position: "absolute",
+    right: -15,
+    bottom: -15,
+    width: 80,
+    height: 80,
+    opacity: 0.1,
+    zIndex: 0,
+    pointerEvents: "none",
+  },
+
+  actionIconRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 12,
+    zIndex: 1,
+  },
+
+  actionIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 
   badge: {
-    position: "absolute", top: -2, right: -2,
-    backgroundColor: colors.error, borderRadius: 8,
-    minWidth: 18, height: 18, paddingHorizontal: 4,
-    alignItems: "center", justifyContent: "center",
-    borderWidth: 2, borderColor: colors.primaryDark,
+    backgroundColor: "#EF4444",
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
   },
-  badgeText: { fontSize: 10, fontWeight: "800", color: "#FFF" },
+  badgeText: { fontSize: 10, fontWeight: "800", color: "#FFFFFF" },
 
-  listContainer: {
-    marginTop: spacing.sm,
+  actionTextWrap: {
+    zIndex: 1,
   },
-  sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: spacing.md },
-  sectionLabel: { ...typography.heading },
+  actionLabel: {
+    fontSize: 15,
+    fontWeight: "800",
+    letterSpacing: -0.2,
+  },
+  actionSubtitle: {
+    fontSize: 11,
+    color: "#64748B",
+    marginTop: 2,
+  },
+
+  queueContainer: {
+    marginTop: 4,
+  },
 });
