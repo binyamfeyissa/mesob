@@ -2,7 +2,7 @@ import { ScrollView, View, Text, TouchableOpacity, StyleSheet, Dimensions, Image
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
-  Menu01Icon,
+  HelpCircleIcon,
   UserGroupIcon,
   Shield01Icon,
   Coins01Icon,
@@ -41,28 +41,27 @@ export function WalletScreen() {
 
   return (
     <View style={styles.root}>
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={[styles.content, { paddingBottom: 100, paddingTop: insets.top + 16 }]}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={styles.headerLeft}>
-            <TouchableOpacity style={styles.menuBtn}>
-              <HugeiconsIcon icon={Menu01Icon} size={24} color={colors.text} strokeWidth={1.5} />
-            </TouchableOpacity>
-            <Text style={styles.greeting}>Hello, Selam</Text>
-          </View>
+      {/* Header - Fixed at Top */}
+      <View style={[styles.header, { paddingTop: insets.top + 12, paddingHorizontal: 20, backgroundColor: "#F9FAFC", zIndex: 10 }]}>
+        <View style={styles.headerLeft}>
           <View style={styles.avatar}>
-            {/* Avatar placeholder or real image if available */}
             <Image 
-              source={{ uri: "https://i.pravatar.cc/150?img=47" }} // Dummy image matching the lady in the screenshot
+              source={{ uri: "https://i.pravatar.cc/150?img=47" }} 
               style={styles.avatarImage} 
             />
           </View>
+          <Text style={styles.greeting}>Hello, Selam</Text>
         </View>
+        <TouchableOpacity style={styles.menuBtn} onPress={() => router.push("/help")}>
+          <HugeiconsIcon icon={HelpCircleIcon} size={24} color={colors.text} strokeWidth={1.5} />
+        </TouchableOpacity>
+      </View>
 
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[styles.content, { paddingBottom: 100, paddingTop: 16 }]}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Welcome Text */}
         <View style={styles.welcomeSection}>
           <Text style={styles.welcomeTitle}>Welcome back!</Text>
@@ -142,7 +141,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 24,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(0,0,0,0.05)",
   },
   headerLeft: {
     flexDirection: "row",

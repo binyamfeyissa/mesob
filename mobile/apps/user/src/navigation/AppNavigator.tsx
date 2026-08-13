@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Platform } from "react-native";
 import { BlurView } from "expo-blur";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import type { IconSvgElement } from "@hugeicons/react-native";
 import {
@@ -97,6 +98,8 @@ export function AppNavigator() {
 }
 
 function TabBar({ active, onPress }: { active: Tab; onPress: (t: Tab) => void }) {
+  const insets = useSafeAreaInsets();
+  
   const inner = (
     <View style={[styles.tabBarInner, useNativeGlass && styles.tabBarInnerNative]}>
       {TABS.map((t) => {
@@ -126,14 +129,14 @@ function TabBar({ active, onPress }: { active: Tab; onPress: (t: Tab) => void })
 
   if (useNativeGlass) {
     return (
-      <View style={[styles.tabBarWrapper, styles.tabBarWrapperNative, shadow.lg]}>
+      <View style={[styles.tabBarWrapper, styles.tabBarWrapperNative, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         {inner}
       </View>
     );
   }
 
   return (
-    <View style={[styles.tabBarWrapper, shadow.lg]}>
+    <View style={[styles.tabBarWrapper, { paddingBottom: Math.max(insets.bottom, 8) }]}>
       <BlurView
         intensity={Platform.OS === "ios" ? 80 : 100}
         tint="systemThickMaterialLight"
@@ -150,23 +153,15 @@ const styles = StyleSheet.create({
   splash: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.bg },
   content: { flex: 1 },
   tabBarWrapper: {
-    position: "absolute",
-    bottom: TAB_BAR_BOTTOM,
-    left: 16,
-    right: 16,
-    height: TAB_BAR_HEIGHT,
-    borderRadius: 32,
-    overflow: "hidden",
-    borderWidth: 0.5,
-    borderColor: "rgba(255,255,255,0.7)",
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(0,0,0,0.1)",
+    backgroundColor: "white",
   },
   tabBarWrapperNative: {
-    backgroundColor: "rgba(242,243,247,0.72)",
-    borderColor: "rgba(255,255,255,0.5)",
+    backgroundColor: "rgba(242,243,247,0.9)",
   },
-  tabBarBlur: { flex: 1, borderRadius: 32, overflow: "hidden" },
+  tabBarBlur: {},
   tabBarInner: {
-    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 8,

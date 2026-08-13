@@ -59,7 +59,7 @@ function LiquidTabBar({ state, navigation }: any) {
     </View>
   );
 
-  const wrapperStyle = [styles.wrapper, shadow.floating, { bottom }];
+  const wrapperStyle = [styles.wrapper, { paddingBottom: Math.max(insets.bottom, 8) }];
 
   if (useNativeGlass) {
     return <View style={[...wrapperStyle, styles.wrapperNative]}>{inner}</View>;
@@ -97,33 +97,26 @@ export default function TabLayout() {
 
 const styles = StyleSheet.create({
   wrapper: {
-    position: "absolute",
-    left: 24,
-    right: 24,
-    height: 72,
-    borderRadius: radius.pill,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: colors.borderTranslucent,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(0,0,0,0.1)",
+    backgroundColor: "white",
   },
   wrapperNative: {
-    backgroundColor: colors.surfaceTranslucent,
-    borderColor: colors.borderTranslucent,
+    backgroundColor: "rgba(242,243,247,0.9)",
   },
-  blur: { flex: 1, borderRadius: radius.pill, overflow: "hidden" },
+  blur: {},
   inner: {
-    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 12,
-    backgroundColor: Platform.OS === "android" ? colors.surfaceTranslucent : "transparent",
+    paddingVertical: 8,
+    backgroundColor: Platform.OS === "android" ? "rgba(242,243,247,0.95)" : "transparent",
   },
   innerNative: { backgroundColor: "transparent" },
   tab: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    height: "100%",
   },
   activeIconContainer: {
     width: 44,
