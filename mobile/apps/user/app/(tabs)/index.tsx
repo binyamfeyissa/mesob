@@ -5,6 +5,7 @@ import { SendMoneyScreen } from "../../src/screens/SendMoneyScreen";
 import { PayBillsScreen } from "../../src/screens/PayBillsScreen";
 import { MerchantScreen } from "../../src/screens/MerchantScreen";
 import { NavContext, SubScreen } from "../../src/navigation/NavContext";
+import { NotificationsScreen } from "../../../../src/features/notifications/NotificationsScreen";
 
 export default function HomeTab() {
   const [subScreen, setSubScreen] = useState<SubScreen | null>(null);
@@ -18,6 +19,7 @@ export default function HomeTab() {
     "send-money": <SendMoneyScreen />,
     "pay-bills": <PayBillsScreen />,
     merchant: <MerchantScreen />,
+    notifications: <NotificationsScreen />,
   };
 
   return (

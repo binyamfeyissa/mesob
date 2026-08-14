@@ -13,6 +13,7 @@ import (
 	"github.com/mesob-wallet/agent/internal/infra/config"
 	httpinfra "github.com/mesob-wallet/agent/internal/infra/http"
 	"github.com/mesob-wallet/agent/internal/infra/postgres"
+	agentoutbox "github.com/mesob-wallet/agent/internal/infra/outbox"
 	agenthttp "github.com/mesob-wallet/agent/internal/transport/http"
 	kitlogging "github.com/mesob-wallet/go-kit/logging"
 	kitmw "github.com/mesob-wallet/go-kit/middleware"
@@ -48,20 +49,35 @@ func main() {
 		HTTPClient: &http.Client{Timeout: 5 * time.Second},
 	}
 
+	var publisher app.EventPublisher
+	if pool != nil {
+		publisher = &agentoutbox.Publisher{DB: pool}
+		relay := &agentoutbox.Relay{DB: pool, KafkaBrokers: cfg.KafkaBrokers}
+		go relay.Run(ctx)
+	}
+
 	cashIn := &app.CashInUseCase{
 		Agents:   agentRepo,
 		Ledger:   ledgerClient,
 		Identity: identityClient,
+		Events:   publisher,
 	}
 	cashOut := &app.CashOutUseCase{
 		Agents:   agentRepo,
 		Ledger:   ledgerClient,
 		Identity: identityClient,
+		Events:   publisher,
+	}
+	requestOTP := &app.RequestOTPUseCase{
+		Agents:   agentRepo,
+		Identity: identityClient,
+		Events:   publisher,
 	}
 
 	h := &agenthttp.Handler{
-		CashIn:  cashIn,
-		CashOut: cashOut,
+		CashIn:     cashIn,
+		CashOut:    cashOut,
+		RequestOTP: requestOTP,
 		Sync: &app.SyncUseCase{
 			Agents:  agentRepo,
 			CashIn:  cashIn,

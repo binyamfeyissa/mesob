@@ -18,6 +18,7 @@ import { AuthScreen } from "../screens/AuthScreen";
 import { SendMoneyScreen } from "../screens/SendMoneyScreen";
 import { PayBillsScreen } from "../screens/PayBillsScreen";
 import { MerchantScreen } from "../screens/MerchantScreen";
+import { NotificationsScreen } from "../../../../src/features/notifications/NotificationsScreen";
 import { useAuthStore } from "../../../../src/lib/authStore";
 import { colors, shadow } from "../../../../src/theme/tokens";
 import { NavContext, SubScreen } from "./NavContext";
@@ -72,6 +73,7 @@ export function AppNavigator() {
       "send-money": <SendMoneyScreen />,
       "pay-bills": <PayBillsScreen />,
       merchant: <MerchantScreen />,
+      notifications: <NotificationsScreen />,
     };
     return (
       <NavContext.Provider value={navCtx}>

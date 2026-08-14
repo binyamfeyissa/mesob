@@ -7,12 +7,14 @@ import {
   UserGroupIcon,
   Shield01Icon,
   Coins01Icon,
+  Notification01Icon,
 } from "@hugeicons/core-free-icons";
 import { BalanceCard } from "../../../../src/features/wallet/BalanceCard";
 import { IqubGroupCard } from "../../../../src/features/iqub/IqubGroupCard";
 import { TransactionList } from "../../../../src/features/wallet/TransactionList";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../../../../src/api/client";
+import { useUnreadNotificationsCount } from "../../../../src/api/notification";
 import { useAuthStore } from "../../../../src/lib/authStore";
 import { colors, spacing, shadow } from "../../../../src/theme/tokens";
 import { useNav } from "../navigation/NavContext";
@@ -67,6 +69,9 @@ export function WalletScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
 
+  const { data: unreadData } = useUnreadNotificationsCount();
+  const unreadCount = unreadData?.data?.count || 0;
+
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["iqub-groups"],
     queryFn: () => apiFetch<{ data: any[] }>("/iqub/groups"),
@@ -98,9 +103,19 @@ export function WalletScreen() {
           </View>
           <Text style={styles.greeting}>Hello, Selam</Text>
         </View>
-        <TouchableOpacity style={styles.menuBtn} onPress={() => router.push("/help")}>
-          <HugeiconsIcon icon={HelpCircleIcon} size={24} color={colors.text} strokeWidth={1.5} />
-        </TouchableOpacity>
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <TouchableOpacity style={styles.menuBtn} onPress={() => pushSubScreen("notifications")}>
+            <HugeiconsIcon icon={Notification01Icon} size={24} color={colors.text} strokeWidth={1.5} />
+            {unreadCount > 0 && (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{unreadCount}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.menuBtn, { marginLeft: 8 }]} onPress={() => router.push("/help")}>
+            <HugeiconsIcon icon={HelpCircleIcon} size={24} color={colors.text} strokeWidth={1.5} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -330,6 +345,23 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
     color: colors.primary,
+  },
+  badge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    backgroundColor: "#EF4444",
+    borderRadius: 10,
+    minWidth: 18,
+    height: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: {
+    color: "#fff",
+    fontSize: 10,
+    fontWeight: "bold",
+    paddingHorizontal: 4,
   },
 });
 

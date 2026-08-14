@@ -17,10 +17,15 @@ function initials(msisdn: string) {
   return msisdn ? msisdn.slice(-2) : "AG";
 }
 
+import { useUnreadNotificationsCount } from "../api/notification";
+
 export function AgentHeader({ title, subtitle, showBack = false, transparent = false }: AgentHeaderProps) {
   const { user } = useAuthStore();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  
+  const { data: unreadData } = useUnreadNotificationsCount();
+  const unreadCount = unreadData?.data?.count || 0;
 
   const textColor = transparent ? "#FFFFFF" : "#111827";
   const subtextColor = transparent ? "rgba(255, 255, 255, 0.75)" : "#64748B";
@@ -53,8 +58,14 @@ export function AgentHeader({ title, subtitle, showBack = false, transparent = f
           <TouchableOpacity
             style={[styles.iconBtn, !transparent && styles.iconBtnLight]}
             accessibilityRole="button"
+            onPress={() => router.push("/notifications")}
           >
             <HugeiconsIcon icon={Notification01Icon} size={20} color={textColor} strokeWidth={1.8} />
+            {unreadCount > 0 && (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{unreadCount}</Text>
+              </View>
+            )}
           </TouchableOpacity>
         </View>
       </View>
@@ -122,5 +133,22 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.04,
     shadowRadius: 4,
     elevation: 2,
+  },
+  badge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    backgroundColor: "#EF4444",
+    borderRadius: 10,
+    minWidth: 18,
+    height: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: {
+    color: "#fff",
+    fontSize: 10,
+    fontWeight: "bold",
+    paddingHorizontal: 4,
   },
 });

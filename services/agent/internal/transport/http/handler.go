@@ -33,6 +33,7 @@ type WithdrawalRecord struct {
 type Handler struct {
 	CashIn      *app.CashInUseCase
 	CashOut     *app.CashOutUseCase
+	RequestOTP  *app.RequestOTPUseCase
 	Sync        *app.SyncUseCase
 	Agents      app.AgentRepository
 	Identity    IdentityService
