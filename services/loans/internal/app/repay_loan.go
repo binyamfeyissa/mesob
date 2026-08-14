@@ -41,10 +41,12 @@ func (uc *RepayLoanUseCase) Execute(ctx context.Context, in RepayLoanInput) (*Re
 
 	var txnIDStr string
 	if uc.Ledger != nil {
+		walletAccountID := UserWalletAccountID(loan.UserID)
+		clearingAccountID := "00000000-0000-7000-8000-900000000001"
 		txnIDStr, err = uc.Ledger.PostTransaction(ctx, "LOAN_REPAYMENT", in.IdempotencyKey,
 			in.UserID.String(), "APP", []LedgerEntry{
-				{AccountID: in.UserID.String() + "-wallet", Direction: "D", AmountMinor: in.AmountMinor},
-				{AccountID: "mfi-clearing", Direction: "C", AmountMinor: in.AmountMinor},
+				{AccountID: walletAccountID, Direction: "D", AmountMinor: in.AmountMinor},
+				{AccountID: clearingAccountID, Direction: "C", AmountMinor: in.AmountMinor},
 			})
 		if err != nil {
 			return nil, err
@@ -93,3 +95,11 @@ func (e *notFoundError) Error() string { return "not found: " + e.id }
 
 type invalidStateError struct{ status string }
 func (e *invalidStateError) Error() string { return fmt.Sprintf("loan cannot be repaid in state %s", e.status) }
+
+func UserWalletAccountID(userID uuid.UUID) string {
+	s := userID.String()
+	if len(s) == 36 {
+		return "00000000" + s[8:24] + "2" + s[25:]
+	}
+	return s
+}

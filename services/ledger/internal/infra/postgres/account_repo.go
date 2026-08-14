@@ -109,19 +109,21 @@ func (r *EntryRepo) ListByAccount(ctx context.Context, accountID uuid.UUID, limi
 
 	if cursor == "" {
 		const q = `
-			SELECT id, account_id, direction, amount_minor
-			FROM ledger_entries
-			WHERE account_id = $1
-			ORDER BY id ASC
+			SELECT e.id, e.account_id, e.direction, e.amount_minor, COALESCE(t.type, ''), e.created_at
+			FROM ledger_entries e
+			LEFT JOIN transactions t ON e.transaction_id = t.id
+			WHERE e.account_id = $1
+			ORDER BY e.created_at DESC
 			LIMIT $2`
 		rows, err = r.DB.Query(ctx, q, accountID, limit+1)
 	} else {
 		const q = `
-			SELECT id, account_id, direction, amount_minor
-			FROM ledger_entries
-			WHERE account_id = $1
-			  AND id > $2
-			ORDER BY id ASC
+			SELECT e.id, e.account_id, e.direction, e.amount_minor, COALESCE(t.type, ''), e.created_at
+			FROM ledger_entries e
+			LEFT JOIN transactions t ON e.transaction_id = t.id
+			WHERE e.account_id = $1
+			  AND e.id > $2
+			ORDER BY e.created_at DESC
 			LIMIT $3`
 		rows, err = r.DB.Query(ctx, q, accountID, cursor, limit+1)
 	}
@@ -135,8 +137,11 @@ func (r *EntryRepo) ListByAccount(ctx context.Context, accountID uuid.UUID, limi
 	for rows.Next() {
 		var e domain.Entry
 		var entryID string
-		if scanErr := rows.Scan(&entryID, &e.AccountID, &e.Direction, &e.AmountMinor); scanErr != nil {
+		if scanErr := rows.Scan(&entryID, &e.AccountID, &e.Direction, &e.AmountMinor, &e.Type, &e.CreatedAt); scanErr != nil {
 			return nil, "", scanErr
+		}
+		if entryUUID, parseErr := uuid.FromString(entryID); parseErr == nil {
+			e.ID = entryUUID
 		}
 		entries = append(entries, e)
 		lastID = entryID

@@ -24,7 +24,7 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("POST /loans/apply", h.Apply_)
 	mux.HandleFunc("POST /loans/{id}/repay", h.Repay_)
 	mux.HandleFunc("GET /loans", h.ListLoans)
-	mux.HandleFunc("GET /loans/{$}", h.ListLoans)
+	mux.HandleFunc("GET /loans/", h.ListLoans)
 	mux.HandleFunc("GET /loans/{id}/transactions", h.GetTransactions)
 }
 
@@ -65,11 +65,7 @@ func (h *Handler) Apply_(w http.ResponseWriter, r *http.Request) {
 		mapError(w, r, err)
 		return
 	}
-	status := http.StatusCreated
-	if out != nil && out.Decision == "DECLINED" {
-		status = http.StatusOK
-	}
-	kitresp.Success(w, status, out, meta(r))
+	kitresp.Success(w, http.StatusCreated, out, meta(r))
 }
 
 func (h *Handler) Repay_(w http.ResponseWriter, r *http.Request) {
@@ -78,15 +74,18 @@ func (h *Handler) Repay_(w http.ResponseWriter, r *http.Request) {
 		kitresp.Err(w, http.StatusBadRequest, "MISSING_IDEMPOTENCY_KEY", "Idempotency-Key required", meta(r))
 		return
 	}
+	var req struct {
+		AmountMinor int64 `json:"amount_minor"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
+		return
+	}
 	loanID, err := uuid.FromString(r.PathValue("id"))
 	if err != nil {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid loan id", meta(r))
 		return
 	}
-	var req struct {
-		AmountMinor int64 `json:"amount_minor"`
-	}
-	json.NewDecoder(r.Body).Decode(&req)
 	userID := subFromBearer(r)
 	out, err := h.RepayLoan.Execute(r.Context(), app.RepayLoanInput{
 		LoanID:         loanID,
@@ -170,9 +169,19 @@ func subFromBearer(r *http.Request) uuid.UUID {
 	if len(parts) != 3 {
 		return uuid.Nil
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	raw := parts[1]
+	if m := len(raw) % 4; m != 0 {
+		raw += strings.Repeat("=", 4-m)
+	}
+	payload, err := base64.URLEncoding.DecodeString(raw)
 	if err != nil {
-		return uuid.Nil
+		payload, err = base64.StdEncoding.DecodeString(raw)
+		if err != nil {
+			payload, err = base64.RawURLEncoding.DecodeString(parts[1])
+			if err != nil {
+				return uuid.Nil
+			}
+		}
 	}
 	var claims map[string]any
 	if err := json.Unmarshal(payload, &claims); err != nil {

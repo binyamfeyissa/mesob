@@ -88,13 +88,20 @@ export function AgentHomeScreen() {
   const insets = useSafeAreaInsets();
   const pendingCount = operationQueue.getPending().length;
 
-  const { data } = useQuery({
+  const { data, refetch, isRefetching } = useQuery({
     queryKey: ["agent-float"],
     queryFn: (): Promise<{ data: FloatData }> => apiFetch("/agent/float"),
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
     refetchOnMount: false,
   });
+
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await refetch();
+    setRefreshing(false);
+  }, [refetch]);
 
   const d = data?.data;
   const floatMinor = d?.float_minor ?? 0;
@@ -112,6 +119,14 @@ export function AgentHomeScreen() {
         style={styles.scroll}
         contentContainerStyle={[styles.content, { paddingBottom: 110, paddingTop: 16 }]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing || isRefetching}
+            onRefresh={onRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         {/* Low-float warning */}
         {isLow && (

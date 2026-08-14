@@ -15,19 +15,19 @@ const (
 )
 
 type Loan struct {
-	ID               uuid.UUID
-	UserID           uuid.UUID
-	PrincipalMinor   int64
-	FeeMinor         int64
-	OutstandingMinor int64
-	ScoreID          *uuid.UUID
-	Status           LoanStatus
-	Mode             string
-	DueDate          time.Time
-	MFIFacilityID    *string
-	Purpose          string
-	RepaidAt         *time.Time
-	CreatedAt        time.Time
+	ID               uuid.UUID  `json:"loan_id"`
+	UserID           uuid.UUID  `json:"user_id"`
+	PrincipalMinor   int64      `json:"principal_minor"`
+	FeeMinor         int64      `json:"fee_minor"`
+	OutstandingMinor int64      `json:"outstanding_minor"`
+	ScoreID          *uuid.UUID `json:"score_id,omitempty"`
+	Status           LoanStatus `json:"status"`
+	Mode             string     `json:"mode"`
+	DueDate          time.Time  `json:"due_date"`
+	MFIFacilityID    *string    `json:"mfi_facility_id,omitempty"`
+	Purpose          string     `json:"purpose"`
+	RepaidAt         *time.Time `json:"repaid_at,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
 }
 
 func (l *Loan) IsActive() bool { return l.Status == LoanActive }

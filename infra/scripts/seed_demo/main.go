@@ -263,7 +263,10 @@ func main() {
 		fmt.Println("✓ branch: seeded branches & approvals")
 	}
 
-	// 5. Seed mesob_loans
+	// 5. Seed mesob_loans & mesob_scoring
+	scoringDSN := getenv("MESOB_SCORING_DB_URL", "postgres://mesob:mesob@localhost:5433/mesob_scoring?sslmode=disable")
+	scoringDB, errScoring := openDB(scoringDSN)
+
 	loansDSN := getenv("MESOB_LOANS_DB_URL", "postgres://mesob:mesob@localhost:5433/mesob_loans?sslmode=disable")
 	loansDB, err := openDB(loansDSN)
 	if err == nil {
@@ -273,26 +276,38 @@ func main() {
 			score      int
 			tier       string
 			ceiling    int64
+			shap       string
 		}{
-			{"00000000-0000-7000-8000-600000000020", "01000000-0000-7000-8000-000000000020", 820, "A", 5000000000},
-			{"00000000-0000-7000-8000-600000000021", "01000000-0000-7000-8000-000000000021", 250, "E", 0},
-			{"00000000-0000-7000-8000-600000000022", "01000000-0000-7000-8000-000000000022", 740, "B", 2500000000},
-			{"00000000-0000-7000-8000-600000000023", "01000000-0000-7000-8000-000000000023", 810, "A", 5000000000},
-			{"00000000-0000-7000-8000-600000000024", "01000000-0000-7000-8000-000000000024", 350, "D", 200000000},
+			{"00000000-0000-7000-8000-600000000020", "01000000-0000-7000-8000-000000000020", 820, "A", 5000000000, `[{"feature":"On-Time Repayments","contribution":0.45},{"feature":"Transaction Velocity","contribution":0.30},{"feature":"Account Tenure","contribution":0.15},{"feature":"Iqub Group Standing","contribution":0.10}]`},
+			{"00000000-0000-7000-8000-600000000021", "01000000-0000-7000-8000-000000000021", 250, "E", 0,          `[{"feature":"Account History","contribution":-0.60},{"feature":"Low Activity","contribution":-0.40}]`},
+			{"00000000-0000-7000-8000-600000000022", "01000000-0000-7000-8000-000000000022", 740, "B", 2500000000, `[{"feature":"Active Repayment","contribution":0.40},{"feature":"Wallet Balance","contribution":0.30},{"feature":"Iddir Membership","contribution":0.15}]`},
+			{"00000000-0000-7000-8000-600000000023", "01000000-0000-7000-8000-000000000023", 810, "A", 5000000000, `[{"feature":"Settled Loan History","contribution":0.50},{"feature":"Transaction Velocity","contribution":0.25},{"feature":"High Wallet Balance","contribution":0.25}]`},
+			{"00000000-0000-7000-8000-600000000024", "01000000-0000-7000-8000-000000000024", 350, "D", 200000000,  `[{"feature":"Past Default Record","contribution":-0.70},{"feature":"Low Balance","contribution":-0.20}]`},
 		}
 		for _, s := range scores {
 			_, _ = loansDB.ExecContext(ctx, `
-				INSERT INTO credit_scores (id, user_id, score, tier, ceiling_minor, model_ver, source)
-				VALUES ($1, $2, $3, $4, $5, 'v1.2.0', 'ML')
-				ON CONFLICT (id) DO NOTHING
-			`, s.id, s.userID, s.score, s.tier, s.ceiling)
+				INSERT INTO credit_scores (id, user_id, score, tier, ceiling_minor, model_ver, source, shap_json)
+				VALUES ($1, $2, $3, $4, $5, 'v1.2.0', 'ML', $6)
+				ON CONFLICT (id) DO UPDATE SET shap_json = EXCLUDED.shap_json
+			`, s.id, s.userID, s.score, s.tier, s.ceiling, s.shap)
+
+			if errScoring == nil {
+				_, _ = scoringDB.ExecContext(ctx, `
+					INSERT INTO credit_scores (id, user_id, score, tier, ceiling_minor, model_ver, source, shap_json)
+					VALUES ($1, $2, $3, $4, $5, 'v1.2.0', 'ML', $6)
+					ON CONFLICT (id) DO UPDATE SET shap_json = EXCLUDED.shap_json
+				`, s.id, s.userID, s.score, s.tier, s.ceiling, s.shap)
+			}
+		}
+		if errScoring == nil {
+			scoringDB.Close()
 		}
 
 		_, _ = loansDB.ExecContext(ctx, `
 			INSERT INTO loans (id, user_id, principal_minor, fee_minor, outstanding_minor, score_id, status, mode, due_date) VALUES
 				('00000000-0000-7000-8000-610000000022', '01000000-0000-7000-8000-000000000022', 1000000000, 50000000, 650000000, '00000000-0000-7000-8000-600000000022', 'ACTIVE', 'INTERNAL', NOW() + INTERVAL '30 days'),
-				('00000000-0000-7000-8000-610000000023', '01000000-0000-7000-8000-000000000023', 500000000,  25000000, 0,         '00000000-0000-7000-8000-600000000023', 'REPAID', 'INTERNAL', NOW() - INTERVAL '10 days'),
-				('00000000-0000-7000-8000-610000000024', '01000000-0000-7000-8000-000000000024', 200000000,  10000000, 210000000, '00000000-0000-7000-8000-600000000024', 'DEFAULTED', 'INTERNAL', NOW() - INTERVAL '15 days')
+				('00000000-0000-7000-8000-610000000023', '01000000-0000-7000-8000-000000000023', 500000000,  25000000, 0,         '00000000-0000-7000-8000-610000000023', 'REPAID', 'INTERNAL', NOW() - INTERVAL '10 days'),
+				('00000000-0000-7000-8000-610000000024', '01000000-0000-7000-8000-000000000024', 200000000,  10000000, 210000000, '00000000-0000-7000-8000-610000000024', 'DEFAULTED', 'INTERNAL', NOW() - INTERVAL '15 days')
 			ON CONFLICT (id) DO NOTHING
 		`)
 
@@ -302,7 +317,7 @@ func main() {
 				('00000000-0000-7000-8000-620000000023', '00000000-0000-7000-8000-610000000023', 525000000)
 			ON CONFLICT (id) DO NOTHING
 		`)
-		fmt.Println("✓ loans: seeded credit scores, active loans & repayments")
+		fmt.Println("✓ loans & scoring: seeded credit scores, active loans & repayments")
 	}
 
 	// 6. Seed mesob_iqub

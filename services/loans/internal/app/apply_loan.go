@@ -85,11 +85,14 @@ func (uc *ApplyLoanUseCase) Execute(ctx context.Context, in ApplyLoanInput) (*Ap
 	// 6. Post ledger: MFI_clearing(C) → user_wallet(D)
 	var disbTxnID string
 	if uc.Ledger != nil {
+		walletAccountID := UserWalletAccountID(in.UserID)
+		clearingAccountID := "00000000-0000-7000-8000-900000000001"
+		feeAccountID := "00000000-0000-7000-8000-900000000002"
 		disbTxnID, _ = uc.Ledger.PostTransaction(ctx, "LOAN_DISBURSEMENT", in.IdempotencyKey,
 			in.UserID.String(), "SYSTEM", []LedgerEntry{
-				{AccountID: "mfi-clearing", Direction: "C", AmountMinor: in.AmountMinor + feeMinor},
-				{AccountID: in.UserID.String() + "-wallet", Direction: "D", AmountMinor: in.AmountMinor},
-				{AccountID: "mesob-fee-pool", Direction: "D", AmountMinor: feeMinor},
+				{AccountID: clearingAccountID, Direction: "C", AmountMinor: in.AmountMinor + feeMinor},
+				{AccountID: walletAccountID, Direction: "D", AmountMinor: in.AmountMinor},
+				{AccountID: feeAccountID, Direction: "D", AmountMinor: feeMinor},
 			})
 	}
 

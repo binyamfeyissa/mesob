@@ -28,6 +28,7 @@ export default function LoansDashboardRoute() {
         onApply={() => router.push("/(tabs)/loans/apply")}
         onViewHistory={() => router.push("/(tabs)/loans/history")}
         onRepay={(id, out) => router.push(`/(tabs)/loans/${id}/repay`)}
+        onViewLoanDetails={(id) => router.push(`/(tabs)/loans/${id}`)}
       />
     </SafeAreaView>
   );

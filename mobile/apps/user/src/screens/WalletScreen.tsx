@@ -1,4 +1,5 @@
-import { ScrollView, View, Text, TouchableOpacity, StyleSheet, Dimensions, Image } from "react-native";
+import React, { useState, useCallback } from "react";
+import { ScrollView, View, Text, TouchableOpacity, StyleSheet, Dimensions, Image, RefreshControl } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
@@ -9,7 +10,8 @@ import {
 } from "@hugeicons/core-free-icons";
 import { BalanceCard } from "../../../../src/features/wallet/BalanceCard";
 import { IqubGroupCard } from "../../../../src/features/iqub/IqubGroupCard";
-import { useQuery } from "@tanstack/react-query";
+import { TransactionList } from "../../../../src/features/wallet/TransactionList";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../../../../src/api/client";
 import { useAuthStore } from "../../../../src/lib/authStore";
 import { colors, spacing, shadow } from "../../../../src/theme/tokens";
@@ -63,12 +65,25 @@ export function WalletScreen() {
   const { push: pushSubScreen } = useNav();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["iqub-groups"],
     queryFn: () => apiFetch<{ data: any[] }>("/iqub/groups"),
   });
   const groups = data?.data ?? [];
+
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    const accountId = user?.walletAccountId ?? "";
+    await Promise.all([
+      refetch(),
+      queryClient.refetchQueries({ queryKey: ["balance"] }),
+      queryClient.refetchQueries({ queryKey: ["entries", accountId] }),
+    ]);
+    setRefreshing(false);
+  }, [refetch, queryClient, user?.walletAccountId]);
 
   return (
     <View style={styles.root}>
@@ -92,6 +107,14 @@ export function WalletScreen() {
         style={styles.scroll}
         contentContainerStyle={[styles.content, { paddingBottom: 100, paddingTop: 16 }]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing || isRefetching}
+            onRefresh={onRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         {/* Welcome Text */}
         <View style={styles.welcomeSection}>
@@ -164,6 +187,17 @@ export function WalletScreen() {
               })
             )}
           </View>
+        </View>
+
+        {/* Recent Transactions */}
+        <View style={[styles.transactionsSection, { marginTop: 8 }]}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Recent Transactions</Text>
+            <TouchableOpacity onPress={() => router.push("/(tabs)/transactions")}>
+              <Text style={styles.seeAll}>See all</Text>
+            </TouchableOpacity>
+          </View>
+          <TransactionList limit={5} onPressItem={() => router.push("/(tabs)/transactions")} />
         </View>
       </ScrollView>
     </View>
@@ -270,7 +304,7 @@ const styles = StyleSheet.create({
   },
   actionLabel: {
     fontSize: 15,
-    fontWeight: "850",
+    fontWeight: "800",
   },
   actionSubtitle: {
     fontSize: 9,

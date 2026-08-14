@@ -27,7 +27,7 @@ import { colors, spacing, radius, typography, shadow } from "../../../../../src/
 
 interface ApplyLoanData {
   amount_minor: number;
-  duration_days: number;
+  term_days: number;
   purpose: string;
 }
 
@@ -60,14 +60,21 @@ export function ApplyLoanFlow({ onCancel, onComplete }: { onCancel: () => void, 
   });
 
   const applyMutation = useMutation({
-    mutationFn: (data: ApplyLoanData) => apiFetch("/loans/apply", { method: "POST", body: JSON.stringify(data) }),
+    mutationFn: (data: ApplyLoanData) =>
+      apiFetch("/loans/apply", {
+        method: "POST",
+        headers: {
+          "Idempotency-Key": `apply-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+        },
+        body: JSON.stringify(data),
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["loans"] });
       setStep(4);
     },
-    onError: (err) => {
+    onError: (err: any) => {
       alert("Failed to apply for loan: " + err.message);
-    }
+    },
   });
 
   const ceiling = (eligData?.data?.ceiling_minor ?? 0) / 100;
@@ -85,8 +92,8 @@ export function ApplyLoanFlow({ onCancel, onComplete }: { onCancel: () => void, 
   const handleConfirm = () => {
     applyMutation.mutate({
       amount_minor: amount * 100,
-      duration_days: duration,
-      purpose
+      term_days: duration,
+      purpose,
     });
   };
 

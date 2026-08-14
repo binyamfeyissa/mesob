@@ -1,5 +1,5 @@
-import React from "react";
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator } from "react-native";
+import React, { useState } from "react";
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@mesob/api/client";
 import { HugeiconsIcon } from "@hugeicons/react-native";
@@ -16,16 +16,27 @@ interface Loan {
 }
 
 export function LoanHistory({ onBack, onSelectLoan }: { onBack: () => void, onSelectLoan: (id: string) => void }) {
-  const { data: loansData, isLoading } = useQuery({ 
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const { data: loansData, isLoading, refetch } = useQuery({ 
     queryKey: ["loans"], 
     queryFn: () => apiFetch<{ data: Loan[] }>("/loans") 
   });
 
   const loans = loansData?.data ?? [];
   const activeLoans = loans.filter(l => l.status === "ACTIVE" || l.status === "OVERDUE");
-  const pastLoans = loans.filter(l => l.status === "PAID" || l.status === "CLOSED");
+  const pastLoans = loans.filter(l => l.status === "REPAID" || l.status === "PAID" || l.status === "CLOSED");
 
-  if (isLoading) {
+  const onRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  if (isLoading && !isRefreshing) {
     return (
       <View style={[styles.container, { justifyContent: "center", alignItems: "center" }]}>
         <ActivityIndicator size="large" color={colors.primary} />
@@ -43,7 +54,7 @@ export function LoanHistory({ onBack, onSelectLoan }: { onBack: () => void, onSe
         <HugeiconsIcon icon={Briefcase02Icon} size={24} color={colors.primary} />
       </View>
       <View style={styles.loanInfo}>
-        <Text style={styles.loanPurpose}>{item.purpose || "Loan"}</Text>
+        <Text style={styles.loanPurpose}>{item.purpose || "Personal Loan"}</Text>
         <Text style={styles.loanAmount}>ETB {(item.principal_minor / 100).toLocaleString()}</Text>
       </View>
       <View style={styles.loanRight}>
@@ -52,7 +63,7 @@ export function LoanHistory({ onBack, onSelectLoan }: { onBack: () => void, onSe
             {item.status}
           </Text>
         </View>
-        <Text style={styles.loanDate}>{item.due_date.substring(0, 10)}</Text>
+        <Text style={styles.loanDate}>{item.due_date ? item.due_date.substring(0, 10) : "—"}</Text>
       </View>
     </TouchableOpacity>
   );
@@ -67,7 +78,16 @@ export function LoanHistory({ onBack, onSelectLoan }: { onBack: () => void, onSe
         <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView 
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.primary}
+          />
+        }
+      >
         {activeLoans.length > 0 && (
           <>
             <Text style={styles.sectionTitle}>Active Loans</Text>

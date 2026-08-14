@@ -24,7 +24,7 @@ func (r *TransactionRepo) Save(ctx context.Context, tx *domain.Transaction) erro
 		// 1. Insert transaction row.
 		const insertTxn = `
 			INSERT INTO transactions
-				(id, type, status, idempotency_key, initiated_by, channel, reverts_txn_id, created_at)
+				(id, type, status, idempotency_key, initiated_by, channel, reverses_txn_id, created_at)
 			VALUES
 				($1, $2, $3, $4, $5, $6, $7, $8)`
 		_, err := dbtx.Exec(ctx, insertTxn,
@@ -85,10 +85,10 @@ func (r *TransactionRepo) Save(ctx context.Context, tx *domain.Transaction) erro
 
 		// 3. Store idempotency key.
 		const insertIdem = `
-			INSERT INTO idempotency_keys (key, created_at)
-			VALUES ($1, $2)
+			INSERT INTO idempotency_keys (key, transaction_id, created_at)
+			VALUES ($1, $2, $3)
 			ON CONFLICT (key) DO NOTHING`
-		_, err = dbtx.Exec(ctx, insertIdem, tx.IdempotencyKey, tx.CreatedAt)
+		_, err = dbtx.Exec(ctx, insertIdem, tx.IdempotencyKey, tx.ID, tx.CreatedAt)
 		return err
 	})
 }
@@ -106,7 +106,7 @@ func balanceDelta(dir domain.Direction, amount int64) int64 {
 // idempotency key.  Returns kiterr.ErrNotFound if no match.
 func (r *TransactionRepo) FindByIdempotencyKey(ctx context.Context, key string) (*domain.Transaction, error) {
 	const q = `
-		SELECT id, type, status, idempotency_key, initiated_by, channel, reverts_txn_id, created_at
+		SELECT id, type, status, idempotency_key, initiated_by, channel, reverses_txn_id, created_at
 		FROM transactions
 		WHERE idempotency_key = $1`
 
@@ -117,7 +117,7 @@ func (r *TransactionRepo) FindByIdempotencyKey(ctx context.Context, key string) 
 // Returns kiterr.ErrNotFound if no match.
 func (r *TransactionRepo) FindByID(ctx context.Context, id uuid.UUID) (*domain.Transaction, error) {
 	const q = `
-		SELECT id, type, status, idempotency_key, initiated_by, channel, reverts_txn_id, created_at
+		SELECT id, type, status, idempotency_key, initiated_by, channel, reverses_txn_id, created_at
 		FROM transactions
 		WHERE id = $1`
 

@@ -16,6 +16,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@mesob/api/client";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { ArrowLeft01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
+import { verifyPin } from "../../../../../src/utils/pin";
 import { colors, spacing, radius, typography } from "../../../../../src/theme/tokens";
 
 export function RepaymentFlow({ loanId, outstandingMinor, onCancel, onComplete }: { loanId: string, outstandingMinor: number, onCancel: () => void, onComplete: () => void }) {
@@ -25,14 +26,21 @@ export function RepaymentFlow({ loanId, outstandingMinor, onCancel, onComplete }
 
   const queryClient = useQueryClient();
   const repayMutation = useMutation({
-    mutationFn: (amountMinor: number) => apiFetch(`/loans/${loanId}/repay`, { method: "POST", body: JSON.stringify({ amount_minor: amountMinor }) }),
+    mutationFn: (amountMinor: number) =>
+      apiFetch(`/loans/${loanId}/repay`, {
+        method: "POST",
+        headers: {
+          "Idempotency-Key": `repay-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+        },
+        body: JSON.stringify({ amount_minor: amountMinor }),
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["loans"] });
       setStep(4);
     },
-    onError: (err) => {
+    onError: (err: any) => {
       alert("Failed to process repayment: " + err.message);
-    }
+    },
   });
 
   const amount = parseInt(amountStr) || 0;
@@ -49,9 +57,17 @@ export function RepaymentFlow({ loanId, outstandingMinor, onCancel, onComplete }
     setStep(3); // Go to PIN
   };
 
-  const handleSubmitPin = () => {
+  const handleSubmitPin = async () => {
     Keyboard.dismiss();
-    if (pin.length !== 4) return alert("Please enter a 4-digit PIN.");
+    if (pin.length < 6) {
+      alert("Please enter your 6-digit PIN.");
+      return;
+    }
+    const pinOk = await verifyPin(pin);
+    if (!pinOk) {
+      alert("Incorrect PIN. Please check your PIN and try again.");
+      return;
+    }
     repayMutation.mutate(amount * 100);
   };
 
@@ -178,14 +194,14 @@ export function RepaymentFlow({ loanId, outstandingMinor, onCancel, onComplete }
               keyboardDismissMode="interactive"
             >
               <Text style={styles.questionTitle}>Confirm with PIN</Text>
-              <Text style={styles.subText}>Enter your 4-digit security PIN to authorize this payment.</Text>
+              <Text style={styles.subText}>Enter your 6-digit security PIN to authorize this payment.</Text>
               
               <View style={styles.pinContainer}>
                 <TextInput
                   style={styles.pinInput}
                   keyboardType="numeric"
                   secureTextEntry
-                  maxLength={4}
+                  maxLength={6}
                   value={pin}
                   onChangeText={setPin}
                   autoFocus
@@ -194,8 +210,8 @@ export function RepaymentFlow({ loanId, outstandingMinor, onCancel, onComplete }
             </ScrollView>
             <View style={styles.footer}>
               <TouchableOpacity 
-                style={[styles.primaryBtn, pin.length !== 4 && styles.btnDisabled]} 
-                disabled={pin.length !== 4 || repayMutation.isPending} 
+                style={[styles.primaryBtn, pin.length < 6 && styles.btnDisabled]} 
+                disabled={pin.length < 6 || repayMutation.isPending} 
                 onPress={handleSubmitPin}
               >
                 {repayMutation.isPending ? (
@@ -250,7 +266,7 @@ const styles = StyleSheet.create({
   reviewValueBold: { fontSize: 18, fontWeight: "700", color: colors.primary },
   divider: { height: 1, backgroundColor: colors.border, marginVertical: 12 },
   pinContainer: { alignItems: "center", marginTop: 20 },
-  pinInput: { fontSize: 32, letterSpacing: 16, borderBottomWidth: 2, borderBottomColor: colors.textPrimary, paddingBottom: 8, width: 200, textAlign: "center" },
+  pinInput: { fontSize: 32, letterSpacing: 10, borderBottomWidth: 2, borderBottomColor: colors.textPrimary, paddingBottom: 8, width: 260, textAlign: "center" },
   successContent: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32 },
   successTitle: { fontSize: 28, fontWeight: "800", color: colors.textPrimary, marginTop: 24, marginBottom: 12 },
   successDesc: { fontSize: 15, color: colors.textSecondary, textAlign: "center", lineHeight: 22 },

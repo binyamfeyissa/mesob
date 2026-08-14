@@ -35,8 +35,8 @@ def save_score(
             cur.execute(
                 """
                 INSERT INTO credit_scores
-                    (score_id, user_id, score, tier, ceiling_minor,
-                     model_ver, source, factors, inputs_hash, created_at)
+                    (id, user_id, score, tier, ceiling_minor,
+                     model_ver, source, shap_json, inputs_hash, created_at)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
@@ -64,8 +64,8 @@ def get_latest_score(user_id: str) -> Optional[dict]:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT score_id, user_id, score, tier, ceiling_minor,
-                       model_ver, source, factors, created_at
+                SELECT id AS score_id, user_id, score, tier, ceiling_minor,
+                       model_ver, source, shap_json AS factors, created_at
                 FROM credit_scores
                 WHERE user_id = %s
                 ORDER BY created_at DESC
@@ -76,6 +76,18 @@ def get_latest_score(user_id: str) -> Optional[dict]:
             row = cur.fetchone()
             if row is None:
                 return None
+            
+            raw_factors = row["factors"]
+            if isinstance(raw_factors, list):
+                parsed_factors = raw_factors
+            elif isinstance(raw_factors, str):
+                try:
+                    parsed_factors = json.loads(raw_factors)
+                except Exception:
+                    parsed_factors = []
+            else:
+                parsed_factors = []
+
             return {
                 "score_id": str(row["score_id"]),
                 "user_id": str(row["user_id"]),
@@ -84,7 +96,7 @@ def get_latest_score(user_id: str) -> Optional[dict]:
                 "ceiling_minor": row["ceiling_minor"],
                 "model_ver": row["model_ver"],
                 "source": row["source"],
-                "factors": row["factors"] if isinstance(row["factors"], list) else json.loads(row["factors"] or "[]"),
+                "factors": parsed_factors,
                 "created_at": row["created_at"].isoformat() if row["created_at"] else None,
             }
     finally:

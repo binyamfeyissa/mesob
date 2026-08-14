@@ -49,7 +49,17 @@ func (c *ScoringHTTPClient) Score(ctx context.Context, userID string, forceRecom
 	}
 
 	var result struct {
-		Data struct {
+		ScoreID      string  `json:"score_id"`
+		Score        int     `json:"score"`
+		Tier         string  `json:"tier"`
+		CeilingMinor int64   `json:"ceiling_minor"`
+		ModelVer     string  `json:"model_ver"`
+		Source       string  `json:"source"`
+		Factors      []struct {
+			Feature      string  `json:"feature"`
+			Contribution float64 `json:"contribution"`
+		} `json:"factors"`
+		Data *struct {
 			ScoreID      string  `json:"score_id"`
 			Score        int     `json:"score"`
 			Tier         string  `json:"tier"`
@@ -66,15 +76,33 @@ func (c *ScoringHTTPClient) Score(ctx context.Context, userID string, forceRecom
 		return nil, err
 	}
 
-	cs := &domain.CreditScore{
-		ScoreID:      result.Data.ScoreID,
-		Score:        result.Data.Score,
-		Tier:         result.Data.Tier,
-		CeilingMinor: result.Data.CeilingMinor,
-		ModelVer:     result.Data.ModelVer,
-		Source:       result.Data.Source,
+	scoreID := result.ScoreID
+	score := result.Score
+	tier := result.Tier
+	ceilingMinor := result.CeilingMinor
+	modelVer := result.ModelVer
+	source := result.Source
+	factors := result.Factors
+
+	if result.Data != nil {
+		scoreID = result.Data.ScoreID
+		score = result.Data.Score
+		tier = result.Data.Tier
+		ceilingMinor = result.Data.CeilingMinor
+		modelVer = result.Data.ModelVer
+		source = result.Data.Source
+		factors = result.Data.Factors
 	}
-	for _, f := range result.Data.Factors {
+
+	cs := &domain.CreditScore{
+		ScoreID:      scoreID,
+		Score:        score,
+		Tier:         tier,
+		CeilingMinor: ceilingMinor,
+		ModelVer:     modelVer,
+		Source:       source,
+	}
+	for _, f := range factors {
 		cs.Factors = append(cs.Factors, domain.Factor{
 			Feature:      f.Feature,
 			Contribution: f.Contribution,

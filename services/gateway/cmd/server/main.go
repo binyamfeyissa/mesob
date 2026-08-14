@@ -71,7 +71,10 @@ func main() {
 
 	for prefix, upstream := range routes {
 		p := proxy.Handler(upstream)
-		mux.Handle(prefix, http.StripPrefix("/v1", p))
+		stripped := http.StripPrefix("/v1", p)
+		base := strings.TrimSuffix(prefix, "/")
+		mux.Handle(base, stripped)
+		mux.Handle(base+"/", stripped)
 	}
 
 	handler := corsMiddleware(cfg.CORSOrigin)(kitmw.Recovery(kitmw.Logging(kitmw.RequestID(mux))))

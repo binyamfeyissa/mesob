@@ -267,8 +267,10 @@ export function Dashboard({
   onApply,
   onViewHistory,
   onRepay,
+  onViewLoanDetails,
 }: DashboardProps) {
   const [expandedFactors, setExpandedFactors] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const {
     data: eligibilityData,
@@ -338,10 +340,15 @@ export function Dashboard({
   };
 
   const refresh = async () => {
-    await Promise.all([
-      refetchEligibility(),
-      refetchLoans(),
-    ]);
+    setIsRefreshing(true);
+    try {
+      await Promise.all([
+        refetchEligibility(),
+        refetchLoans(),
+      ]);
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   if (isLoading) {
@@ -372,34 +379,34 @@ export function Dashboard({
       showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl
-          refreshing={false}
+          refreshing={isRefreshing}
           onRefresh={refresh}
           tintColor="#1D4ED8"
         />
       }
     >
-      {/* ------------------------------------------------------------------ */}
-      {/* Page introduction                                                   */}
-      {/* ------------------------------------------------------------------ */}
-
-      <View style={styles.pageHeader}>
-        <View>
-          <Text style={styles.eyebrow}>FINANCIAL PROFILE</Text>
-
-          <Text style={styles.pageTitle}>
-            Loans & Credit
-          </Text>
-
-          <Text style={styles.pageSubtitle}>
-            Understand your credit and borrowing power.
-          </Text>
-        </View>
-      </View>
 
       {/* ------------------------------------------------------------------ */}
       {/* Error / no-history state                                            */}
       {/* ------------------------------------------------------------------ */}
 
+
+
+      {/* ------------------------------------------------------------------ */}
+      {/* Credit Overview                                                     */}
+      {/* ------------------------------------------------------------------ */}
+
+      <View style={styles.sectionHeader}>
+        <View>
+          <Text style={styles.sectionTitle}>
+            Your Credit Overview
+          </Text>
+
+          <Text style={styles.sectionSubtitle}>
+            Your current borrowing profile
+          </Text>
+        </View>
+      </View>
       {eligibilityError && (
         <View style={styles.warningCard}>
           <View style={styles.warningIcon}>
@@ -425,23 +432,6 @@ export function Dashboard({
           </View>
         </View>
       )}
-
-      {/* ------------------------------------------------------------------ */}
-      {/* Credit Overview                                                     */}
-      {/* ------------------------------------------------------------------ */}
-
-      <View style={styles.sectionHeader}>
-        <View>
-          <Text style={styles.sectionTitle}>
-            Your Credit Overview
-          </Text>
-
-          <Text style={styles.sectionSubtitle}>
-            Your current borrowing profile
-          </Text>
-        </View>
-      </View>
-
       <View style={styles.overviewGrid}>
         {/* Score */}
         <View style={[styles.card, styles.scoreCard]}>
@@ -593,11 +583,13 @@ export function Dashboard({
       {/* ------------------------------------------------------------------ */}
 
       {activeLoan && (
-        <View
-          style={[
+        <Pressable
+          style={({ pressed }) => [
             styles.activeLoanCard,
             hasOverdueLoan && styles.overdueLoanCard,
+            pressed && { opacity: 0.95, transform: [{ scale: 0.995 }] },
           ]}
+          onPress={() => onViewLoanDetails?.(activeLoan.loan_id)}
         >
           <View style={styles.activeLoanHeader}>
             <View style={styles.activeLoanTitleRow}>
@@ -636,23 +628,28 @@ export function Dashboard({
               </View>
             </View>
 
-            <View
-              style={[
-                styles.loanBadge,
-                hasOverdueLoan &&
-                styles.overdueBadge,
-              ]}
-            >
-              <Text
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <View
                 style={[
-                  styles.loanBadgeText,
+                  styles.loanBadge,
                   hasOverdueLoan &&
-                  styles.overdueBadgeText,
+                  styles.overdueBadge,
                 ]}
               >
-                {hasOverdueLoan
-                  ? "OVERDUE"
-                  : "ACTIVE"}
+                <Text
+                  style={[
+                    styles.loanBadgeText,
+                    hasOverdueLoan &&
+                    styles.overdueBadgeText,
+                  ]}
+                >
+                  {hasOverdueLoan
+                    ? "OVERDUE"
+                    : "ACTIVE"}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 13, fontWeight: "600", color: "#2563EB" }}>
+                Details →
               </Text>
             </View>
           </View>
@@ -703,7 +700,7 @@ export function Dashboard({
                 : "Repay Loan"}
             </Text>
           </Pressable>
-        </View>
+        </Pressable>
       )}
 
       {/* ------------------------------------------------------------------ */}
@@ -924,24 +921,27 @@ export function Dashboard({
                   : "Not Eligible Yet"}
             </Text>
           </Pressable>
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.secondaryButton,
-              pressed && styles.secondaryButtonPressed,
-            ]}
-            onPress={onViewHistory}
-          >
-            <Text style={styles.secondaryButtonText}>
-              View Loan History
-            </Text>
-
-            <Text style={styles.secondaryArrow}>
-              →
-            </Text>
-          </Pressable>
         </View>
       )}
+
+      {/* View Loan History button - Always visible */}
+      <View style={{ paddingHorizontal: 20, marginTop: 16 }}>
+        <Pressable
+          style={({ pressed }) => [
+            styles.secondaryButton,
+            pressed && styles.secondaryButtonPressed,
+          ]}
+          onPress={onViewHistory}
+        >
+          <Text style={styles.secondaryButtonText}>
+            View Loan History
+          </Text>
+
+          <Text style={styles.secondaryArrow}>
+            →
+          </Text>
+        </Pressable>
+      </View>
 
       {/* Bottom spacing */}
       <View style={styles.bottomSpacer} />

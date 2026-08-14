@@ -16,9 +16,12 @@ const (
 )
 
 type Entry struct {
-	AccountID   uuid.UUID
-	Direction   Direction
-	AmountMinor int64
+	ID          uuid.UUID `json:"id,omitempty"`
+	AccountID   uuid.UUID `json:"account_id"`
+	Direction   Direction `json:"direction"`
+	AmountMinor int64     `json:"amount_minor"`
+	Type        string    `json:"type,omitempty"`
+	CreatedAt   time.Time `json:"created_at,omitempty"`
 }
 
 type Transaction struct {
