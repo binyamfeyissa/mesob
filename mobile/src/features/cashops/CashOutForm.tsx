@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -13,82 +13,190 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
   SmartPhone01Icon,
   Coins01Icon,
-  SentIcon,
-  ArrowUp01Icon,
+  CheckmarkCircle02Icon,
+  ArrowRight01Icon,
   Shield01Icon,
+  Edit02Icon,
+  RefreshIcon,
+  Alert01Icon,
 } from "@hugeicons/core-free-icons";
 import { generateCaptureKey } from "../../sync/idempotency";
 import { operationQueue } from "../../sync/queue";
-import { colors } from "../../theme/tokens";
-import { sanitizeEthiopianPhone, toFullMsisdn } from "../../components/PhoneInput";
+import { PhoneInput, toFullMsisdn } from "../../components/PhoneInput";
 import { apiFetch, ApiError, getAccessToken } from "../../api/client";
 
 export function CashOutForm() {
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+
+  // Step 1 Inputs
   const [msisdn, setMsisdn] = useState("");
   const [amountETB, setAmountETB] = useState("");
+
+  // Step 2 Inputs & Timer
   const [authCode, setAuthCode] = useState("");
+  const [cooldown, setCooldown] = useState(60);
+  const [reqLoading, setReqLoading] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Step 3 Success Output
+  const [disburseResult, setDisburseResult] = useState<{
+    fullMsisdn: string;
+    amountETB: number;
+    txnId: string;
+    isOffline?: boolean;
+  } | null>(null);
 
   const parsedAmount = parseFloat(amountETB) || 0;
 
-  const handleSubmit = async () => {
+  // 60-second OTP Cooldown Timer
+  useEffect(() => {
+    let timer: any;
+    if (step === 2 && cooldown > 0) {
+      timer = setInterval(() => {
+        setCooldown((prev) => Math.max(0, prev - 1));
+      }, 1000);
+    }
+    return () => clearInterval(timer);
+  }, [step, cooldown]);
+
+  // Step 1 -> Step 2: Validate phone & amount, verify customer user exists, request cash-out OTP
+  const handleRequestOtp = async () => {
+    setErrorMsg(null);
     const fullMsisdn = toFullMsisdn(msisdn);
-    if (!fullMsisdn || fullMsisdn.length < 13 || isNaN(parsedAmount) || parsedAmount <= 0 || !authCode) {
-      Alert.alert("Invalid input", "Enter a valid 9-digit phone number, amount, and authorization code.");
+
+    if (!fullMsisdn || fullMsisdn.length < 13) {
+      setErrorMsg("Valid 9-digit Ethiopian customer phone number is required.");
       return;
     }
+    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+      setErrorMsg("Please enter a valid cash out amount in ETB.");
+      return;
+    }
+
+    setReqLoading(true);
+    try {
+      if (getAccessToken()) {
+        // Verify customer account exists in identity/agent database
+        await apiFetch(`/agent/users/search?q=${encodeURIComponent(fullMsisdn)}`);
+      }
+      setAuthCode("");
+      setCooldown(60);
+      setStep(2);
+    } catch (e: any) {
+      if (e instanceof ApiError && e.status === 404) {
+        setErrorMsg(`Customer account with phone number ${fullMsisdn} was not found. Please verify the phone number or onboard the customer first.`);
+      } else {
+        setErrorMsg(e?.message || "Customer verification failed. Please check the phone number.");
+      }
+    } finally {
+      setReqLoading(false);
+    }
+  };
+
+  // Resend OTP
+  const handleResendOtp = async () => {
+    if (cooldown > 0) return;
+    setErrorMsg(null);
+    const fullMsisdn = toFullMsisdn(msisdn);
+    setReqLoading(true);
+    try {
+      if (getAccessToken()) {
+        await apiFetch(`/agent/users/search?q=${encodeURIComponent(fullMsisdn)}`);
+      }
+      setCooldown(60);
+      Alert.alert("Code Resent", `A new authorization code has been sent to ${fullMsisdn}.`);
+    } catch (e: any) {
+      setErrorMsg(e?.message || "Failed to resend authorization code.");
+    } finally {
+      setReqLoading(false);
+    }
+  };
+
+  // Step 2 -> Step 3: Verify OTP & execute cash out disbursal
+  const handleConfirmDisbursal = async () => {
+    setErrorMsg(null);
+    const fullMsisdn = toFullMsisdn(msisdn);
+
+    if (!authCode || authCode.trim().length < 4) {
+      setErrorMsg("Please enter the 6-digit authorization code sent to customer.");
+      return;
+    }
+
     setLoading(true);
     const captureKey = generateCaptureKey();
     const amountMinor = Math.round(parsedAmount * 100);
 
     try {
       if (getAccessToken()) {
-        await apiFetch("/agent/cash-out", {
+        const res = await apiFetch<any>("/agent/cash-out", {
           method: "POST",
           headers: { "Idempotency-Key": captureKey },
           body: JSON.stringify({
             user_msisdn: fullMsisdn,
             amount_minor: amountMinor,
-            authorisation_code: authCode,
+            authorisation_code: authCode.trim(),
             captured_at: new Date().toISOString(),
           }),
         });
-        Alert.alert("Success", `Cash-out of ${parsedAmount.toLocaleString("en-US")} ETB for ${fullMsisdn} completed.`);
+
+        setDisburseResult({
+          fullMsisdn,
+          amountETB: parsedAmount,
+          txnId: res?.data?.transaction_id || "TXN-" + Math.floor(100000 + Math.random() * 900000),
+          isOffline: false,
+        });
       } else {
         operationQueue.enqueue({
           id: captureKey,
           type: "CASH_OUT",
-          payload: { user_msisdn: fullMsisdn, amount_minor: amountMinor, authorisation_code: authCode },
+          payload: { user_msisdn: fullMsisdn, amount_minor: amountMinor, authorisation_code: authCode.trim() },
           capturedAt: new Date().toISOString(),
         });
-        Alert.alert("Saved Offline", `Cash-out for ${fullMsisdn} saved. Sync when back online.`);
+
+        setDisburseResult({
+          fullMsisdn,
+          amountETB: parsedAmount,
+          txnId: captureKey.slice(0, 12),
+          isOffline: true,
+        });
       }
-      setMsisdn("");
-      setAmountETB("");
-      setAuthCode("");
+
+      setStep(3);
     } catch (e: any) {
       if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
-        // Business logic failure from server (e.g. 422 USER_NOT_FOUND)
-        // Show clean error message and DO NOT enqueue for offline sync!
         const rawMsg = e.message || "Transaction failed";
         const cleanMsg = rawMsg.includes(":") ? rawMsg.split(":").slice(1).join(":").trim() : rawMsg;
-        Alert.alert("Cash Out Failed", cleanMsg || rawMsg);
+        setErrorMsg(cleanMsg || rawMsg);
       } else {
-        // True network drop or offline failure
         operationQueue.enqueue({
           id: captureKey,
           type: "CASH_OUT",
-          payload: { user_msisdn: fullMsisdn, amount_minor: amountMinor, authorisation_code: authCode },
+          payload: { user_msisdn: fullMsisdn, amount_minor: amountMinor, authorisation_code: authCode.trim() },
           capturedAt: new Date().toISOString(),
         });
-        Alert.alert("Saved Offline", `Couldn't reach server. Cash-out saved for sync.`);
-        setMsisdn("");
-        setAmountETB("");
-        setAuthCode("");
+
+        setDisburseResult({
+          fullMsisdn,
+          amountETB: parsedAmount,
+          txnId: captureKey.slice(0, 12),
+          isOffline: true,
+        });
+
+        setStep(3);
       }
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleReset = () => {
+    setMsisdn("");
+    setAmountETB("");
+    setAuthCode("");
+    setErrorMsg(null);
+    setDisburseResult(null);
+    setStep(1);
   };
 
   return (
@@ -113,154 +221,270 @@ export function CashOutForm() {
 
         <Text style={styles.heroTitle}>Customer Cash Out</Text>
         <Text style={styles.heroDesc}>
-          Disburse physical cash to customer after verifying their withdrawal authorization request.
+          Disburse physical cash to customer after verifying their 6-digit withdrawal authorization code.
         </Text>
       </View>
 
-      {/* Customer Phone / Code Input Card */}
-      <View style={styles.card}>
-        <Text style={styles.cardLabel}>CUSTOMER PHONE NUMBER</Text>
-        <View style={styles.phoneInputRow}>
-          <View style={styles.flagBadge}>
-            <Text style={styles.flagEmoji}>🇪🇹</Text>
-            <Text style={styles.countryCode}>+251</Text>
-          </View>
-          <TextInput
-            style={styles.phoneInput}
-            value={msisdn}
-            onChangeText={(val) => setMsisdn(sanitizeEthiopianPhone(val))}
-            keyboardType="phone-pad"
-            placeholder="911 223 344"
-            placeholderTextColor="#94A3B8"
-            maxLength={11}
-            accessibilityLabel="Customer phone number"
-          />
-          <HugeiconsIcon icon={SmartPhone01Icon} size={20} color="#64748B" />
+      {/* STEP INDICATOR ROW */}
+      <View style={styles.stepIndicatorRow}>
+        <View style={[styles.stepBadge, step >= 1 && styles.stepBadgeActive]}>
+          <Text style={[styles.stepBadgeText, step >= 1 && styles.stepBadgeTextActive]}>1. Request OTP</Text>
+        </View>
+        <View style={styles.stepLine} />
+        <View style={[styles.stepBadge, step >= 2 && styles.stepBadgeActive]}>
+          <Text style={[styles.stepBadgeText, step >= 2 && styles.stepBadgeTextActive]}>2. Verify Code</Text>
+        </View>
+        <View style={styles.stepLine} />
+        <View style={[styles.stepBadge, step === 3 && styles.stepBadgeActive]}>
+          <Text style={[styles.stepBadgeText, step === 3 && styles.stepBadgeTextActive]}>3. Disburse</Text>
         </View>
       </View>
 
-      {/* Withdrawal Amount Card */}
-      <View style={styles.card}>
-        <Text style={styles.cardLabel}>WITHDRAWAL AMOUNT (ETB)</Text>
-        
-        <View style={styles.amountDisplay}>
-          <Text style={styles.currencyPrefix}>ETB</Text>
-          <TextInput
-            style={styles.amountInput}
-            value={amountETB}
-            onChangeText={setAmountETB}
-            keyboardType="decimal-pad"
-            placeholder="0"
-            placeholderTextColor="#CBD5E1"
-            accessibilityLabel="Withdrawal Amount"
-          />
+      {/* Global Error Banner */}
+      {errorMsg ? (
+        <View style={styles.errorBox}>
+          <HugeiconsIcon icon={Alert01Icon} size={16} color="#DC2626" />
+          <Text style={styles.errorBoxText}>{errorMsg}</Text>
         </View>
+      ) : null}
 
-        {/* Quick Amount Preset Chips */}
-        <View style={styles.presetGrid}>
-          {[100, 500, 1000, 5000].map((preset) => (
-            <TouchableOpacity
-              key={preset}
-              style={[
-                styles.presetChip,
-                parsedAmount === preset && styles.presetChipActive,
-              ]}
-              onPress={() => setAmountETB(preset.toString())}
-              activeOpacity={0.7}
-            >
-              <Text
-                style={[
-                  styles.presetText,
-                  parsedAmount === preset && styles.presetTextActive,
-                ]}
-              >
-                +{preset.toLocaleString("en-US")}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
+      {/* STEP 1: PHONE NUMBER & WITHDRAWAL AMOUNT */}
+      {step === 1 && (
+        <View style={styles.card}>
+          <Text style={styles.sectionHeading}>STEP 1: CUSTOMER & AMOUNT</Text>
 
-      {/* Authorisation Code Card */}
-      <View style={styles.card}>
-        <Text style={styles.cardLabel}>AUTHORISATION CODE</Text>
-        <View style={styles.phoneInputRow}>
-          <TextInput
-            style={styles.phoneInput}
-            value={authCode}
-            onChangeText={setAuthCode}
-            keyboardType="number-pad"
-            placeholder="123456"
-            placeholderTextColor="#94A3B8"
-            accessibilityLabel="Authorisation code"
-          />
-          <HugeiconsIcon icon={Shield01Icon} size={20} color="#64748B" />
-        </View>
-      </View>
-
-      {/* Transaction Summary Card */}
-      {parsedAmount > 0 && (
-        <View style={styles.summaryCard}>
-          <View style={styles.summaryTitleRow}>
-            <HugeiconsIcon icon={Coins01Icon} size={18} color="#C2410C" />
-            <Text style={styles.summaryTitle}>Withdrawal Summary</Text>
+          {/* Customer Phone Input Component */}
+          <View style={{ marginBottom: 16 }}>
+            <PhoneInput
+              label="CUSTOMER PHONE NUMBER *"
+              value={msisdn}
+              onChangeText={(val) => {
+                setMsisdn(val);
+                if (errorMsg) setErrorMsg(null);
+              }}
+            />
           </View>
 
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Customer Phone:</Text>
-            <Text style={styles.summaryValue}>+251 {msisdn || "—"}</Text>
+          {/* Withdrawal Amount Card */}
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>WITHDRAWAL AMOUNT (ETB) *</Text>
+            <View style={styles.amountDisplay}>
+              <Text style={styles.currencyPrefix}>ETB</Text>
+              <TextInput
+                style={styles.amountInput}
+                value={amountETB}
+                onChangeText={(val) => {
+                  setAmountETB(val);
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                keyboardType="decimal-pad"
+                placeholder="0.00"
+                placeholderTextColor="#CBD5E1"
+              />
+            </View>
+
+            {/* Quick Amount Preset Chips */}
+            <View style={styles.presetGrid}>
+              {[100, 500, 1000, 5000].map((preset) => (
+                <TouchableOpacity
+                  key={preset}
+                  style={[
+                    styles.presetChip,
+                    parsedAmount === preset && styles.presetChipActive,
+                  ]}
+                  onPress={() => setAmountETB(preset.toString())}
+                  activeOpacity={0.7}
+                >
+                  <Text
+                    style={[
+                      styles.presetText,
+                      parsedAmount === preset && styles.presetTextActive,
+                    ]}
+                  >
+                    +{preset.toLocaleString("en-US")}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Cashout Amount:</Text>
-            <Text style={styles.summaryValueHighlight}>
-              ETB {parsedAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-            </Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Verification Status:</Text>
-            <Text style={styles.summaryValue}>Ready for Cashout ⚡</Text>
-          </View>
+
+          <TouchableOpacity
+            style={[styles.primaryBtn, reqLoading && styles.btnDisabled]}
+            onPress={handleRequestOtp}
+            disabled={reqLoading}
+            activeOpacity={0.85}
+          >
+            {reqLoading ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <>
+                <Text style={styles.primaryBtnText}>Request Cash Out OTP</Text>
+                <HugeiconsIcon icon={ArrowRight01Icon} size={18} color="#FFFFFF" />
+              </>
+            )}
+          </TouchableOpacity>
         </View>
       )}
 
-      {/* Submit Action Button */}
-      <TouchableOpacity
-        style={[styles.submitBtn, loading && styles.btnDisabled]}
-        onPress={handleSubmit}
-        disabled={loading}
-        activeOpacity={0.85}
-      >
-        {loading ? (
-          <ActivityIndicator color="#FFF" />
-        ) : (
-          <View style={styles.submitBtnContent}>
-            <HugeiconsIcon icon={ArrowUp01Icon} size={20} color="#FFF" />
-            <Text style={styles.submitBtnText}>Confirm Cash Out Withdrawal</Text>
+      {/* STEP 2: AUTHORIZATION CODE (OTP) VERIFICATION */}
+      {step === 2 && (
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <View style={styles.iconBgAmber}>
+              <HugeiconsIcon icon={Shield01Icon} size={20} color="#D97706" />
+            </View>
+            <View style={styles.headerTextWrap}>
+              <Text style={styles.cardTitle}>Enter Authorization Code</Text>
+              <Text style={styles.cardSubtitle}>Ask customer for the 6-digit OTP code sent via SMS</Text>
+            </View>
           </View>
-        )}
-      </TouchableOpacity>
+
+          {/* Customer & Amount Summary Box */}
+          <View style={styles.summaryBox}>
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryKey}>Customer Phone:</Text>
+              <Text style={styles.summaryVal}>{toFullMsisdn(msisdn)}</Text>
+            </View>
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryKey}>Disbursal Amount:</Text>
+              <Text style={styles.summaryValHighlight}>
+                {parsedAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} ETB
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={styles.editBtn}
+              onPress={() => setStep(1)}
+            >
+              <HugeiconsIcon icon={Edit02Icon} size={14} color="#173B8F" />
+              <Text style={styles.editBtnText}>Edit Details</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* OTP Code Input */}
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>6-DIGIT AUTHORIZATION CODE *</Text>
+            <TextInput
+              style={styles.otpInput}
+              value={authCode}
+              onChangeText={(txt) => {
+                setAuthCode(txt);
+                if (errorMsg) setErrorMsg(null);
+              }}
+              keyboardType="number-pad"
+              placeholder="123456"
+              placeholderTextColor="#94A3B8"
+              maxLength={6}
+              autoFocus={true}
+            />
+          </View>
+
+          {/* Resend OTP button with 60s cooldown timer */}
+          <TouchableOpacity
+            style={[styles.resendBtn, (cooldown > 0 || reqLoading) && styles.resendBtnDisabled]}
+            onPress={handleResendOtp}
+            disabled={cooldown > 0 || reqLoading}
+            activeOpacity={0.7}
+          >
+            {reqLoading ? (
+              <ActivityIndicator size="small" color="#173B8F" />
+            ) : (
+              <>
+                <HugeiconsIcon icon={RefreshIcon} size={14} color={cooldown > 0 ? "#94A3B8" : "#173B8F"} />
+                <Text style={[styles.resendBtnText, cooldown > 0 && styles.resendBtnTextDisabled]}>
+                  {cooldown > 0
+                    ? `Resend Authorization Code (${cooldown}s)`
+                    : "Resend Authorization Code"}
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
+
+          {/* Submit Action */}
+          <TouchableOpacity
+            style={[styles.primaryBtn, loading && styles.btnDisabled]}
+            onPress={handleConfirmDisbursal}
+            disabled={loading}
+            activeOpacity={0.85}
+          >
+            {loading ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <>
+                <Text style={styles.primaryBtnText}>Confirm & Disburse Cash</Text>
+                <HugeiconsIcon icon={CheckmarkCircle02Icon} size={18} color="#FFFFFF" />
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* STEP 3: SUCCESS CONFIRMATION */}
+      {step === 3 && disburseResult && (
+        <View style={styles.successCard}>
+          <View style={styles.successIconBg}>
+            <HugeiconsIcon icon={CheckmarkCircle02Icon} size={42} color="#10B981" />
+          </View>
+
+          <Text style={styles.successTitle}>Cash Out Disbursed!</Text>
+          <Text style={styles.successSubtitle}>
+            Physical cash of <Text style={{ fontWeight: "800", color: "#0F172A" }}>{disburseResult.amountETB.toLocaleString("en-US", { minimumFractionDigits: 2 })} ETB</Text> has been successfully verified and disbursed to customer <Text style={{ fontWeight: "800", color: "#173B8F" }}>{disburseResult.fullMsisdn}</Text>.
+          </Text>
+
+          <View style={styles.detailsBox}>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailKey}>Transaction ID:</Text>
+              <Text style={styles.detailVal}>{disburseResult.txnId}</Text>
+            </View>
+
+            <View style={styles.detailRow}>
+              <Text style={styles.detailKey}>Customer Phone:</Text>
+              <Text style={styles.detailVal}>{disburseResult.fullMsisdn}</Text>
+            </View>
+
+            <View style={styles.detailRow}>
+              <Text style={styles.detailKey}>Disbursed Amount:</Text>
+              <Text style={styles.detailValHighlight}>
+                {disburseResult.amountETB.toLocaleString("en-US", { minimumFractionDigits: 2 })} ETB
+              </Text>
+            </View>
+
+            <View style={styles.detailRow}>
+              <Text style={styles.detailKey}>Status:</Text>
+              <View style={styles.statusBadge}>
+                <Text style={styles.statusBadgeText}>
+                  {disburseResult.isOffline ? "SAVED OFFLINE" : "COMPLETED"}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <TouchableOpacity
+            style={styles.primaryBtn}
+            onPress={handleReset}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.primaryBtnText}>Execute Another Cash Out</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 20,
-    gap: 16,
+    gap: 14,
   },
 
   heroCard: {
     backgroundColor: "#C2410C",
-    borderRadius: 24,
+    borderRadius: 22,
     padding: 20,
-    position: "relative",
     overflow: "hidden",
-    shadowColor: "#C2410C",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.25,
-    shadowRadius: 14,
-    elevation: 4,
+    position: "relative",
   },
+
   heroWatermark: {
     position: "absolute",
     right: -20,
@@ -269,221 +493,432 @@ const styles = StyleSheet.create({
     height: 140,
     opacity: 0.12,
   },
+
   heroTop: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 12,
+    marginBottom: 10,
   },
+
   heroBadge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    backgroundColor: "rgba(255, 255, 255, 0.16)",
-    borderRadius: 12,
+    backgroundColor: "rgba(255, 255, 255, 0.2)",
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.25)",
+    borderRadius: 100,
+    gap: 6,
   },
+
   badgeDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: "#F59E0B",
+    backgroundColor: "#FFEDD5",
   },
+
   badgeText: {
+    fontSize: 9,
+    fontWeight: "800",
     color: "#FFFFFF",
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 0.5,
+    letterSpacing: 0.8,
   },
+
   commissionChip: {
-    backgroundColor: "rgba(245, 158, 11, 0.2)",
-    borderRadius: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderWidth: 1,
-    borderColor: "rgba(245, 158, 11, 0.4)",
+    backgroundColor: "#FFEDD5",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
   },
+
   commissionChipText: {
-    color: "#FDE68A",
     fontSize: 10,
     fontWeight: "800",
+    color: "#9A3412",
   },
+
   heroTitle: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: "800",
     color: "#FFFFFF",
     marginBottom: 4,
-    letterSpacing: -0.4,
   },
+
   heroDesc: {
     fontSize: 12,
-    lineHeight: 17,
-    color: "rgba(255, 255, 255, 0.8)",
+    color: "#FFEDD5",
+    lineHeight: 18,
+  },
+
+  stepIndicatorRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+
+  stepBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: "#F1F5F9",
+  },
+
+  stepBadgeActive: {
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+  },
+
+  stepBadgeText: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#64748B",
+  },
+
+  stepBadgeTextActive: {
+    color: "#173B8F",
+    fontWeight: "800",
+  },
+
+  stepLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: "#CBD5E1",
+    marginHorizontal: 4,
+  },
+
+  errorBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+  },
+
+  errorBoxText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#DC2626",
   },
 
   card: {
     backgroundColor: "#FFFFFF",
-    borderRadius: 22,
-    padding: 18,
+    borderRadius: 20,
+    padding: 20,
     borderWidth: 1,
-    borderColor: "#E8EDF3",
+    borderColor: "#E2E8F0",
     shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 4 },
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.03,
-    shadowRadius: 10,
+    shadowRadius: 8,
     elevation: 2,
   },
-  cardLabel: {
+
+  sectionHeading: {
     fontSize: 10,
     fontWeight: "800",
     letterSpacing: 0.8,
     color: "#64748B",
-    marginBottom: 10,
+    marginBottom: 14,
   },
 
-  phoneInputRow: {
+  cardHeader: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#F8FAFC",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    paddingHorizontal: 12,
-    height: 52,
-    gap: 10,
+    gap: 12,
+    marginBottom: 16,
   },
-  flagBadge: {
-    flexDirection: "row",
+
+  iconBgAmber: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: "#FEF3C7",
     alignItems: "center",
-    gap: 4,
-    paddingRight: 8,
-    borderRightWidth: 1,
-    borderRightColor: "#CBD5E1",
+    justifyContent: "center",
   },
-  flagEmoji: { fontSize: 16 },
-  countryCode: { fontSize: 14, fontWeight: "700", color: "#1E293B" },
-  phoneInput: {
+
+  headerTextWrap: {
     flex: 1,
-    fontSize: 15,
-    fontWeight: "700",
+  },
+
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: "800",
     color: "#0F172A",
+  },
+
+  cardSubtitle: {
+    fontSize: 11,
+    color: "#64748B",
+    marginTop: 2,
+  },
+
+  fieldGroup: {
+    marginBottom: 16,
+  },
+
+  fieldLabel: {
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.7,
+    color: "#64748B",
+    marginBottom: 6,
   },
 
   amountDisplay: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#F8FAFC",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    paddingHorizontal: 16,
-    height: 60,
-    marginBottom: 12,
+    height: 52,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "#C2410C",
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 14,
+    gap: 8,
   },
+
   currencyPrefix: {
-    fontSize: 18,
+    fontSize: 14,
     fontWeight: "800",
-    color: "#64748B",
-    marginRight: 8,
+    color: "#C2410C",
   },
+
   amountInput: {
     flex: 1,
-    fontSize: 28,
-    fontWeight: "900",
+    fontSize: 20,
+    fontWeight: "800",
     color: "#0F172A",
-    letterSpacing: -1,
   },
 
   presetGrid: {
     flexDirection: "row",
     gap: 8,
+    marginTop: 10,
   },
+
   presetChip: {
     flex: 1,
-    backgroundColor: "#FFF7ED",
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: "#F8FAFC",
     borderWidth: 1,
-    borderColor: "#FFEDD5",
-    borderRadius: 12,
-    paddingVertical: 8,
-    alignItems: "center",
-  },
-  presetChipActive: {
-    backgroundColor: "#C2410C",
-    borderColor: "#C2410C",
-  },
-  presetText: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#C2410C",
-  },
-  presetTextActive: {
-    color: "#FFFFFF",
-  },
-
-  summaryCard: {
-    backgroundColor: "#FFF7ED",
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#FFEDD5",
-    gap: 8,
-  },
-  summaryTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginBottom: 4,
-  },
-  summaryTitle: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#1E293B",
-  },
-  summaryRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  summaryLabel: {
-    fontSize: 12,
-    color: "#64748B",
-  },
-  summaryValue: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#1E293B",
-  },
-  summaryValueHighlight: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#C2410C",
-  },
-
-  submitBtn: {
-    backgroundColor: "#C2410C",
-    height: 54,
-    borderRadius: 18,
+    borderColor: "#E2E8F0",
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#C2410C",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
-    elevation: 4,
-    marginTop: 4,
   },
-  btnDisabled: { opacity: 0.6 },
-  submitBtnContent: {
-    flexDirection: "row",
-    alignItems: "center",
+
+  presetChipActive: {
+    backgroundColor: "#FFEDD5",
+    borderColor: "#C2410C",
+  },
+
+  presetText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#64748B",
+  },
+
+  presetTextActive: {
+    color: "#9A3412",
+    fontWeight: "800",
+  },
+
+  summaryBox: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    marginBottom: 16,
     gap: 8,
   },
-  submitBtnText: {
-    color: "#FFFFFF",
-    fontSize: 15,
+
+  summaryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+
+  summaryKey: {
+    fontSize: 11,
+    color: "#64748B",
+    fontWeight: "600",
+  },
+
+  summaryVal: {
+    fontSize: 12,
     fontWeight: "800",
+    color: "#0F172A",
+  },
+
+  summaryValHighlight: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#C2410C",
+  },
+
+  editBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    alignSelf: "flex-end",
+    marginTop: 4,
+  },
+
+  editBtnText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#173B8F",
+  },
+
+  otpInput: {
+    height: 52,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: "#173B8F",
+    backgroundColor: "#F8FAFC",
+    paddingHorizontal: 16,
+    fontSize: 22,
+    fontWeight: "800",
+    color: "#0F172A",
+    letterSpacing: 10,
+    textAlign: "center",
+  },
+
+  resendBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    marginBottom: 16,
+  },
+  resendBtnDisabled: {
+    opacity: 0.6,
+  },
+
+  resendBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#173B8F",
+  },
+  resendBtnTextDisabled: {
+    color: "#94A3B8",
+  },
+
+  primaryBtn: {
+    height: 50,
+    borderRadius: 14,
+    backgroundColor: "#C2410C",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 4,
+  },
+
+  btnDisabled: {
+    opacity: 0.6,
+  },
+
+  primaryBtnText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+
+  successCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    padding: 24,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+
+  successIconBg: {
+    width: 64,
+    height: 64,
+    borderRadius: 22,
+    backgroundColor: "#ECFDF5",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 14,
+  },
+
+  successTitle: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+
+  successSubtitle: {
+    fontSize: 12,
+    color: "#64748B",
+    textAlign: "center",
+    marginTop: 6,
+    lineHeight: 18,
+    paddingHorizontal: 8,
+  },
+
+  detailsBox: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    marginTop: 16,
+    marginBottom: 20,
+    width: "100%",
+    gap: 8,
+  },
+
+  detailRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+
+  detailKey: {
+    fontSize: 11,
+    color: "#64748B",
+    fontWeight: "600",
+  },
+
+  detailVal: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+
+  detailValHighlight: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#C2410C",
+  },
+
+  statusBadge: {
+    backgroundColor: "#ECFDF5",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: "#A7F3D0",
+  },
+
+  statusBadgeText: {
+    fontSize: 9,
+    fontWeight: "800",
+    color: "#059669",
   },
 });

@@ -1,4 +1,5 @@
-import { ScrollView, View, Text, TouchableOpacity, StyleSheet, Image } from "react-native";
+import React, { useState, useCallback } from "react";
+import { ScrollView, View, Text, TouchableOpacity, StyleSheet, Image, RefreshControl } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { HugeiconsIcon } from "@hugeicons/react-native";
@@ -90,8 +91,9 @@ export function AgentHomeScreen() {
   const { data } = useQuery({
     queryKey: ["agent-float"],
     queryFn: (): Promise<{ data: FloatData }> => apiFetch("/agent/float"),
-    staleTime: 30_000,
-    refetchInterval: 60_000,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnMount: false,
   });
 
   const d = data?.data;

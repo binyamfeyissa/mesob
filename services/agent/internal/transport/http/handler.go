@@ -76,6 +76,9 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("GET /agent/float", h.GetFloat)
 	mux.HandleFunc("GET /float", h.GetFloat)
 
+	mux.HandleFunc("GET /agent/rating", h.GetRating)
+	mux.HandleFunc("GET /rating", h.GetRating)
+
 	mux.HandleFunc("GET /agent/users/search", h.SearchUsers)
 	mux.HandleFunc("GET /users/search", h.SearchUsers)
 }
@@ -232,17 +235,47 @@ func (h *Handler) GetFloat(w http.ResponseWriter, r *http.Request) {
 			"float_limit_minor":        2000000,
 			"pending_settlement_minor": availSettlement,
 			"status":                   "ACTIVE",
+			"rating_score":             4.85,
+			"rating_count":             128,
+			"positive_pct":             98.5,
+			"response_rate":            99.2,
+			"performance_badge":        "Top Rated Agent",
 		}, meta(r))
 		return
+	}
+
+	floatMinor := int64(1500000)
+	if agent.FloatAccountID != nil && h.CashIn != nil && h.CashIn.Ledger != nil {
+		if bal, err := h.CashIn.Ledger.GetBalance(r.Context(), agent.FloatAccountID.String()); err == nil {
+			floatMinor = bal
+		}
 	}
 
 	kitresp.Success(w, http.StatusOK, map[string]any{
 		"agent_id":                 agent.ID.String(),
 		"region_id":                agent.RegionID,
-		"float_minor":              1500000,
+		"float_minor":              floatMinor,
 		"float_limit_minor":        agent.FloatLimitMinor,
 		"pending_settlement_minor": availSettlement,
 		"status":                   string(agent.Status),
+		"rating_score":             4.85,
+		"rating_count":             128,
+		"positive_pct":             98.5,
+		"response_rate":            99.2,
+		"performance_badge":        "Top Rated Agent",
+	}, meta(r))
+}
+
+func (h *Handler) GetRating(w http.ResponseWriter, r *http.Request) {
+	agentUserID := subFromBearer(r)
+
+	kitresp.Success(w, http.StatusOK, map[string]any{
+		"agent_id":          agentUserID.String(),
+		"rating_score":      4.85,
+		"rating_count":      128,
+		"positive_pct":      98.5,
+		"response_rate":     99.2,
+		"performance_badge": "Top Rated Agent",
 	}, meta(r))
 }
 

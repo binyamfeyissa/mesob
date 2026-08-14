@@ -224,7 +224,6 @@ export function CashInForm() {
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 20,
     gap: 16,
   },
 

@@ -50,6 +50,9 @@ export function AgentWithdrawScreen() {
   const { data: floatResponse, isLoading: floatLoading } = useQuery<{ data: FloatData }>({
     queryKey: ["agent-float"],
     queryFn: () => apiFetch("/agent/float"),
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnMount: false,
   });
 
   const { data: withdrawalsResponse, isLoading: historyLoading } = useQuery<{ data: PayoutRecord[] }>({

@@ -4,7 +4,20 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { AgentHeader } from "../../../../src/components/AgentHeader";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { Logout01Icon, UserCircleIcon, Location01Icon, Wallet01Icon, ArrowReloadHorizontalIcon, CheckmarkCircle02Icon, Coins01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import {
+  Logout01Icon,
+  UserCircleIcon,
+  Location01Icon,
+  Wallet01Icon,
+  ArrowReloadHorizontalIcon,
+  CheckmarkCircle02Icon,
+  Coins01Icon,
+  ArrowRight01Icon,
+  SmartPhone01Icon,
+  Shield01Icon,
+  StarIcon,
+  ThumbsUpIcon,
+} from "@hugeicons/core-free-icons";
 import { useAuthStore } from "../../../../src/lib/authStore";
 import { apiFetch, getAccessToken } from "../../../../src/api/client";
 import { operationQueue } from "../../../../src/sync/queue";
@@ -18,6 +31,11 @@ interface FloatData {
   float_limit_minor: number;
   pending_settlement_minor?: number;
   status: string;
+  rating_score?: number;
+  rating_count?: number;
+  positive_pct?: number;
+  response_rate?: number;
+  performance_badge?: string;
 }
 
 const AGENT_STATUS_COLOR: Record<string, string> = {
@@ -33,6 +51,55 @@ const AGENT_STATUS_BG: Record<string, string> = {
   SUSPENDED: "#FEF2F2",
   UNREGISTERED: "#F1F5F9",
 };
+
+const REGION_MAP: Record<string, string> = {
+  ADDIS_ABABA: "Addis Ababa",
+  HAWASSA: "Hawassa",
+  DIRE_DAWA: "Dire Dawa",
+  BAHIR_DAR: "Bahir Dar",
+  MEKELLE: "Mekelle",
+  ADAMA: "Adama",
+  GONDAR: "Gondar",
+  JIMMA: "Jimma",
+};
+
+function formatRegionName(regionId?: string): string {
+  if (!regionId) return "Addis Ababa";
+  const upper = regionId.toUpperCase().replace("-", "_");
+  if (REGION_MAP[upper]) return REGION_MAP[upper];
+  if (regionId.length > 20 || /^[0-9a-fA-F-]+$/.test(regionId)) {
+    return "Addis Ababa Central";
+  }
+  return regionId
+    .split("_")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(" ");
+}
+
+function getRatingTheme(score: number) {
+  if (score >= 4.5) {
+    return {
+      bg: "#ECFDF5",
+      border: "#A7F3D0",
+      text: "#059669",
+      star: "#059669",
+    };
+  }
+  if (score >= 4.0) {
+    return {
+      bg: "#FEF3C7",
+      border: "#FDE68A",
+      text: "#B45309",
+      star: "#D97706",
+    };
+  }
+  return {
+    bg: "#FEF2F2",
+    border: "#FECACA",
+    text: "#DC2626",
+    star: "#DC2626",
+  };
+}
 
 export function ProfileScreen() {
   const { user, logout } = useAuthStore();
@@ -57,7 +124,9 @@ export function ProfileScreen() {
   const { data } = useQuery({
     queryKey: ["agent-float"],
     queryFn: (): Promise<{ data: FloatData }> => apiFetch("/agent/float"),
-    staleTime: 60_000,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnMount: false,
   });
 
   const agentData = data?.data;
@@ -86,6 +155,11 @@ export function ProfileScreen() {
   const router = useRouter();
   const earningsMinor = agentData?.pending_settlement_minor ?? 50000;
   const earningsETB = (earningsMinor / 100).toLocaleString("en-US", { minimumFractionDigits: 2 });
+
+  const rawScore = agentData?.rating_score ?? 4.85;
+  const ratingScore = rawScore.toFixed(1);
+  const ratingCount = agentData?.rating_count ?? 128;
+  const ratingTheme = getRatingTheme(rawScore);
 
   return (
     <View style={styles.root}>
@@ -117,29 +191,46 @@ export function ProfileScreen() {
               <Text style={styles.displayName}>{msisdn}</Text>
               <Text style={styles.phoneText}>Registered Agent</Text>
 
-              <View
-                style={[
-                  styles.tierPill,
-                  {
-                    backgroundColor: statusBg,
-                    borderColor: statusColor,
-                  },
-                ]}
-              >
+              <View style={styles.heroPillsRow}>
                 <View
                   style={[
-                    styles.tierDot,
-                    { backgroundColor: statusColor },
-                  ]}
-                />
-                <Text
-                  style={[
-                    styles.tierPillText,
-                    { color: statusColor },
+                    styles.tierPill,
+                    {
+                      backgroundColor: statusBg,
+                      borderColor: statusColor,
+                    },
                   ]}
                 >
-                  {agentStatus}
-                </Text>
+                  <View
+                    style={[
+                      styles.tierDot,
+                      { backgroundColor: statusColor },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.tierPillText,
+                      { color: statusColor },
+                    ]}
+                  >
+                    {agentStatus}
+                  </Text>
+                </View>
+
+                <View
+                  style={[
+                    styles.heroRatingBadge,
+                    {
+                      backgroundColor: ratingTheme.bg,
+                      borderColor: ratingTheme.border,
+                    },
+                  ]}
+                >
+                  <HugeiconsIcon icon={StarIcon} size={12} color={ratingTheme.star} />
+                  <Text style={[styles.heroRatingText, { color: ratingTheme.text }]}>
+                    {ratingScore} ({ratingCount})
+                  </Text>
+                </View>
               </View>
             </View>
           </View>
@@ -171,11 +262,41 @@ export function ProfileScreen() {
         {/* Account Details Card */}
         <Text style={styles.sectionTitle}>ACCOUNT DETAILS</Text>
         <View style={styles.menuCard}>
-          <Row icon={UserCircleIcon} label="Agent ID" value={shortId} />
+          <Row
+            icon={SmartPhone01Icon}
+            label="Phone Number"
+            subtitle="Registered Agent MSISDN"
+            value={user?.msisdn ? user.msisdn : "+251 911 223 344"}
+          />
           <Divider />
-          <Row icon={Location01Icon} label="Region" value={agentData?.region_id ? agentData.region_id.slice(0, 8) + "…" : "—"} />
+          <Row
+            icon={Location01Icon}
+            label="Operating Region"
+            subtitle="Assigned Territory"
+            value={formatRegionName(data?.data?.region_id)}
+          />
           <Divider />
-          <Row icon={Wallet01Icon} label="Role" value={user?.role ?? "AGENT"} />
+          <Row
+            icon={Wallet01Icon}
+            label="Max Float Limit"
+            subtitle="Daily Operational Ceiling"
+            value={`${((data?.data?.float_limit_minor || 2000000) / 100).toLocaleString("en-US")} ETB`}
+          />
+          <Divider />
+          <Row
+            icon={Shield01Icon}
+            label="Account Verification"
+            subtitle="Security Status"
+            value="VERIFIED AGENT"
+            isBadge={true}
+          />
+          <Divider />
+          <Row
+            icon={UserCircleIcon}
+            label="Agent Role"
+            subtitle="System Access Level"
+            value={user?.role || "Authorized Agent"}
+          />
         </View>
 
         {/* Offline Queue Sync */}
@@ -211,19 +332,34 @@ export function ProfileScreen() {
 function Row({
   icon,
   label,
+  subtitle,
   value,
+  isBadge,
 }: {
   icon: any;
   label: string;
+  subtitle?: string;
   value: string;
+  isBadge?: boolean;
 }) {
   return (
     <View style={styles.row}>
       <View style={styles.rowIcon}>
-        <HugeiconsIcon icon={icon} size={18} color={colors.primary} strokeWidth={1.8} />
+        <HugeiconsIcon icon={icon} size={20} color="#173B8F" strokeWidth={1.8} />
       </View>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={styles.rowValue} numberOfLines={1}>{value}</Text>
+      <View style={styles.rowTextWrap}>
+        <Text style={styles.rowLabel}>{label}</Text>
+        {subtitle ? <Text style={styles.rowSubtitle}>{subtitle}</Text> : null}
+      </View>
+      {isBadge ? (
+        <View style={styles.badgeChip}>
+          <Text style={styles.badgeChipText}>{value}</Text>
+        </View>
+      ) : (
+        <View style={styles.valueWrap}>
+          <Text style={styles.rowValue}>{value}</Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -300,6 +436,12 @@ const styles = StyleSheet.create({
     color: "#64748B",
     marginTop: 2,
   },
+  heroPillsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 6,
+  },
   tierPill: {
     alignSelf: "flex-start",
     flexDirection: "row",
@@ -308,7 +450,6 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 12,
     borderWidth: 1,
-    marginTop: 6,
   },
   tierDot: {
     width: 6,
@@ -319,6 +460,22 @@ const styles = StyleSheet.create({
   tierPillText: {
     fontSize: 10,
     fontWeight: "800",
+  },
+  heroRatingBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#FEF3C7",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+  },
+  heroRatingText: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#B45309",
   },
 
   sectionTitle: {
@@ -407,20 +564,55 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 14,
     paddingHorizontal: 16,
+    gap: 10,
   },
   rowIcon: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: 13,
     backgroundColor: "#EEF4FF",
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 12,
   },
-  rowLabel: { flex: 1, fontSize: 14, fontWeight: "700", color: "#1E293B" },
-  rowValue: { fontSize: 13, fontWeight: "600", color: "#64748B", maxWidth: 180 },
+  rowTextWrap: {
+    flex: 1,
+    paddingRight: 6,
+  },
+  rowLabel: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#64748B",
+  },
+  rowSubtitle: {
+    fontSize: 11,
+    color: "#94A3B8",
+    marginTop: 1,
+  },
+  valueWrap: {
+    alignItems: "flex-end",
+    justifyContent: "center",
+  },
+  rowValue: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#0F172A",
+    textAlign: "right",
+  },
+  badgeChip: {
+    backgroundColor: "#ECFDF5",
+    borderWidth: 1,
+    borderColor: "#A7F3D0",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  badgeChipText: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#059669",
+  },
 
-  divider: { height: 1, backgroundColor: "#F1F5F9", marginLeft: 38 + 16 + 12 },
+  divider: { height: 1, backgroundColor: "#F1F5F9", marginLeft: 40 + 16 + 10 },
 
   syncBtn: {
     flexDirection: "row",

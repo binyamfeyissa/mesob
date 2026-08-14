@@ -28,7 +28,9 @@ export function FloatStatus() {
   const { data, isLoading } = useQuery({
     queryKey: ["agent-float"],
     queryFn: (): Promise<FloatResponse> => apiFetch("/agent/float"),
-    refetchInterval: 30_000,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnMount: false,
   });
 
   const d = data?.data;

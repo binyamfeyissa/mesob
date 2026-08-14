@@ -44,6 +44,9 @@ export function OperationsScreen() {
   const { data: floatData, isLoading: floatLoading } = useQuery<FloatData>({
     queryKey: ["agent-float"],
     queryFn: () => apiFetch("/agent/float"),
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnMount: false,
   });
 
   const floatMinor = floatData?.float_minor ?? 0;
@@ -76,7 +79,7 @@ export function OperationsScreen() {
         </View>
 
         <ScrollView
-          contentContainerStyle={{ paddingBottom: 120 }}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 120 }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -26,9 +26,21 @@ export function OnboardForm() {
   const [msisdn, setMsisdn] = useState("");
   const [submittedFullMsisdn, setSubmittedFullMsisdn] = useState("");
   const [otp, setOtp] = useState("");
+  const [cooldown, setCooldown] = useState(60);
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // 60-second OTP Cooldown Timer
+  useEffect(() => {
+    let timer: any;
+    if (step === 2 && cooldown > 0) {
+      timer = setInterval(() => {
+        setCooldown((prev) => Math.max(0, prev - 1));
+      }, 1000);
+    }
+    return () => clearInterval(timer);
+  }, [step, cooldown]);
 
   // Step 1: Submit Phone Number & Request OTP
   const handleSendOtp = async () => {
@@ -48,6 +60,7 @@ export function OnboardForm() {
         }),
       });
       setSubmittedFullMsisdn(fullMsisdn);
+      setCooldown(60);
       setStep(2);
     } catch (e: any) {
       const msg = e?.message || "Failed to send OTP to customer.";
@@ -59,6 +72,7 @@ export function OnboardForm() {
 
   // Resend OTP
   const handleResendOtp = async () => {
+    if (cooldown > 0) return;
     setErrorMsg(null);
     setResending(true);
     try {
@@ -69,6 +83,7 @@ export function OnboardForm() {
           preferred_lang: "am",
         }),
       });
+      setCooldown(60);
       Alert.alert("OTP Resent", `A new verification code was sent to ${submittedFullMsisdn}.`);
     } catch (e: any) {
       setErrorMsg(e?.message || "Failed to resend OTP.");
@@ -242,16 +257,18 @@ export function OnboardForm() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.resendBtn}
+            style={[styles.resendBtn, (cooldown > 0 || resending) && styles.resendBtnDisabled]}
             onPress={handleResendOtp}
-            disabled={resending}
+            disabled={cooldown > 0 || resending}
           >
             {resending ? (
               <ActivityIndicator size="small" color="#173B8F" />
             ) : (
               <>
-                <HugeiconsIcon icon={RefreshIcon} size={14} color="#173B8F" />
-                <Text style={styles.resendBtnText}>Resend OTP Code</Text>
+                <HugeiconsIcon icon={RefreshIcon} size={14} color={cooldown > 0 ? "#94A3B8" : "#173B8F"} />
+                <Text style={[styles.resendBtnText, cooldown > 0 && styles.resendBtnTextDisabled]}>
+                  {cooldown > 0 ? `Resend OTP Code (${cooldown}s)` : "Resend OTP Code"}
+                </Text>
               </>
             )}
           </TouchableOpacity>
@@ -286,9 +303,7 @@ export function OnboardForm() {
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    paddingHorizontal: 16,
-  },
+  container: {},
 
   stepIndicatorRow: {
     flexDirection: "row",
@@ -496,11 +511,17 @@ const styles = StyleSheet.create({
     marginTop: 16,
     paddingVertical: 8,
   },
+  resendBtnDisabled: {
+    opacity: 0.6,
+  },
 
   resendBtnText: {
     fontSize: 12,
     fontWeight: "700",
     color: "#173B8F",
+  },
+  resendBtnTextDisabled: {
+    color: "#94A3B8",
   },
 
   hint: {
