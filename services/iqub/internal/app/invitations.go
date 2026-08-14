@@ -14,6 +14,7 @@ type CreateInvitationUseCase struct {
 	Invitations InvitationRepository
 	Memberships MembershipRepository
 	Identity    IdentityGateway
+	Events      EventPublisher
 }
 
 func (uc *CreateInvitationUseCase) Execute(ctx context.Context, inviterID uuid.UUID, groupID uuid.UUID, phone string) error {
@@ -48,7 +49,17 @@ func (uc *CreateInvitationUseCase) Execute(ctx context.Context, inviterID uuid.U
 		return err
 	}
 
-	return uc.Invitations.Save(ctx, inv)
+	if err := uc.Invitations.Save(ctx, inv); err != nil {
+		return err
+	}
+
+	uc.Events.Publish(ctx, "iqub.invitation-created", inv.InviteeID.String(), map[string]string{
+		"group_id":      inv.GroupID.String(),
+		"inviter_id":    inv.InviterID.String(),
+		"invitation_id": inv.ID.String(),
+	})
+
+	return nil
 }
 
 type ListInvitationsUseCase struct {

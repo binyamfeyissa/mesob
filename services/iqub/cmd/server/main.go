@@ -74,6 +74,7 @@ func main() {
 			Invitations: invitationRepo,
 			Memberships: membershipRepo,
 			Identity:    identityGateway,
+			Events:      publisher,
 		},
 		ListInvitations: &app.ListInvitationsUseCase{
 			Invitations: invitationRepo,
