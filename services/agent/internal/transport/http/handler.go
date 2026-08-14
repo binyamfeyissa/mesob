@@ -61,6 +61,11 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("POST /agent/cash-out", h.CashOut_)
 	mux.HandleFunc("POST /cash-out", h.CashOut_)
 
+	mux.HandleFunc("POST /agent/cash-in/otp", h.RequestCashInOTP)
+	mux.HandleFunc("POST /cash-in/otp", h.RequestCashInOTP)
+	mux.HandleFunc("POST /agent/cash-out/otp", h.RequestCashOutOTP)
+	mux.HandleFunc("POST /cash-out/otp", h.RequestCashOutOTP)
+
 	mux.HandleFunc("POST /agent/sync", h.Sync_)
 	mux.HandleFunc("POST /sync", h.Sync_)
 
@@ -133,34 +138,68 @@ func (h *Handler) CashIn_(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CashOut_(w http.ResponseWriter, r *http.Request) {
-	idemKey := r.Header.Get("Idempotency-Key")
-	if idemKey == "" {
-		kitresp.Err(w, http.StatusBadRequest, "MISSING_IDEMPOTENCY_KEY", "Idempotency-Key required", meta(r))
-		return
-	}
+	agentUserID := subFromBearer(r)
+
 	var req struct {
-		UserMSISDN  string `json:"user_msisdn"`
-		AmountMinor int64  `json:"amount_minor"`
-		OTP         string `json:"otp"`
-		CapturedAt  string `json:"captured_at"`
+		CustomerMSISDN string `json:"customer_msisdn"`
+		AmountMinor    int64  `json:"amount_minor"`
+		OTP            string `json:"otp"`
+		IdempotencyKey string `json:"idempotency_key"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
 		return
 	}
-	agentUserID := subFromBearer(r)
+	if req.IdempotencyKey == "" {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_INPUT", "idempotency_key required", meta(r))
+		return
+	}
+
 	out, err := h.CashOut.Execute(r.Context(), app.CashOutInput{
 		AgentUserID:    agentUserID,
-		UserMSISDN:     req.UserMSISDN,
+		UserMSISDN:     req.CustomerMSISDN,
 		AmountMinor:    req.AmountMinor,
 		AuthCode:       req.OTP,
-		IdempotencyKey: idemKey,
+		IdempotencyKey: req.IdempotencyKey,
 	})
 	if err != nil {
 		writeDomainError(w, err, r)
 		return
 	}
 	kitresp.Success(w, http.StatusOK, out, meta(r))
+}
+
+func (h *Handler) handleOTPRequest(w http.ResponseWriter, r *http.Request, txnType string) {
+	agentUserID := subFromBearer(r)
+	var req struct {
+		CustomerMSISDN string `json:"customer_msisdn"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
+		return
+	}
+	if h.RequestOTP == nil {
+		kitresp.Err(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", "Request OTP not configured", meta(r))
+		return
+	}
+	err := h.RequestOTP.Execute(r.Context(), app.RequestOTPInput{
+		AgentUserID: agentUserID,
+		UserMSISDN:  req.CustomerMSISDN,
+		TxnType:     txnType,
+	})
+	if err != nil {
+		writeDomainError(w, err, r)
+		return
+	}
+	kitresp.Success(w, http.StatusOK, map[string]string{"status": "OTP_SENT"}, meta(r))
+}
+
+func (h *Handler) RequestCashInOTP(w http.ResponseWriter, r *http.Request) {
+	h.handleOTPRequest(w, r, "cash_in")
+}
+
+func (h *Handler) RequestCashOutOTP(w http.ResponseWriter, r *http.Request) {
+	h.handleOTPRequest(w, r, "cash_out")
 }
 
 func (h *Handler) Sync_(w http.ResponseWriter, r *http.Request) {
