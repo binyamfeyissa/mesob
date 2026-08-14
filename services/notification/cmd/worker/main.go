@@ -11,9 +11,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	kitlogging "github.com/mesob-wallet/go-kit/logging"
 	"github.com/mesob-wallet/notification/internal/app"
+	"github.com/mesob-wallet/notification/internal/domain"
 	"github.com/mesob-wallet/notification/internal/infra/config"
 	notifyfcm "github.com/mesob-wallet/notification/internal/infra/fcm"
 	notifyhttp "github.com/mesob-wallet/notification/internal/infra/http"
@@ -37,6 +39,9 @@ var subscribedTopics = []string{
 	"iddir.premium-paid",
 	"iddir.claim-settled",
 	"agent.float-low",
+	"iqub.invitation-created",
+	"agent.cash-in-otp-requested",
+	"agent.cash-out-otp-requested",
 }
 
 func main() {
@@ -57,9 +62,11 @@ func main() {
 
 	var templateRepo *notifypostgres.TemplateRepo
 	var deliveryRepo *notifypostgres.DeliveryRepo
+	var inboxRepo *notifypostgres.InboxRepo
 	if pool != nil {
 		templateRepo = &notifypostgres.TemplateRepo{DB: pool}
 		deliveryRepo = &notifypostgres.DeliveryRepo{DB: pool}
+		inboxRepo = &notifypostgres.InboxRepo{DB: pool}
 	}
 
 	identityURL := os.Getenv("MESOB_IDENTITY_URL")
@@ -76,8 +83,13 @@ func main() {
 		Users:      notifyhttp.NewIdentityUserResolver(identityURL),
 	}
 
+	var inboxUC *app.InboxUseCase
+	if inboxRepo != nil {
+		inboxUC = &app.InboxUseCase{Repo: inboxRepo}
+	}
+
 	for _, topic := range subscribedTopics {
-		go consumeTopic(ctx, cfg.KafkaBrokers, topic, sendUC, log)
+		go consumeTopic(ctx, cfg.KafkaBrokers, topic, sendUC, inboxUC, log)
 	}
 
 	log.Info().Str("brokers", cfg.KafkaBrokers).Msg("notification worker started")
@@ -88,7 +100,7 @@ func main() {
 	log.Info().Msg("notification worker stopped")
 }
 
-func consumeTopic(ctx context.Context, brokers, topic string, send *app.SendUseCase, log zerolog.Logger) {
+func consumeTopic(ctx context.Context, brokers, topic string, send *app.SendUseCase, inbox *app.InboxUseCase, log zerolog.Logger) {
 	addrs := strings.Split(brokers, ",")
 	r := kafka.NewReader(kafka.ReaderConfig{
 		Brokers:     addrs,
@@ -118,7 +130,7 @@ func consumeTopic(ctx context.Context, brokers, topic string, send *app.SendUseC
 			continue
 		}
 
-		if processErr := handleEvent(ctx, topic, msg.Value, send, log); processErr != nil {
+		if processErr := handleEvent(ctx, topic, msg.Value, send, inbox, log); processErr != nil {
 			log.Warn().Err(processErr).Str("topic", topic).Msg("event processing failed — committing anyway")
 		}
 
@@ -137,7 +149,7 @@ type domainEvent struct {
 	Decision    string `json:"decision"` // loans.decisioned: APPROVED | DECLINED
 }
 
-func handleEvent(ctx context.Context, topic string, payload []byte, send *app.SendUseCase, log zerolog.Logger) error {
+func handleEvent(ctx context.Context, topic string, payload []byte, send *app.SendUseCase, inbox *app.InboxUseCase, log zerolog.Logger) error {
 	var ev domainEvent
 	if err := json.Unmarshal(payload, &ev); err != nil {
 		return err
@@ -148,24 +160,63 @@ func handleEvent(ctx context.Context, topic string, payload []byte, send *app.Se
 
 	// Map topic → notification template key.
 	templateKey := topicToTemplate(topic, &ev)
-	if templateKey == "" {
-		return nil
+	if templateKey != "" {
+		params := ev.Params
+		if params == nil {
+			params = map[string]string{}
+		}
+
+		_, err := send.Execute(ctx, app.SendInput{
+			UserID:      ev.UserID,
+			TemplateKey: templateKey,
+			Params:      params,
+		})
+		if err != nil {
+			log.Warn().Err(err).Str("template", templateKey).Str("user", ev.UserID).Msg("notification send failed")
+		}
 	}
 
-	params := ev.Params
-	if params == nil {
-		params = map[string]string{}
+	if inbox != nil {
+		title, message := getTitleAndMessageForTopic(topic, &ev)
+		if title != "" {
+			n := &domain.InAppNotification{
+				ID:        uuid.New().String(),
+				UserID:    ev.UserID,
+				Type:      topic,
+				Title:     title,
+				Message:   message,
+				Status:    domain.StatusUnread,
+				CreatedAt: time.Now().UTC(),
+				UpdatedAt: time.Now().UTC(),
+			}
+
+			if ev.Params != nil {
+				if meta, err := json.Marshal(ev.Params); err == nil {
+					n.Metadata = meta
+				}
+			}
+
+			if err := inbox.SaveNotification(ctx, n); err != nil {
+				log.Warn().Err(err).Str("user", ev.UserID).Msg("inbox save failed")
+			}
+		}
 	}
 
-	_, err := send.Execute(ctx, app.SendInput{
-		UserID:      ev.UserID,
-		TemplateKey: templateKey,
-		Params:      params,
-	})
-	if err != nil {
-		log.Warn().Err(err).Str("template", templateKey).Str("user", ev.UserID).Msg("notification send failed")
-	}
 	return nil
+}
+
+func getTitleAndMessageForTopic(topic string, ev *domainEvent) (string, string) {
+	switch topic {
+	case "iqub.invitation-created":
+		return "Iqub Invitation", "You have been invited to join an Iqub group."
+	case "agent.cash-in-otp-requested":
+		return "Cash-In OTP", "Your Cash-In OTP is ready."
+	case "agent.cash-out-otp-requested":
+		return "Cash-Out OTP", "Your Cash-Out OTP is ready."
+	case "ledger.transaction-posted":
+		return "Transaction Posted", "A transaction was posted to your account."
+	}
+	return "System Notification", "You have a new notification."
 }
 
 func topicToTemplate(topic string, ev *domainEvent) string {

@@ -35,3 +35,18 @@ CREATE TABLE delivery_log (
 
 CREATE INDEX ix_delivery_user ON delivery_log(user_id, created_at DESC);
 CREATE INDEX ix_delivery_status ON delivery_log(status) WHERE status != 'DELIVERED';
+
+CREATE TABLE in_app_notifications (
+    id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id       UUID        NOT NULL,
+    type          VARCHAR(32) NOT NULL,
+    title         TEXT        NOT NULL,
+    message       TEXT        NOT NULL,
+    status        VARCHAR(16) NOT NULL DEFAULT 'UNREAD',
+    metadata      JSONB,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX ix_in_app_user_id ON in_app_notifications(user_id, created_at DESC);
+CREATE INDEX ix_in_app_status ON in_app_notifications(status);

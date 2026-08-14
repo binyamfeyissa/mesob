@@ -39,9 +39,11 @@ func main() {
 
 	var templateRepo *notifypostgres.TemplateRepo
 	var deliveryRepo *notifypostgres.DeliveryRepo
+	var inboxRepo *notifypostgres.InboxRepo
 	if pool != nil {
 		templateRepo = &notifypostgres.TemplateRepo{DB: pool}
 		deliveryRepo = &notifypostgres.DeliveryRepo{DB: pool}
+		inboxRepo = &notifypostgres.InboxRepo{DB: pool}
 	}
 
 	identityURL := os.Getenv("MESOB_IDENTITY_URL")
@@ -59,7 +61,12 @@ func main() {
 		Users:      userResolver,
 	}
 
-	handler := httpTransport.NewHandler(sendUC)
+	var inboxUC *app.InboxUseCase
+	if inboxRepo != nil {
+		inboxUC = &app.InboxUseCase{Repo: inboxRepo}
+	}
+
+	handler := httpTransport.NewHandler(sendUC, inboxUC)
 	mux := http.NewServeMux()
 	handler.RegisterRoutes(mux)
 

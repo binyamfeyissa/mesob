@@ -3,6 +3,8 @@ package http
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
+	"encoding/base64"
 
 	kitlogging "github.com/mesob-wallet/go-kit/logging"
 	kitmw "github.com/mesob-wallet/go-kit/middleware"
@@ -13,14 +15,14 @@ import (
 )
 
 type Handler struct {
-	send *app.SendUseCase
-	log  zerolog.Logger
+	send  *app.SendUseCase
+	inbox *app.InboxUseCase
+	log   zerolog.Logger
 }
 
-func NewHandler(send *app.SendUseCase) *Handler {
-	return &Handler{send: send, log: kitlogging.New("notification")}
+func NewHandler(send *app.SendUseCase, inbox *app.InboxUseCase) *Handler {
+	return &Handler{send: send, inbox: inbox, log: kitlogging.New("notification")}
 }
-
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /health", h.health)
@@ -33,6 +35,13 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /notify/send", chain(h.sendNotification))
 	mux.Handle("GET /notify/deliveries/{id}", chain(h.getDelivery))
 	mux.Handle("PUT /notify/templates/{key}", chain(h.upsertTemplate))
+
+	// Inbox Routes
+	mux.Handle("GET /notify/in-app", chain(h.getInbox))
+	mux.Handle("GET /notify/in-app/unread-count", chain(h.getUnreadCount))
+	mux.Handle("PUT /notify/in-app/{id}/read", chain(h.markAsRead))
+	mux.Handle("PUT /notify/in-app/read-all", chain(h.markAllAsRead))
+	mux.Handle("PUT /notify/in-app/{id}/action-taken", chain(h.markActionTaken))
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
@@ -112,4 +121,122 @@ func (h *Handler) upsertTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kitresp.Success(w, http.StatusOK, map[string]string{"key": key}, kitresp.MetaBlock{})
+}
+
+// subFromBearer decodes a JWT Bearer token without verification and extracts the sub claim.
+func subFromBearer(r *http.Request) string {
+	auth := r.Header.Get("Authorization")
+	if len(auth) > 7 && auth[:7] == "Bearer " {
+		token := auth[7:]
+		// A proper implementation would use jwt.Parse(token).
+		// For our lightweight setup where the gateway validates it:
+		parts := strings.Split(token, ".")
+		if len(parts) == 3 {
+			payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+			if err == nil {
+				var claims struct {
+					Sub string `json:"sub"`
+				}
+				if json.Unmarshal(payload, &claims) == nil {
+					return claims.Sub
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func (h *Handler) getInbox(w http.ResponseWriter, r *http.Request) {
+	userID := subFromBearer(r)
+	if userID == "" {
+		kitresp.Err(w, http.StatusUnauthorized, "UNAUTHORIZED", "missing user_id in token", kitresp.MetaBlock{})
+		return
+	}
+	
+	if h.inbox == nil {
+		kitresp.Err(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", "inbox not configured", kitresp.MetaBlock{})
+		return
+	}
+
+	notifs, err := h.inbox.GetUserNotifications(r.Context(), userID)
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), kitresp.MetaBlock{})
+		return
+	}
+	
+	if notifs == nil {
+		notifs = []domain.InAppNotification{}
+	}
+	kitresp.Success(w, http.StatusOK, notifs, kitresp.MetaBlock{})
+}
+
+func (h *Handler) getUnreadCount(w http.ResponseWriter, r *http.Request) {
+	userID := subFromBearer(r)
+	if userID == "" {
+		kitresp.Err(w, http.StatusUnauthorized, "UNAUTHORIZED", "missing user_id in token", kitresp.MetaBlock{})
+		return
+	}
+	
+	if h.inbox == nil {
+		kitresp.Success(w, http.StatusOK, map[string]int{"count": 0}, kitresp.MetaBlock{})
+		return
+	}
+
+	count, err := h.inbox.GetUnreadCount(r.Context(), userID)
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), kitresp.MetaBlock{})
+		return
+	}
+	
+	kitresp.Success(w, http.StatusOK, map[string]int{"count": count}, kitresp.MetaBlock{})
+}
+
+func (h *Handler) markAsRead(w http.ResponseWriter, r *http.Request) {
+	userID := subFromBearer(r)
+	id := r.PathValue("id")
+	if userID == "" || id == "" {
+		kitresp.Err(w, http.StatusBadRequest, "BAD_REQUEST", "missing inputs", kitresp.MetaBlock{})
+		return
+	}
+	
+	if h.inbox != nil {
+		if err := h.inbox.MarkAsRead(r.Context(), id, userID); err != nil {
+			kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), kitresp.MetaBlock{})
+			return
+		}
+	}
+	kitresp.Success(w, http.StatusOK, map[string]string{"status": "ok"}, kitresp.MetaBlock{})
+}
+
+func (h *Handler) markAllAsRead(w http.ResponseWriter, r *http.Request) {
+	userID := subFromBearer(r)
+	if userID == "" {
+		kitresp.Err(w, http.StatusBadRequest, "BAD_REQUEST", "missing inputs", kitresp.MetaBlock{})
+		return
+	}
+	
+	if h.inbox != nil {
+		if err := h.inbox.MarkAllAsRead(r.Context(), userID); err != nil {
+			kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), kitresp.MetaBlock{})
+			return
+		}
+	}
+	kitresp.Success(w, http.StatusOK, map[string]string{"status": "ok"}, kitresp.MetaBlock{})
+}
+
+func (h *Handler) markActionTaken(w http.ResponseWriter, r *http.Request) {
+	userID := subFromBearer(r)
+	id := r.PathValue("id")
+	if userID == "" || id == "" {
+		kitresp.Err(w, http.StatusBadRequest, "BAD_REQUEST", "missing inputs", kitresp.MetaBlock{})
+		return
+	}
+	
+	if h.inbox != nil {
+		if err := h.inbox.MarkActionTaken(r.Context(), id, userID); err != nil {
+			kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), kitresp.MetaBlock{})
+			return
+		}
+	}
+	kitresp.Success(w, http.StatusOK, map[string]string{"status": "ok"}, kitresp.MetaBlock{})
 }
