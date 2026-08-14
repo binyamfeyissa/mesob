@@ -14,7 +14,7 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
   CheckmarkCircle02Icon,
   SmartPhone01Icon,
-  ShieldSecurityIcon,
+  Shield01Icon,
   ArrowRight01Icon,
   RefreshIcon,
   Edit02Icon,
@@ -192,7 +192,7 @@ export function OnboardForm() {
         <View style={styles.card}>
           <View style={styles.cardHeader}>
             <View style={styles.iconBgAmber}>
-              <HugeiconsIcon icon={ShieldSecurityIcon} size={20} color="#D97706" />
+              <HugeiconsIcon icon={Shield01Icon} size={20} color="#D97706" />
             </View>
             <View style={styles.headerTextWrap}>
               <Text style={styles.title}>Enter OTP Code</Text>

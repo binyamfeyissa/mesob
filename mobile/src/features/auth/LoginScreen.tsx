@@ -6,7 +6,7 @@ import { apiFetch } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect } from "react";
-import { getStoredRawPin } from "../../utils/pin";
+import { getStoredRawPin, storePin } from "../../utils/pin";
 import * as LocalAuthentication from "expo-local-authentication";
 import { CustomNumpad } from "../../components/CustomNumpad";
 
@@ -60,6 +60,7 @@ export function LoginScreen({ onSuccess, onRegister }: LoginScreenProps) {
         msisdn: m,
         walletAccountId: res.data.wallet_account_id ?? "",
       });
+      await storePin(p);
       onSuccess();
     } catch (e: unknown) {
       Alert.alert("Login failed", e instanceof Error ? e.message : "Try again");

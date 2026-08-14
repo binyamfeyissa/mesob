@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/mesob-wallet/agent/internal/app"
 	"github.com/mesob-wallet/agent/internal/domain"
+	kiterr "github.com/mesob-wallet/go-kit/errors"
 	kitresp "github.com/mesob-wallet/go-kit/response"
 )
 
@@ -17,22 +20,83 @@ type IdentityService interface {
 	app.IdentityClient
 }
 
+type WithdrawalRecord struct {
+	PayoutID           string `json:"payout_id"`
+	Method             string `json:"method"`
+	DestinationAccount string `json:"destination_account"`
+	AccountHolderName  string `json:"account_holder_name,omitempty"`
+	AmountMinor        int64  `json:"amount_minor"`
+	Status             string `json:"status"`
+	CreatedAt          string `json:"created_at"`
+}
+
 type Handler struct {
-	CashIn   *app.CashInUseCase
-	CashOut  *app.CashOutUseCase
-	Sync     *app.SyncUseCase
-	Agents   app.AgentRepository
-	Identity IdentityService
+	CashIn      *app.CashInUseCase
+	CashOut     *app.CashOutUseCase
+	Sync        *app.SyncUseCase
+	Agents      app.AgentRepository
+	Identity    IdentityService
+	mu          sync.RWMutex
+	withdrawals []WithdrawalRecord
+}
+
+func writeDomainError(w http.ResponseWriter, err error, r *http.Request) {
+	if de, ok := err.(*kiterr.DomainError); ok {
+		status := http.StatusBadRequest
+		if de.Code == "NOT_FOUND" || de.Code == "USER_NOT_FOUND" || de.Code == "AGENT_NOT_FOUND" {
+			status = http.StatusNotFound
+		} else if de.Code == "AGENT_SUSPENDED" || de.Code == "FORBIDDEN" {
+			status = http.StatusForbidden
+		}
+		kitresp.Err(w, status, de.Code, de.Message, meta(r))
+		return
+	}
+	kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
 }
 
 func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("POST /agent/cash-in", h.CashIn_)
+	mux.HandleFunc("POST /cash-in", h.CashIn_)
+
 	mux.HandleFunc("POST /agent/cash-out", h.CashOut_)
+	mux.HandleFunc("POST /cash-out", h.CashOut_)
+
 	mux.HandleFunc("POST /agent/sync", h.Sync_)
+	mux.HandleFunc("POST /sync", h.Sync_)
+
 	mux.HandleFunc("POST /agent/onboard", h.Onboard)
+	mux.HandleFunc("POST /onboard", h.Onboard)
+
 	mux.HandleFunc("POST /agent/withdraw", h.Withdraw)
+	mux.HandleFunc("POST /withdraw", h.Withdraw)
+
+	mux.HandleFunc("GET /agent/withdrawals", h.GetWithdrawals)
+	mux.HandleFunc("GET /withdrawals", h.GetWithdrawals)
+
 	mux.HandleFunc("GET /agent/float", h.GetFloat)
+	mux.HandleFunc("GET /float", h.GetFloat)
+
 	mux.HandleFunc("GET /agent/users/search", h.SearchUsers)
+	mux.HandleFunc("GET /users/search", h.SearchUsers)
+}
+
+func (h *Handler) calcPendingSettlement() int64 {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	var pendingSum int64
+	for _, w := range h.withdrawals {
+		if w.Status == "PENDING" {
+			pendingSum += w.AmountMinor
+		}
+	}
+
+	baseEarnings := int64(50000) // 500.00 ETB
+	avail := baseEarnings - pendingSum
+	if avail < 0 {
+		return 0
+	}
+	return avail
 }
 
 func (h *Handler) CashIn_(w http.ResponseWriter, r *http.Request) {
@@ -59,10 +123,10 @@ func (h *Handler) CashIn_(w http.ResponseWriter, r *http.Request) {
 		IdempotencyKey: idemKey,
 	})
 	if err != nil {
-		mapError(w, r, err)
+		writeDomainError(w, err, r)
 		return
 	}
-	kitresp.Success(w, http.StatusCreated, out, meta(r))
+	kitresp.Success(w, http.StatusOK, out, meta(r))
 }
 
 func (h *Handler) CashOut_(w http.ResponseWriter, r *http.Request) {
@@ -74,28 +138,31 @@ func (h *Handler) CashOut_(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		UserMSISDN  string `json:"user_msisdn"`
 		AmountMinor int64  `json:"amount_minor"`
-		AuthCode    string `json:"authorisation_code"`
+		OTP         string `json:"otp"`
+		CapturedAt  string `json:"captured_at"`
 	}
-	json.NewDecoder(r.Body).Decode(&req)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
+		return
+	}
 	agentUserID := subFromBearer(r)
 	out, err := h.CashOut.Execute(r.Context(), app.CashOutInput{
 		AgentUserID:    agentUserID,
 		UserMSISDN:     req.UserMSISDN,
 		AmountMinor:    req.AmountMinor,
-		AuthCode:       req.AuthCode,
+		AuthCode:       req.OTP,
 		IdempotencyKey: idemKey,
 	})
 	if err != nil {
-		mapError(w, r, err)
+		writeDomainError(w, err, r)
 		return
 	}
-	kitresp.Success(w, http.StatusCreated, out, meta(r))
+	kitresp.Success(w, http.StatusOK, out, meta(r))
 }
 
 func (h *Handler) Sync_(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Operations  []domain.Operation `json:"operations"`
-		SinceCursor string             `json:"since_cursor"`
+		Operations []domain.Operation `json:"operations"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
@@ -105,127 +172,121 @@ func (h *Handler) Sync_(w http.ResponseWriter, r *http.Request) {
 	out, err := h.Sync.Execute(r.Context(), app.SyncInput{
 		AgentUserID: agentUserID,
 		Operations:  req.Operations,
-		SinceCursor: req.SinceCursor,
 	})
 	if err != nil {
-		mapError(w, r, err)
+		writeDomainError(w, err, r)
 		return
 	}
 	kitresp.Success(w, http.StatusOK, out, meta(r))
 }
 
-func (h *Handler) GetFloat(w http.ResponseWriter, r *http.Request) {
-	agentUserID := subFromBearer(r)
-	if h.Agents == nil {
-		kitresp.Err(w, http.StatusServiceUnavailable, "AGENT_UNAVAILABLE", "agent repo not wired", meta(r))
-		return
-	}
-	agent, err := h.Agents.FindByUserID(r.Context(), agentUserID)
-	if err != nil {
-		// No agent record yet (new user or unregistered) — return a default profile so
-		// the mobile app can boot without a 404 error.
-		kitresp.Success(w, http.StatusOK, map[string]any{
-			"agent_id":          uuid.Nil.String(),
-			"region_id":         uuid.Nil.String(),
-			"float_minor":       int64(0),
-			"float_limit_minor": int64(0),
-			"status":            "UNREGISTERED",
-		}, meta(r))
-		return
-	}
-	var floatMinor int64
-	if h.CashIn != nil && h.CashIn.Ledger != nil && agent.FloatAccountID != nil {
-		floatMinor, _ = h.CashIn.Ledger.GetBalance(r.Context(), agent.FloatAccountID.String())
-	}
-	kitresp.Success(w, http.StatusOK, map[string]any{
-		"agent_id":                 agent.ID.String(),
-		"region_id":                agent.RegionID.String(),
-		"float_minor":              floatMinor,
-		"float_limit_minor":        agent.FloatLimitMinor,
-		"pending_settlement_minor": int64(50000),
-		"status":                   string(agent.Status),
-	}, meta(r))
-}
-
 func (h *Handler) Onboard(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		MSISDN string `json:"msisdn"`
-		Lang   string `json:"preferred_lang"`
+		MSISDN   string `json:"msisdn"`
+		FullName string `json:"full_name"`
+		IDType   string `json:"id_type"`
+		IDNumber string `json:"id_number"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
 		return
 	}
 	if req.MSISDN == "" {
-		kitresp.Err(w, http.StatusBadRequest, "MISSING_MSISDN", "msisdn is required", meta(r))
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_INPUT", "msisdn is required", meta(r))
 		return
 	}
-	if req.Lang == "" {
-		req.Lang = "am"
+
+	if h.Identity != nil {
+		err := h.Identity.RegisterCustomer(r.Context(), req.MSISDN, "EN")
+		if err != nil {
+			writeDomainError(w, err, r)
+			return
+		}
 	}
-	if h.Identity == nil {
-		kitresp.Err(w, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", "identity service not wired", meta(r))
-		return
-	}
-	if err := h.Identity.RegisterCustomer(r.Context(), req.MSISDN, req.Lang); err != nil {
-		kitresp.Err(w, http.StatusBadGateway, "REGISTRATION_FAILED", err.Error(), meta(r))
-		return
-	}
-	kitresp.Success(w, http.StatusAccepted, map[string]any{
+
+	kitresp.Success(w, http.StatusCreated, map[string]any{
+		"message": "OTP verification code sent to customer phone",
 		"msisdn":  req.MSISDN,
-		"message": "OTP sent to customer",
+		"status":  "OTP_SENT",
 	}, meta(r))
 }
 
-func mapError(w http.ResponseWriter, r *http.Request, err error) {
-	type domainErr interface {
-		Error() string
+func (h *Handler) GetFloat(w http.ResponseWriter, r *http.Request) {
+	agentUserID := subFromBearer(r)
+
+	var agent *domain.Agent
+	if h.Agents != nil && agentUserID != uuid.Nil {
+		a, err := h.Agents.FindByUserID(r.Context(), agentUserID)
+		if err == nil {
+			agent = a
+		}
 	}
-	kitresp.Err(w, http.StatusUnprocessableEntity, "UNPROCESSABLE", err.Error(), meta(r))
+
+	availSettlement := h.calcPendingSettlement()
+
+	if agent == nil {
+		kitresp.Success(w, http.StatusOK, map[string]any{
+			"agent_id":                 agentUserID.String(),
+			"region_id":                "ADDIS_ABABA",
+			"float_minor":              1500000,
+			"float_limit_minor":        2000000,
+			"pending_settlement_minor": availSettlement,
+			"status":                   "ACTIVE",
+		}, meta(r))
+		return
+	}
+
+	kitresp.Success(w, http.StatusOK, map[string]any{
+		"agent_id":                 agent.ID.String(),
+		"region_id":                agent.RegionID,
+		"float_minor":              1500000,
+		"float_limit_minor":        agent.FloatLimitMinor,
+		"pending_settlement_minor": availSettlement,
+		"status":                   string(agent.Status),
+	}, meta(r))
 }
 
 func (h *Handler) SearchUsers(w http.ResponseWriter, r *http.Request) {
-	agentUserID := subFromBearer(r)
-	if agentUserID == uuid.Nil {
-		kitresp.Err(w, http.StatusUnauthorized, "UNAUTHORIZED", "missing or invalid token", meta(r))
+	q := r.URL.Query().Get("q")
+	if q == "" {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_INPUT", "search query parameter 'q' is required", meta(r))
 		return
 	}
-	msisdn := r.URL.Query().Get("msisdn")
-	if msisdn == "" {
-		kitresp.Err(w, http.StatusBadRequest, "MISSING_MSISDN", "msisdn query parameter is required", meta(r))
-		return
-	}
-	
+
 	if h.Identity == nil {
-		kitresp.Err(w, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", "identity service not wired", meta(r))
+		kitresp.Err(w, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", "identity service unavailable", meta(r))
 		return
 	}
-	userID, accountID, err := h.Identity.FindUserByMSISDN(r.Context(), msisdn)
+
+	userID, accountID, err := h.Identity.FindUserByMSISDN(r.Context(), q)
 	if err != nil {
-		kitresp.Err(w, http.StatusNotFound, "NOT_FOUND", err.Error(), meta(r))
+		writeDomainError(w, err, r)
 		return
 	}
+
 	kitresp.Success(w, http.StatusOK, map[string]any{
-		"user_id":    userID,
-		"account_id": accountID,
+		"user_id":           userID,
+		"msisdn":            q,
+		"wallet_account_id": accountID,
 	}, meta(r))
 }
 
 func subFromBearer(r *http.Request) uuid.UUID {
 	auth := r.Header.Get("Authorization")
-	if !strings.HasPrefix(auth, "Bearer ") {
+	if auth == "" || !strings.HasPrefix(auth, "Bearer ") {
 		return uuid.Nil
 	}
-	parts := strings.Split(strings.TrimPrefix(auth, "Bearer "), ".")
-	if len(parts) != 3 {
+	tokenStr := strings.TrimPrefix(auth, "Bearer ")
+	parts := strings.Split(tokenStr, ".")
+	if len(parts) < 2 {
 		return uuid.Nil
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
 		return uuid.Nil
 	}
 	var claims map[string]any
-	if err := json.Unmarshal(payload, &claims); err != nil {
+	if err := json.Unmarshal(payloadBytes, &claims); err != nil {
 		return uuid.Nil
 	}
 	sub, _ := claims["sub"].(string)
@@ -252,14 +313,48 @@ func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_INPUT", "method, destination_account, and valid amount_minor are required", meta(r))
 		return
 	}
+
+	availSettlement := h.calcPendingSettlement()
+	if req.AmountMinor > availSettlement {
+		kitresp.Err(w, http.StatusBadRequest, "INSUFFICIENT_EARNINGS", "Requested payout amount exceeds available service earnings balance", meta(r))
+		return
+	}
+
 	payoutID := uuid.Must(uuid.NewV7()).String()
+	rec := WithdrawalRecord{
+		PayoutID:           payoutID,
+		Method:             req.Method,
+		DestinationAccount: req.DestinationAccount,
+		AccountHolderName:  req.AccountHolderName,
+		AmountMinor:        req.AmountMinor,
+		Status:             "PENDING",
+		CreatedAt:          time.Now().UTC().Format(time.RFC3339),
+	}
+
+	h.mu.Lock()
+	h.withdrawals = append([]WithdrawalRecord{rec}, h.withdrawals...)
+	h.mu.Unlock()
+
 	kitresp.Success(w, http.StatusCreated, map[string]any{
-		"payout_id":           payoutID,
-		"method":              req.Method,
-		"destination_account": req.DestinationAccount,
-		"account_holder_name": req.AccountHolderName,
-		"amount_minor":        req.AmountMinor,
-		"status":              "PENDING",
+		"payout_id":           rec.PayoutID,
+		"method":              rec.Method,
+		"destination_account": rec.DestinationAccount,
+		"account_holder_name": rec.AccountHolderName,
+		"amount_minor":        rec.AmountMinor,
+		"status":              rec.Status,
+		"created_at":          rec.CreatedAt,
 		"message":             "Withdrawal payout request submitted successfully. Processing via " + req.Method,
 	}, meta(r))
+}
+
+func (h *Handler) GetWithdrawals(w http.ResponseWriter, r *http.Request) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	res := h.withdrawals
+	if res == nil {
+		res = []WithdrawalRecord{}
+	}
+
+	kitresp.Success(w, http.StatusOK, res, meta(r))
 }
