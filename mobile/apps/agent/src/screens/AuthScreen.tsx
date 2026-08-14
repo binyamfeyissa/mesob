@@ -19,6 +19,7 @@ import { CallIcon, LockIcon, EyeIcon, EyeOffIcon } from "@hugeicons/core-free-ic
 import { apiFetch } from "../../../../src/api/client";
 import { useAuthStore } from "../../../../src/lib/authStore";
 import { colors } from "../../../../src/theme/tokens";
+import { sanitizeEthiopianPhone, toFullMsisdn } from "../../../../src/components/PhoneInput";
 
 const DEMO_AGENT = { msisdn: "+251911000004", pin: "111111" };
 
@@ -31,10 +32,22 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
 
   const doLogin = async (m: string, p: string) => {
     setLoading(true);
+    const fullMsisdn = toFullMsisdn(m);
     try {
       const res = await apiFetch<{
-        data: { access_token: string; refresh_token: string; role: string; kyc_tier: number; user_id: string };
-      }>("/identity/login", { method: "POST", body: JSON.stringify({ msisdn: m, pin: p }) });
+        data: {
+          access_token: string;
+          refresh_token: string;
+          user_id: string;
+          msisdn: string;
+          role: string;
+          name: string;
+          kyc_tier: number;
+        };
+      }>("/identity/login", {
+        method: "POST",
+        body: JSON.stringify({ msisdn: fullMsisdn, pin: p }),
+      });
 
       if (res.data.role !== "AGENT") {
         Alert.alert("Access Denied", "This app is for agents only.");
@@ -93,16 +106,18 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
             <View style={styles.inputWrapper}>
               <View style={styles.countryCode}>
                 <Text style={styles.flagEmoji}>🇪🇹</Text>
+                <Text style={styles.countryCodeText}>+251</Text>
               </View>
               <View style={styles.divider} />
               <TextInput
                 style={styles.input}
                 value={msisdn}
-                onChangeText={setMsisdn}
+                onChangeText={(val) => setMsisdn(sanitizeEthiopianPhone(val))}
                 keyboardType="phone-pad"
-                placeholder="+2519XXXXXXXX"
+                placeholder="911 223 344"
                 placeholderTextColor="#9CA3AF"
                 autoComplete="tel"
+                maxLength={11}
                 accessibilityLabel="Phone number"
               />
             </View>
@@ -212,6 +227,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     marginRight: 10,
+  },
+  countryCodeText: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#111827",
+    marginLeft: 6,
   },
   flagEmoji: { fontSize: 20 },
   divider: { width: 1, height: 26, backgroundColor: "#E5E7EB", marginRight: 12 },

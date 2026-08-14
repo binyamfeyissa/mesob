@@ -37,6 +37,7 @@ type MembershipRepository interface {
 	FindByGroupAndUser(ctx context.Context, groupID, userID uuid.UUID) (*domain.Membership, error)
 	ListByUser(ctx context.Context, userID uuid.UUID) ([]domain.Membership, error)
 	ListByGroup(ctx context.Context, groupID uuid.UUID) ([]domain.Membership, error)
+	Remove(ctx context.Context, groupID, userID uuid.UUID) error
 }
 
 type MemberListRow struct {

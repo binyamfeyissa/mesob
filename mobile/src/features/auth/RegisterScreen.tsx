@@ -3,6 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, Image, Safe
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { ArrowLeft02Icon, ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
+import { sanitizeEthiopianPhone } from "../../components/PhoneInput";
 
 interface RegisterScreenProps {
   onSuccess: (registrationId: string, msisdn: string, regionId: string, lang: string) => void;
@@ -92,7 +93,7 @@ export function RegisterScreen({ onSuccess, onBack, onLogin }: RegisterScreenPro
             <TextInput
               style={styles.input}
               value={msisdn}
-              onChangeText={setMsisdn}
+              onChangeText={(val) => setMsisdn(sanitizeEthiopianPhone(val))}
               keyboardType="phone-pad"
               placeholder="9XX XXX XXX"
               placeholderTextColor="#9CA3AF"

@@ -39,9 +39,9 @@ func (r *GroupRepo) ListByUserID(ctx context.Context, userID uuid.UUID) ([]app.G
 			(SELECT COUNT(*) FROM iqub_memberships WHERE group_id = g.id AND cycle_state = 'PAID'),
 			(SELECT COUNT(*) FROM iqub_memberships WHERE group_id = g.id)
 		FROM iqub_groups g
-		JOIN iqub_memberships m ON g.id = m.group_id AND m.user_id = $1
+		LEFT JOIN iqub_memberships m ON g.id = m.group_id AND m.user_id = $1
 		LEFT JOIN iqub_cycles c ON c.group_id = g.id AND c.status = 'OPEN'
-		WHERE g.deleted_at IS NULL
+		WHERE g.deleted_at IS NULL AND (m.user_id IS NOT NULL OR g.leader_id = $1)
 		ORDER BY g.created_at DESC
 	`, userID)
 	if err != nil {

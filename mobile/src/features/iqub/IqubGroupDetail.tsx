@@ -23,19 +23,24 @@ import {
 } from "@tanstack/react-query";
 
 import { apiFetch } from "../../api/client";
+import { useAuthStore } from "../../lib/authStore";
 import { generateCaptureKey } from "../../sync/idempotency";
+import { PhoneInput, toFullMsisdn } from "../../components/PhoneInput";
 
 import { HugeiconsIcon } from "@hugeicons/react-native";
 
 import {
+  Add01Icon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
   Calendar03Icon,
   CheckmarkCircle02Icon,
   Coins01Icon,
+  Delete01Icon,
   LockPasswordIcon,
   Notification01Icon,
   SentIcon,
+  Share01Icon,
   UserGroupIcon,
   Wallet02Icon,
 } from "@hugeicons/core-free-icons";
@@ -179,13 +184,16 @@ export function IqubGroupDetail({
     setInviteModalVisible,
   ] = useState(false);
 
-  const [invitePhone, setInvitePhone] =
-    useState("");
+  const [invitePhone, setInvitePhone] = useState("");
+  const [newMemberPhone, setNewMemberPhone] = useState("");
 
+  const { user } = useAuthStore();
   const queryClient = useQueryClient();
 
   const isLeader =
-    group.leader_id === currentUserId;
+    group.leader_id === currentUserId || group.leader_id === user?.userId;
+
+  const isAgent = user?.role === "AGENT";
 
   /* ------------------------------------------------------------------------ */
   /* Members                                                                  */
@@ -241,10 +249,14 @@ export function IqubGroupDetail({
       )
       : 0;
 
+  const isMember = members.some(
+    (member) => member.user_id === currentUserId || member.user_id === user?.userId
+  );
+
   const myPosition =
     members.find(
       (member) =>
-        member.user_id === currentUserId
+        member.user_id === currentUserId || member.user_id === user?.userId
     )?.payout_order ?? 0;
 
   const paidMembers = sortedMembers.filter(
@@ -396,19 +408,54 @@ export function IqubGroupDetail({
   });
 
   function handleInvitePhone() {
-    const phone =
-      invitePhone.trim();
+    const fullMsisdn = toFullMsisdn(invitePhone);
 
-    if (!phone) {
+    if (!fullMsisdn || fullMsisdn.length < 13) {
       Alert.alert(
         "Phone Number Required",
-        "Please enter the member's phone number."
+        "Please enter a valid 9-digit Ethiopian phone number."
       );
 
       return;
     }
 
-    inviteMutation.mutate(phone);
+    inviteMutation.mutate(fullMsisdn);
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Remove Member mutation                                                   */
+  /* ------------------------------------------------------------------------ */
+
+  const removeMutation = useMutation({
+    mutationFn: async (userIdToRemove: string) => {
+      await apiFetch(
+        `/iqub/groups/${group.group_id}/members/agent-remove`,
+        {
+          method: "DELETE",
+          body: JSON.stringify({
+            user_id: userIdToRemove,
+          }),
+        }
+      );
+    },
+    onSuccess: () => {
+      Alert.alert("Member Removed", "The member has been removed from the group.");
+      refetchMembers();
+    },
+    onError: (error: any) => {
+      Alert.alert("Failed to Remove Member", error?.message || "We couldn't remove the member.");
+    },
+  });
+
+  function handleRemoveMember(memberUserId: string, memberName: string) {
+    Alert.alert(
+      "Remove Member",
+      `Are you sure you want to remove ${memberName}?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Remove", style: "destructive", onPress: () => removeMutation.mutate(memberUserId) },
+      ]
+    );
   }
 
   /* ======================================================================== */
@@ -444,268 +491,196 @@ export function IqubGroupDetail({
         {/* Group Hero                                                       */}
         {/* ---------------------------------------------------------------- */}
 
+        {/* ---------------------------------------------------------------- */}
+        {/* Group Hero (Compact & Clean)                                    */}
+        {/* ---------------------------------------------------------------- */}
+
         <View style={styles.heroCard}>
-          {/* Background Watermark Image (Behind hero content) */}
           <Image
             source={require("../../assets/images/mesob icon for light background.png")}
             style={styles.heroWatermark}
             resizeMode="contain"
           />
 
-          {/* Hero identity */}
-
           <View style={styles.heroHeader}>
             <View style={styles.heroIdentity}>
               <View style={styles.heroIcon}>
                 <HugeiconsIcon
                   icon={UserGroupIcon}
-                  size={28}
+                  size={24}
                   color="#173B8F"
                 />
               </View>
 
               <View style={styles.heroIdentityText}>
                 <View style={styles.nameRow}>
-                  <Text
-                    style={styles.heroName}
-                    numberOfLines={2}
-                  >
+                  <Text style={styles.heroName} numberOfLines={1}>
                     {group.name}
                   </Text>
-
                   {isLeader && (
-                    <View
-                      style={styles.leaderBadge}
-                    >
-                      <Text
-                        style={
-                          styles.leaderBadgeText
-                        }
-                      >
-                        Leader
-                      </Text>
+                    <View style={styles.leaderBadge}>
+                      <Text style={styles.leaderBadgeText}>Leader</Text>
                     </View>
                   )}
                 </View>
-
-                <Text
-                  style={styles.heroMeta}
-                >
-                  {group.member_limit} Members
-                  {"  •  "}
-                  {formatFrequency(
-                    group.frequency
-                  )}
+                <Text style={styles.heroMeta}>
+                  {group.member_limit} Members • {formatFrequency(group.frequency)}
                 </Text>
               </View>
             </View>
 
             <View style={styles.cycleBadge}>
-              <Text
-                style={styles.cycleBadgeLabel}
-              >
-                CYCLE
-              </Text>
-
-              <Text
-                style={styles.cycleBadgeValue}
-              >
-                {cycle?.number ?? "—"}
-              </Text>
+              <Text style={styles.cycleBadgeLabel}>CYCLE</Text>
+              <Text style={styles.cycleBadgeValue}>{cycle?.number ?? "—"}</Text>
             </View>
           </View>
 
-          {/* Main pool */}
-
-          <View style={styles.poolCard}>
-            <View style={styles.poolTopRow}>
-              <View>
-                <Text style={styles.poolEyebrow}>
-                  CONTRIBUTION
-                </Text>
-
-                <Text
-                  style={styles.contributionAmount}
-                >
-                  {formatETBFromMinor(
-                    group.cycle_minor
-                  )}
-                </Text>
-
-                <Text
-                  style={styles.contributionCaption}
-                >
-                  per member
-                </Text>
-              </View>
-
-              <View
-                style={styles.poolIcon}
-              >
-                <HugeiconsIcon
-                  icon={Coins01Icon}
-                  size={22}
-                  color="#173B8F"
-                />
-              </View>
-            </View>
-
-            <View style={styles.poolDivider} />
-
-            <View style={styles.poolBottomRow}>
-              <View>
-                <Text style={styles.poolLabel}>
-                  Cycle Pool
-                </Text>
-
-                <Text
-                  style={styles.poolValue}
-                >
-                  {formatETBFromMinor(
-                    group.cycle_minor *
-                    group.member_limit
-                  )}
-                </Text>
-              </View>
-
-              <View
-                style={styles.positionBox}
-              >
-                <Text
-                  style={styles.positionLabel}
-                >
-                  YOUR POSITION
-                </Text>
-
-                <Text
-                  style={styles.positionValue}
-                >
-                  {myPosition > 0
-                    ? `${myPosition} / ${group.member_limit}`
-                    : "—"}
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          {/* Cycle progress */}
-
-          <View style={styles.progressCard}>
-            <View style={styles.progressHeader}>
-              <View>
-                <Text
-                  style={styles.progressTitle}
-                >
-                  Cycle Progress
-                </Text>
-
-                <Text
-                  style={styles.progressSubtitle}
-                >
-                  {hasCycle
-                    ? `${paidMembers} of ${cycleTotal} contributions received`
-                    : "This cycle hasn't started yet"}
-                </Text>
-              </View>
-
-              <Text
-                style={styles.progressPercent}
-              >
-                {Math.round(
-                  progressPercent
-                )}
-                %
+          <View style={styles.heroMetricsGrid}>
+            <View style={styles.heroMetricItem}>
+              <Text style={styles.heroMetricLabel}>CONTRIBUTION</Text>
+              <Text style={styles.heroMetricValue}>
+                {formatETBFromMinor(group.cycle_minor)}
               </Text>
             </View>
 
-            <View
-              style={styles.progressTrack}
-            >
-              <View
-                style={[
-                  styles.progressFill,
-                  {
-                    width: `${progressPercent}%`,
-                  },
-                ]}
-              />
+            <View style={styles.heroMetricDivider} />
+
+            <View style={styles.heroMetricItem}>
+              <Text style={styles.heroMetricLabel}>CYCLE POOL</Text>
+              <Text style={styles.heroMetricValue}>
+                {formatETBFromMinor(group.cycle_minor * group.member_limit)}
+              </Text>
             </View>
 
-            {hasCycle && (
-              <View
-                style={styles.progressBottom}
-              >
-                <Text
-                  style={
-                    styles.progressBottomText
-                  }
-                >
-                  {remainingMembers} remaining
-                </Text>
-
-                <Text
-                  style={
-                    styles.progressBottomText
-                  }
-                >
-                  {cycleTotal} total
-                </Text>
-              </View>
+            {isMember && (
+              <>
+                <View style={styles.heroMetricDivider} />
+                <View style={styles.heroMetricItem}>
+                  <Text style={styles.heroMetricLabel}>YOUR POSITION</Text>
+                  <Text style={styles.heroMetricValue}>
+                    {myPosition > 0 ? `#${myPosition}` : "—"}
+                  </Text>
+                </View>
+              </>
             )}
           </View>
         </View>
 
         {/* ---------------------------------------------------------------- */}
-        {/* Next collection                                                  */}
+        {/* Agent Facilitator Control Hub                                    */}
         {/* ---------------------------------------------------------------- */}
 
-        <View style={styles.nextCollectionCard}>
-          <View
-            style={styles.nextCollectionIcon}
-          >
-            <HugeiconsIcon
-              icon={Calendar03Icon}
-              size={20}
-              color="#173B8F"
-            />
+        {isAgent && (
+          <View style={styles.agentCard}>
+            <View style={styles.agentCardHeaderRow}>
+              <View style={styles.agentBadgeContainer}>
+                <Text style={styles.agentBadgeText}>FACILITATOR HUB</Text>
+              </View>
+              <Text style={styles.agentSubHeader}>Group Management</Text>
+            </View>
+
+            <View style={styles.agentCompactMetricsRow}>
+              <View style={styles.agentCompactMetric}>
+                <Text style={styles.agentMetricLabel}>ENROLLED</Text>
+                <Text style={styles.agentMetricValue}>
+                  {members.length} / {group.member_limit}
+                </Text>
+              </View>
+
+              <View style={styles.agentMetricDivider} />
+
+              <View style={styles.agentCompactMetric}>
+                <Text style={styles.agentMetricLabel}>COLLECTED</Text>
+                <Text style={styles.agentMetricValue}>
+                  {paidMembers} / {cycleTotal}
+                </Text>
+              </View>
+
+              <View style={styles.agentMetricDivider} />
+
+              <View style={styles.agentCompactMetric}>
+                <Text style={styles.agentMetricLabel}>PROGRESS</Text>
+                <Text style={styles.agentMetricValue}>
+                  {Math.round(progressPercent)}%
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.agentActionRow}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.agentPrimaryAction,
+                  pressed && styles.actionPressed,
+                ]}
+                onPress={() => setInviteModalVisible(true)}
+              >
+                <HugeiconsIcon icon={Add01Icon} size={16} color="#FFFFFF" />
+                <Text style={styles.agentPrimaryActionText}>Add Member</Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.agentSecondaryAction,
+                  pressed && styles.actionPressed,
+                ]}
+                onPress={handleInviteLink}
+              >
+                <HugeiconsIcon icon={Share01Icon} size={16} color="#173B8F" />
+                <Text style={styles.agentSecondaryActionText}>Share Code</Text>
+              </Pressable>
+            </View>
           </View>
+        )}
 
-          <View
-            style={styles.nextCollectionText}
-          >
-            <Text
-              style={styles.nextCollectionLabel}
+        {isMember && (
+          <View style={styles.nextCollectionCard}>
+            <View
+              style={styles.nextCollectionIcon}
             >
-              NEXT COLLECTION
-            </Text>
+              <HugeiconsIcon
+                icon={Calendar03Icon}
+                size={20}
+                color="#173B8F"
+              />
+            </View>
 
-            <Text
-              style={styles.nextCollectionValue}
+            <View
+              style={styles.nextCollectionText}
             >
-              {formatDate(
-                cycle?.due_date
-              )}
-            </Text>
+              <Text
+                style={styles.nextCollectionLabel}
+              >
+                NEXT COLLECTION
+              </Text>
+
+              <Text
+                style={styles.nextCollectionValue}
+              >
+                {formatDate(
+                  cycle?.due_date
+                )}
+              </Text>
+            </View>
+
+            <View
+              style={styles.nextPayoutBox}
+            >
+              <Text
+                style={styles.nextPayoutLabel}
+              >
+                NEXT PAYOUT
+              </Text>
+
+              <Text
+                style={styles.nextPayoutValue}
+                numberOfLines={1}
+              >
+                {cycle?.next_payout_member ||
+                  "Waiting"}
+              </Text>
+            </View>
           </View>
-
-          <View
-            style={styles.nextPayoutBox}
-          >
-            <Text
-              style={styles.nextPayoutLabel}
-            >
-              NEXT PAYOUT
-            </Text>
-
-            <Text
-              style={styles.nextPayoutValue}
-              numberOfLines={1}
-            >
-              {cycle?.next_payout_member ||
-                "Waiting"}
-            </Text>
-          </View>
-        </View>
+        )}
 
         {/* ---------------------------------------------------------------- */}
         {/* Payout order                                                     */}
@@ -939,7 +914,7 @@ export function IqubGroupDetail({
                       </Text>
                     </View>
 
-                    {/* Amount */}
+                    {/* Amount & Actions */}
 
                     <View
                       style={
@@ -956,15 +931,25 @@ export function IqubGroupDetail({
                         )}
                       </Text>
 
-                      <View
-                        style={[
-                          styles.statusDot,
-                          {
-                            backgroundColor:
-                              status.color,
-                          },
-                        ]}
-                      />
+                      <View style={styles.memberRightActions}>
+                        <View
+                          style={[
+                            styles.statusDot,
+                            {
+                              backgroundColor:
+                                status.color,
+                            },
+                          ]}
+                        />
+                        {isLeader && isAgent && !isMe && (
+                          <Pressable
+                            style={styles.removeBtn}
+                            onPress={() => handleRemoveMember(member.user_id, `Member ${member.payout_order || index + 1}`)}
+                          >
+                            <Text style={styles.removeBtnText}>Remove</Text>
+                          </Pressable>
+                        )}
+                      </View>
                     </View>
                   </View>
                 );
@@ -973,124 +958,7 @@ export function IqubGroupDetail({
           )}
         </View>
 
-        {/* ---------------------------------------------------------------- */}
-        {/* Group actions                                                    */}
-        {/* ---------------------------------------------------------------- */}
 
-        <View style={styles.groupActions}>
-          <Text
-            style={styles.groupActionsTitle}
-          >
-            Group Actions
-          </Text>
-
-          <View
-            style={styles.actionGrid}
-          >
-            <Pressable
-              style={({ pressed }) => [
-                styles.secondaryAction,
-                pressed &&
-                styles.actionPressed,
-              ]}
-              onPress={handleInviteLink}
-            >
-              <View
-                style={styles.secondaryActionIcon}
-              >
-                <HugeiconsIcon
-                  icon={SentIcon}
-                  size={19}
-                  color="#173B8F"
-                />
-              </View>
-
-              <View
-                style={
-                  styles.secondaryActionTextWrap
-                }
-              >
-                <Text
-                  style={
-                    styles.secondaryActionTitle
-                  }
-                >
-                  Invite Link
-                </Text>
-
-                <Text
-                  style={
-                    styles.secondaryActionSubtitle
-                  }
-                >
-                  Share join code
-                </Text>
-              </View>
-
-              <HugeiconsIcon
-                icon={ArrowRight01Icon}
-                size={17}
-                color="#CBD5E1"
-              />
-            </Pressable>
-
-            {isLeader && (
-              <Pressable
-                style={({ pressed }) => [
-                  styles.secondaryAction,
-                  pressed &&
-                  styles.actionPressed,
-                ]}
-                onPress={() =>
-                  setInviteModalVisible(
-                    true
-                  )
-                }
-              >
-                <View
-                  style={[
-                    styles.secondaryActionIcon,
-                    styles.secondaryActionIconDark,
-                  ]}
-                >
-                  <HugeiconsIcon
-                    icon={UserGroupIcon}
-                    size={19}
-                    color="#334155"
-                  />
-                </View>
-
-                <View
-                  style={
-                    styles.secondaryActionTextWrap
-                  }
-                >
-                  <Text
-                    style={
-                      styles.secondaryActionTitle
-                    }
-                  >
-                    Add Member
-                  </Text>
-
-                  <Text
-                    style={
-                      styles.secondaryActionSubtitle
-                    }
-                  >
-                    Invite by phone
-                  </Text>
-                </View>
-
-                <HugeiconsIcon
-                  icon={ArrowRight01Icon}
-                  size={17}
-                  color="#CBD5E1"
-                />
-              </Pressable>
-            )}
-          </View>
-        </View>
 
         <View style={styles.bottomSpace} />
       </ScrollView>
@@ -1099,85 +967,87 @@ export function IqubGroupDetail({
       {/* Fixed contribution bar                                            */}
       {/* ================================================================== */}
 
-      <View style={styles.bottomBar}>
-        <Pressable
-          style={({ pressed }) => [
-            styles.contributeButton,
+      {isMember && (
+        <View style={styles.bottomBar}>
+          <Pressable
+            style={({ pressed }) => [
+              styles.contributeButton,
 
-            !hasCycle &&
-            styles.contributeButtonDisabled,
+              !hasCycle &&
+              styles.contributeButtonDisabled,
 
-            contributing &&
-            styles.contributeButtonDisabled,
+              contributing &&
+              styles.contributeButtonDisabled,
 
-            pressed &&
-            hasCycle &&
-            !contributing &&
-            styles.actionPressed,
-          ]}
-          onPress={handleContribute}
-          disabled={
-            contributing || !hasCycle
-          }
-        >
-          {contributing ? (
-            <ActivityIndicator
-              color="#FFFFFF"
-              size="small"
-            />
-          ) : (
-            <>
-              <View
-                style={
-                  styles.contributeIcon
-                }
-              >
-                <HugeiconsIcon
-                  icon={LockPasswordIcon}
-                  size={18}
-                  color="#FFFFFF"
-                />
-              </View>
-
-              <View
-                style={
-                  styles.contributeTextWrap
-                }
-              >
-                <Text
+              pressed &&
+              hasCycle &&
+              !contributing &&
+              styles.actionPressed,
+            ]}
+            onPress={handleContribute}
+            disabled={
+              contributing || !hasCycle
+            }
+          >
+            {contributing ? (
+              <ActivityIndicator
+                color="#FFFFFF"
+                size="small"
+              />
+            ) : (
+              <>
+                <View
                   style={
-                    styles.contributeTitle
+                    styles.contributeIcon
                   }
                 >
-                  {hasCycle
-                    ? "Contribute Now"
-                    : "Cycle Not Started"}
-                </Text>
+                  <HugeiconsIcon
+                    icon={LockPasswordIcon}
+                    size={18}
+                    color="#FFFFFF"
+                  />
+                </View>
 
-                <Text
+                <View
                   style={
-                    styles.contributeSubtitle
+                    styles.contributeTextWrap
                   }
                 >
-                  {hasCycle
-                    ? `${formatETBFromMinor(
-                      group.cycle_minor
-                    )} • Secure with PIN`
-                    : "You'll be able to contribute when it opens"}
-                </Text>
-              </View>
+                  <Text
+                    style={
+                      styles.contributeTitle
+                    }
+                  >
+                    {hasCycle
+                      ? "Contribute Now"
+                      : "Cycle Not Started"}
+                  </Text>
 
-              {hasCycle && (
-                <HugeiconsIcon
-                  icon={ArrowRight01Icon}
-                  size={20}
-                  color="#FFFFFF"
-                />
-              )}
-            </>
-          )}
-        </Pressable>
-      </View>
+                  <Text
+                    style={
+                      styles.contributeSubtitle
+                    }
+                  >
+                    {hasCycle
+                      ? `${formatETBFromMinor(
+                        group.cycle_minor
+                      )} • Secure with PIN`
+                      : "You'll be able to contribute when it opens"}
+                  </Text>
+                </View>
+
+                {hasCycle && (
+                  <HugeiconsIcon
+                    icon={ArrowRight01Icon}
+                    size={20}
+                    color="#FFFFFF"
+                  />
+                )}
+              </>
+            )}
+          </Pressable>
+        </View>
+      )}
 
       {/* ================================================================== */}
       {/* Add member modal                                                   */}
@@ -1255,20 +1125,10 @@ export function IqubGroupDetail({
 
             {/* Input */}
 
-            <Text
-              style={styles.inputLabel}
-            >
-              PHONE NUMBER
-            </Text>
-
-            <TextInput
-              style={styles.input}
-              placeholder="+251 911 223 344"
-              placeholderTextColor="#94A3B8"
+            <PhoneInput
+              label="PHONE NUMBER"
               value={invitePhone}
               onChangeText={setInvitePhone}
-              keyboardType="phone-pad"
-              autoCapitalize="none"
               autoFocus
             />
 
@@ -1453,6 +1313,43 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     justifyContent: "space-between",
     zIndex: 1,
+  },
+
+  heroMetricsGrid: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 12,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    justifyContent: "space-between",
+  },
+
+  heroMetricItem: {
+    flex: 1,
+    alignItems: "center",
+  },
+
+  heroMetricLabel: {
+    fontSize: 8,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+    color: "#64748B",
+    marginBottom: 2,
+  },
+
+  heroMetricValue: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+
+  heroMetricDivider: {
+    width: 1,
+    height: 24,
+    backgroundColor: "#E2E8F0",
   },
 
   heroIdentity: {
@@ -1908,10 +1805,29 @@ const styles = StyleSheet.create({
   },
 
   statusDot: {
-    width: 5,
-    height: 5,
+    width: 6,
+    height: 6,
     borderRadius: 3,
-    marginTop: 5,
+  },
+
+  memberRightActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 4,
+  },
+
+  removeBtn: {
+    backgroundColor: "#FEE2E2",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+
+  removeBtnText: {
+    color: "#DC2626",
+    fontSize: 10,
+    fontWeight: "600",
   },
 
   /* ------------------------------------------------------------------------ */
@@ -2222,5 +2138,127 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
     color: "#FFFFFF",
+  },
+
+  agentCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    padding: 12,
+    marginBottom: 14,
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 5,
+    elevation: 2,
+  },
+
+  agentCardHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
+
+  agentBadgeContainer: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+  },
+
+  agentBadgeText: {
+    fontSize: 8,
+    fontWeight: "800",
+    letterSpacing: 0.7,
+    color: "#173B8F",
+  },
+
+  agentSubHeader: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#64748B",
+  },
+
+  agentCompactMetricsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: "#F1F5F9",
+    justifyContent: "space-between",
+  },
+
+  agentCompactMetric: {
+    flex: 1,
+    alignItems: "center",
+  },
+
+  agentMetricLabel: {
+    fontSize: 8,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+    color: "#64748B",
+    marginBottom: 2,
+  },
+
+  agentMetricValue: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+
+  agentMetricDivider: {
+    width: 1,
+    height: 20,
+    backgroundColor: "#E2E8F0",
+  },
+
+  agentActionRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+
+  agentPrimaryAction: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: "#173B8F",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+
+  agentPrimaryActionText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+
+  agentSecondaryAction: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: "#F1F5F9",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+
+  agentSecondaryActionText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#173B8F",
   },
 });

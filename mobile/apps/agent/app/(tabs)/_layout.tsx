@@ -92,6 +92,7 @@ export default function TabLayout() {
       <Tabs.Screen name="sync-progress" options={{ href: null }} />
       <Tabs.Screen name="float"   options={{ href: null }} />
       <Tabs.Screen name="onboard" options={{ href: null }} />
+      <Tabs.Screen name="withdraw" options={{ href: null }} />
     </Tabs>
   );
 }

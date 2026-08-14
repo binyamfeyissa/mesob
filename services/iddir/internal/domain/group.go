@@ -31,3 +31,11 @@ type Claim struct {
 	TransactionID *uuid.UUID
 	CreatedAt     time.Time
 }
+
+type IddirMembership struct {
+	ID             uuid.UUID
+	GroupID        uuid.UUID
+	UserID         uuid.UUID
+	CoverageStatus string
+	JoinedAt       time.Time
+}

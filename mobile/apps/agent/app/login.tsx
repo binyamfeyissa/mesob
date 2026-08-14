@@ -4,6 +4,6 @@ import { AuthScreen } from "../src/screens/AuthScreen";
 export default function LoginScreen() {
   const router = useRouter();
   return (
-    <AuthScreen onAuthenticated={() => router.replace("/(tabs)/float")} />
+    <AuthScreen onAuthenticated={() => router.replace("/(tabs)/home")} />
   );
 }

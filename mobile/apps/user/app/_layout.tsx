@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { ActivityIndicator, View, StyleSheet } from "react-native";
-import { Slot, useRouter, useSegments } from "expo-router";
+import { Slot, useRouter, useSegments, useRootNavigationState } from "expo-router";
 import { useFonts } from "expo-font";
 import { Text, TextInput } from "react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -49,8 +49,10 @@ function AuthGuard() {
   const { isReady: isOnboardingReady, hasOnboarded, hydrate: hydrateOnboarding } = useOnboardingStore();
   const router = useRouter();
   const segments = useSegments();
+  const rootNavigationState = useRootNavigationState();
 
   useEffect(() => {
+    if (!rootNavigationState?.key) return;
     if (!isOnboardingReady) { hydrateOnboarding(); return; }
     if (!isAuthReady) { hydrateAuth(); return; }
 
@@ -70,17 +72,20 @@ function AuthGuard() {
     } else if (isAuthenticated && !inTabsGroup && segments[0] !== undefined) {
       router.replace("/(tabs)");
     }
-  }, [isAuthenticated, isAuthReady, hasOnboarded, isOnboardingReady, segments]);
+  }, [isAuthenticated, isAuthReady, hasOnboarded, isOnboardingReady, segments, rootNavigationState?.key]);
 
-  if (!isAuthReady || !isOnboardingReady) {
-    return (
-      <View style={styles.splash}>
-        <ActivityIndicator color="#1B4FDE" size="large" />
-      </View>
-    );
-  }
+  const isReady = isAuthReady && isOnboardingReady;
 
-  return <Slot />;
+  return (
+    <View style={{ flex: 1 }}>
+      <Slot />
+      {!isReady && (
+        <View style={[StyleSheet.absoluteFill, styles.splash]}>
+          <ActivityIndicator color="#1B4FDE" size="large" />
+        </View>
+      )}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

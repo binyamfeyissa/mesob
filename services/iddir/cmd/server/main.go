@@ -34,10 +34,9 @@ func main() {
 		log.Info().Msg("postgres connected")
 		defer pool.Close()
 	}
-
-	var groupRepo *postgres.GroupRepo
-	var claimRepo *postgres.ClaimRepo
-	var membershipRepo *postgres.MembershipRepo
+	var groupRepo app.GroupRepository
+	var claimRepo app.ClaimRepository
+	var membershipRepo app.MembershipRepository
 	if pool != nil {
 		groupRepo = &postgres.GroupRepo{DB: pool}
 		claimRepo = &postgres.ClaimRepo{DB: pool}

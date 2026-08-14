@@ -19,19 +19,22 @@ import {
 } from "@hugeicons/core-free-icons";
 import { generateCaptureKey } from "../../sync/idempotency";
 import { operationQueue } from "../../sync/queue";
-import { apiFetch, getAccessToken } from "../../api/client";
 import { colors } from "../../theme/tokens";
+import { sanitizeEthiopianPhone, toFullMsisdn } from "../../components/PhoneInput";
+import { apiFetch, ApiError, getAccessToken } from "../../api/client";
 
 export function CashOutForm() {
   const [msisdn, setMsisdn] = useState("");
   const [amountETB, setAmountETB] = useState("");
+  const [authCode, setAuthCode] = useState("");
   const [loading, setLoading] = useState(false);
 
   const parsedAmount = parseFloat(amountETB) || 0;
 
   const handleSubmit = async () => {
-    if (!msisdn || isNaN(parsedAmount) || parsedAmount <= 0) {
-      Alert.alert("Invalid input", "Enter a valid customer phone number and amount.");
+    const fullMsisdn = toFullMsisdn(msisdn);
+    if (!fullMsisdn || fullMsisdn.length < 13 || isNaN(parsedAmount) || parsedAmount <= 0 || !authCode) {
+      Alert.alert("Invalid input", "Enter a valid 9-digit phone number, amount, and authorization code.");
       return;
     }
     setLoading(true);
@@ -44,33 +47,45 @@ export function CashOutForm() {
           method: "POST",
           headers: { "Idempotency-Key": captureKey },
           body: JSON.stringify({
-            customer_msisdn: msisdn,
+            user_msisdn: fullMsisdn,
             amount_minor: amountMinor,
-            idempotency_key: captureKey,
+            authorisation_code: authCode,
+            captured_at: new Date().toISOString(),
           }),
         });
-        Alert.alert("Success", `Cash-out of ${parsedAmount.toLocaleString("en-US")} ETB for ${msisdn} completed.`);
+        Alert.alert("Success", `Cash-out of ${parsedAmount.toLocaleString("en-US")} ETB for ${fullMsisdn} completed.`);
       } else {
         operationQueue.enqueue({
           id: captureKey,
           type: "CASH_OUT",
-          payload: { customer_msisdn: msisdn, amount_minor: amountMinor },
+          payload: { user_msisdn: fullMsisdn, amount_minor: amountMinor, authorisation_code: authCode },
           capturedAt: new Date().toISOString(),
         });
-        Alert.alert("Saved Offline", `Cash-out for ${msisdn} saved. Sync when back online.`);
+        Alert.alert("Saved Offline", `Cash-out for ${fullMsisdn} saved. Sync when back online.`);
       }
       setMsisdn("");
       setAmountETB("");
-    } catch (e: unknown) {
-      operationQueue.enqueue({
-        id: captureKey,
-        type: "CASH_OUT",
-        payload: { customer_msisdn: msisdn, amount_minor: amountMinor },
-        capturedAt: new Date().toISOString(),
-      });
-      Alert.alert("Saved Offline", `Couldn't reach server. Cash-out saved for sync.`);
-      setMsisdn("");
-      setAmountETB("");
+      setAuthCode("");
+    } catch (e: any) {
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+        // Business logic failure from server (e.g. 422 USER_NOT_FOUND)
+        // Show clean error message and DO NOT enqueue for offline sync!
+        const rawMsg = e.message || "Transaction failed";
+        const cleanMsg = rawMsg.includes(":") ? rawMsg.split(":").slice(1).join(":").trim() : rawMsg;
+        Alert.alert("Cash Out Failed", cleanMsg || rawMsg);
+      } else {
+        // True network drop or offline failure
+        operationQueue.enqueue({
+          id: captureKey,
+          type: "CASH_OUT",
+          payload: { user_msisdn: fullMsisdn, amount_minor: amountMinor, authorisation_code: authCode },
+          capturedAt: new Date().toISOString(),
+        });
+        Alert.alert("Saved Offline", `Couldn't reach server. Cash-out saved for sync.`);
+        setMsisdn("");
+        setAmountETB("");
+        setAuthCode("");
+      }
     } finally {
       setLoading(false);
     }
@@ -113,10 +128,11 @@ export function CashOutForm() {
           <TextInput
             style={styles.phoneInput}
             value={msisdn}
-            onChangeText={setMsisdn}
+            onChangeText={(val) => setMsisdn(sanitizeEthiopianPhone(val))}
             keyboardType="phone-pad"
             placeholder="911 223 344"
             placeholderTextColor="#94A3B8"
+            maxLength={11}
             accessibilityLabel="Customer phone number"
           />
           <HugeiconsIcon icon={SmartPhone01Icon} size={20} color="#64748B" />
@@ -162,6 +178,23 @@ export function CashOutForm() {
               </Text>
             </TouchableOpacity>
           ))}
+        </View>
+      </View>
+
+      {/* Authorisation Code Card */}
+      <View style={styles.card}>
+        <Text style={styles.cardLabel}>AUTHORISATION CODE</Text>
+        <View style={styles.phoneInputRow}>
+          <TextInput
+            style={styles.phoneInput}
+            value={authCode}
+            onChangeText={setAuthCode}
+            keyboardType="number-pad"
+            placeholder="123456"
+            placeholderTextColor="#94A3B8"
+            accessibilityLabel="Authorisation code"
+          />
+          <HugeiconsIcon icon={Shield01Icon} size={20} color="#64748B" />
         </View>
       </View>
 

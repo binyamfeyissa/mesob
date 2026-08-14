@@ -83,7 +83,8 @@ export function IddirDashboard({
       case "Active":
         return groups.filter(
           (group) =>
-            group.coverage_status === "ACTIVE"
+            group.coverage_status === "ACTIVE" ||
+            group.coverage_status === "FACILITATOR"
         );
 
       case "Payment Due":
@@ -119,7 +120,8 @@ export function IddirDashboard({
   const activeGroupsCount = useMemo(() => {
     return groups.filter(
       (group) =>
-        group.coverage_status === "ACTIVE"
+        group.coverage_status === "ACTIVE" ||
+        group.coverage_status === "FACILITATOR"
     ).length;
   }, [groups]);
 

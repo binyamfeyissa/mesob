@@ -54,14 +54,14 @@ export function AgentCommunityScreen() {
       mode.tag === "iqub-list"
         ? "Iqub (Rotating Savings)"
         : mode.tag === "iddir-list"
-        ? "Iddir (Social Insurance)"
-        : mode.tag === "create-iqub"
-        ? "Create Iqub Group"
-        : mode.tag === "create-iddir"
-        ? "Create Iddir Group"
-        : mode.tag === "iqub-detail"
-        ? mode.group.name
-        : mode.group.name;
+          ? "Iddir (Social Insurance)"
+          : mode.tag === "create-iqub"
+            ? "Create Iqub Group"
+            : mode.tag === "create-iddir"
+              ? "Create Iddir Group"
+              : mode.tag === "iqub-detail"
+                ? mode.group.name
+                : mode.group.name;
 
     return (
       <View style={styles.root}>
@@ -98,13 +98,10 @@ export function AgentCommunityScreen() {
             />
           )}
           {mode.tag === "iddir-list" && (
-            <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 }}>
-              <View style={styles.card}>
-                <IddirGroupList
-                  onSelect={(group) => setMode({ tag: "iddir-detail", group })}
-                />
-              </View>
-            </ScrollView>
+            <IddirGroupList
+              onSelect={(group) => setMode({ tag: "iddir-detail", group })}
+              onCreate={() => setMode({ tag: "create-iddir" })}
+            />
           )}
           {mode.tag === "create-iqub" && <CreateIqubForm onDone={goIqubList} />}
           {mode.tag === "create-iddir" && <CreateIddirForm onDone={goIddirList} />}
@@ -159,7 +156,6 @@ export function AgentCommunityScreen() {
       >
         {/* Welcome Section */}
         <View style={styles.welcomeSection}>
-          <Text style={styles.welcomeTitle}>Community Hub</Text>
           <Text style={styles.welcomeSubtitle}>
             Manage community savings pools and social support groups.
           </Text>

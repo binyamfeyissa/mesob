@@ -39,9 +39,9 @@ func main() {
 	ledgerPool, _ := pgxpool.New(ctx, cfg.LedgerDBURL)
 	if ledgerPool != nil { defer ledgerPool.Close() }
 
-	var configRepo *postgres.ConfigRepo
-	var flagRepo *postgres.FlagRepo
-	var auditRepo *postgres.AuditRepo
+	var configRepo app.ConfigRepository
+	var flagRepo app.FeatureFlagRepository
+	var auditRepo app.AuditRepository
 	if pool != nil {
 		configRepo = &postgres.ConfigRepo{DB: pool}
 		flagRepo = &postgres.FlagRepo{DB: pool}

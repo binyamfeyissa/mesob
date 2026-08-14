@@ -86,3 +86,8 @@ func (r *MembershipRepo) ListByGroup(ctx context.Context, groupID uuid.UUID) ([]
 	}
 	return memberships, rows.Err()
 }
+
+func (r *MembershipRepo) Remove(ctx context.Context, groupID, userID uuid.UUID) error {
+	_, err := r.DB.Exec(ctx, "DELETE FROM iqub_memberships WHERE group_id = $1 AND user_id = $2", groupID, userID)
+	return err
+}

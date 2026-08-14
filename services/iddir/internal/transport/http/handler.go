@@ -28,10 +28,14 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("POST /iddir/groups/{id}/claims", h.FileClaim_)
 	mux.HandleFunc("GET /iddir/groups/{id}/claims", h.ListClaims)
 	mux.HandleFunc("GET /iddir/groups/{id}/claims/{claimId}", h.GetClaim)
+	
+	mux.HandleFunc("GET /iddir/groups/{id}/members", h.ListMembers)
+	mux.HandleFunc("POST /iddir/groups/{id}/members/agent-add", h.AgentAddMember)
+	mux.HandleFunc("DELETE /iddir/groups/{id}/members/agent-remove", h.AgentRemoveMember)
 }
 
 func (h *Handler) ListGroups(w http.ResponseWriter, r *http.Request) {
-	userID := subFromBearer(r)
+	userID, _ := authFromBearer(r)
 	if h.PayPremium == nil || h.PayPremium.Groups == nil {
 		kitresp.Success(w, http.StatusOK, []any{}, meta(r))
 		return
@@ -52,14 +56,15 @@ func (h *Handler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 		Name         string `json:"name"`
 		Description  string `json:"description"`
 		PremiumMinor int64  `json:"premium_minor"`
-		Frequency    string `json:"frequency"`
-		BenefitMinor int64  `json:"benefit_minor"`
+		Frequency      string `json:"frequency"`
+		BenefitMinor   int64  `json:"benefit_minor"`
+		WillContribute bool   `json:"will_contribute"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
 		return
 	}
-	leaderID := subFromBearer(r)
+	leaderID, role := authFromBearer(r)
 	id, _ := uuid.NewV7()
 	group := &domain.IddirGroup{
 		ID:           id,
@@ -78,9 +83,12 @@ func (h *Handler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Auto-enroll the leader as the first member
+	// Auto-enroll the leader as the first member unless agent opted out
 	if h.Memberships != nil {
-		_ = h.Memberships.Save(r.Context(), id, leaderID) // non-fatal
+		skipEnroll := role == "AGENT" && !req.WillContribute
+		if !skipEnroll {
+			_ = h.Memberships.Save(r.Context(), id, leaderID) // non-fatal
+		}
 	}
 	kitresp.Success(w, http.StatusCreated, map[string]any{
 		"group_id": id.String(),
@@ -132,7 +140,7 @@ func (h *Handler) ListClaims(w http.ResponseWriter, r *http.Request) {
 		kitresp.Success(w, http.StatusOK, []any{}, meta(r))
 		return
 	}
-	memberID := subFromBearer(r)
+	memberID, _ := authFromBearer(r)
 	claims, err := h.FileClaim.Claims.ListByGroupAndMember(r.Context(), groupID, memberID)
 	if err != nil {
 		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
@@ -162,7 +170,7 @@ func (h *Handler) PayPremium_(w http.ResponseWriter, r *http.Request) {
 		kitresp.Err(w, http.StatusBadRequest, "MISSING_IDEMPOTENCY_KEY", "idempotency_key required", meta(r))
 		return
 	}
-	memberID := subFromBearer(r)
+	memberID, _ := authFromBearer(r)
 	out, err := h.PayPremium.Execute(r.Context(), app.PayPremiumInput{
 		GroupID:        groupID,
 		MemberID:       memberID,
@@ -188,7 +196,7 @@ func (h *Handler) FileClaim_(w http.ResponseWriter, r *http.Request) {
 		EvidenceRef string `json:"evidence_ref"`
 	}
 	json.NewDecoder(r.Body).Decode(&req)
-	memberID := subFromBearer(r)
+	memberID, _ := authFromBearer(r)
 	out, err := h.FileClaim.Execute(r.Context(), app.FileClaimInput{
 		GroupID:     groupID,
 		MemberID:    memberID,
@@ -238,26 +246,174 @@ func mapError(w http.ResponseWriter, r *http.Request, err error) {
 	kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
 }
 
-func subFromBearer(r *http.Request) uuid.UUID {
+func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {
+	groupID, err := uuid.FromString(r.PathValue("id"))
+	if err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid group id", meta(r))
+		return
+	}
+	if h.Memberships == nil {
+		kitresp.Success(w, http.StatusOK, map[string]any{"data": []any{}}, meta(r))
+		return
+	}
+	memberships, err := h.Memberships.ListByGroup(r.Context(), groupID)
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
+	}
+	
+	rows := make([]map[string]any, 0, len(memberships))
+	for _, m := range memberships {
+		rows = append(rows, map[string]any{
+			"user_id":   m.UserID.String(),
+			"joined_at": m.JoinedAt.Format(time.RFC3339),
+		})
+	}
+	kitresp.Success(w, http.StatusOK, map[string]any{
+		"data": rows,
+	}, meta(r))
+}
+
+func (h *Handler) AgentAddMember(w http.ResponseWriter, r *http.Request) {
+	groupID, err := uuid.FromString(r.PathValue("id"))
+	if err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid group id", meta(r))
+		return
+	}
+	callerID, role := authFromBearer(r)
+	if role != "AGENT" {
+		kitresp.Err(w, http.StatusForbidden, "FORBIDDEN", "only agents can perform this action", meta(r))
+		return
+	}
+	var req struct {
+		UserID string `json:"user_id"`
+		Msisdn string `json:"msisdn"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
+		return
+	}
+	var targetUserID uuid.UUID
+	if req.UserID != "" {
+		targetUserID, err = uuid.FromString(req.UserID)
+		if err != nil {
+			kitresp.Err(w, http.StatusBadRequest, "INVALID_USER_ID", "invalid user id", meta(r))
+			return
+		}
+	} else if req.Msisdn != "" {
+		targetUserID = uuid.NewV5(uuid.NamespaceURL, "msisdn:"+req.Msisdn)
+	} else {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", "user_id or msisdn required", meta(r))
+		return
+	}
+	
+	if h.PayPremium == nil || h.PayPremium.Groups == nil {
+		kitresp.Err(w, http.StatusServiceUnavailable, "GROUP_UNAVAILABLE", "group repo not configured", meta(r))
+		return
+	}
+	
+	group, err := h.PayPremium.Groups.FindByID(r.Context(), groupID)
+	if err != nil {
+		kitresp.Err(w, http.StatusNotFound, "NOT_FOUND", "group not found", meta(r))
+		return
+	}
+	
+	if group.LeaderID != callerID {
+		kitresp.Err(w, http.StatusForbidden, "FORBIDDEN", "only the creator agent can add members directly", meta(r))
+		return
+	}
+	
+	if h.Memberships == nil {
+		kitresp.Err(w, http.StatusServiceUnavailable, "MEMBERSHIP_UNAVAILABLE", "membership repo not configured", meta(r))
+		return
+	}
+	
+	if err := h.Memberships.Save(r.Context(), groupID, targetUserID); err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
+	}
+	
+	kitresp.Success(w, http.StatusCreated, map[string]string{
+		"status": "ADDED",
+	}, meta(r))
+}
+
+func (h *Handler) AgentRemoveMember(w http.ResponseWriter, r *http.Request) {
+	groupID, err := uuid.FromString(r.PathValue("id"))
+	if err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid group id", meta(r))
+		return
+	}
+	callerID, role := authFromBearer(r)
+	if role != "AGENT" {
+		kitresp.Err(w, http.StatusForbidden, "FORBIDDEN", "only agents can perform this action", meta(r))
+		return
+	}
+	var req struct {
+		UserID string `json:"user_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
+		return
+	}
+	targetUserID, err := uuid.FromString(req.UserID)
+	if err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_USER_ID", "invalid user id", meta(r))
+		return
+	}
+	
+	if h.PayPremium == nil || h.PayPremium.Groups == nil {
+		kitresp.Err(w, http.StatusServiceUnavailable, "GROUP_UNAVAILABLE", "group repo not configured", meta(r))
+		return
+	}
+	
+	group, err := h.PayPremium.Groups.FindByID(r.Context(), groupID)
+	if err != nil {
+		kitresp.Err(w, http.StatusNotFound, "NOT_FOUND", "group not found", meta(r))
+		return
+	}
+	
+	if group.LeaderID != callerID {
+		kitresp.Err(w, http.StatusForbidden, "FORBIDDEN", "only the creator agent can remove members directly", meta(r))
+		return
+	}
+	
+	if h.Memberships == nil {
+		kitresp.Err(w, http.StatusServiceUnavailable, "MEMBERSHIP_UNAVAILABLE", "membership repo not configured", meta(r))
+		return
+	}
+	
+	if err := h.Memberships.Remove(r.Context(), groupID, targetUserID); err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
+	}
+	
+	kitresp.Success(w, http.StatusOK, map[string]string{
+		"status": "REMOVED",
+	}, meta(r))
+}
+
+func authFromBearer(r *http.Request) (uuid.UUID, string) {
 	auth := r.Header.Get("Authorization")
 	if !strings.HasPrefix(auth, "Bearer ") {
-		return uuid.Nil
+		return uuid.Nil, ""
 	}
 	parts := strings.Split(strings.TrimPrefix(auth, "Bearer "), ".")
 	if len(parts) != 3 {
-		return uuid.Nil
+		return uuid.Nil, ""
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return uuid.Nil
+		return uuid.Nil, ""
 	}
 	var claims map[string]any
 	if err := json.Unmarshal(payload, &claims); err != nil {
-		return uuid.Nil
+		return uuid.Nil, ""
 	}
 	sub, _ := claims["sub"].(string)
 	id, _ := uuid.FromString(sub)
-	return id
+	role, _ := claims["role"].(string)
+	return id, role
 }
 
 func meta(r *http.Request) kitresp.MetaBlock {

@@ -14,7 +14,9 @@ type GroupRepository interface {
 
 type MembershipRepository interface {
 	Save(ctx context.Context, groupID, userID uuid.UUID) error
+	Remove(ctx context.Context, groupID, userID uuid.UUID) error
 	CountByGroup(ctx context.Context, groupID uuid.UUID) (int, error)
+	ListByGroup(ctx context.Context, groupID uuid.UUID) ([]domain.IddirMembership, error)
 }
 
 type GroupWithCoverage struct {

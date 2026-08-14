@@ -55,8 +55,8 @@ export function OperationsScreen() {
       mode === "cashin"
         ? "Cash In Deposit"
         : mode === "cashout"
-        ? "Cash Out Withdrawal"
-        : "Agent Onboarding";
+          ? "Cash Out Withdrawal"
+          : "Agent Onboarding";
 
     return (
       <View style={styles.root}>
@@ -106,18 +106,10 @@ export function OperationsScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Float Balance Hero Card */}
-        <View style={styles.heroWrapper}>
-          <FloatHeroCard
-            floatMinor={floatMinor}
-            limitMinor={limitMinor}
-            agentStatus={status}
-            isLoading={floatLoading}
-          />
-        </View>
+
 
         {/* Section Heading */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Perform Operation</Text>
           <Text style={styles.sectionSubtitle}>
             Select a cash desk operation to serve customer.
           </Text>

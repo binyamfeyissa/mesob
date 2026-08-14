@@ -3,6 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert } from "reac
 import { apiFetch } from "../../api/client";
 import { generateCaptureKey } from "../../sync/idempotency";
 import { verifyPin } from "../../utils/pin";
+import { PhoneInput, toFullMsisdn } from "../../components/PhoneInput";
 
 export function P2PForm() {
   const [toMsisdn, setToMsisdn] = useState("");
@@ -13,8 +14,9 @@ export function P2PForm() {
 
   const handleSend = async () => {
     const amount = parseFloat(amountETB);
-    if (!toMsisdn || isNaN(amount) || amount <= 0 || !pin) {
-      Alert.alert("Fill in all fields including your PIN");
+    const fullMsisdn = toFullMsisdn(toMsisdn);
+    if (!fullMsisdn || fullMsisdn.length < 13 || isNaN(amount) || amount <= 0 || !pin) {
+      Alert.alert("Fill in all fields including valid 9-digit recipient phone number and PIN");
       return;
     }
     const pinOk = await verifyPin(pin);
@@ -31,14 +33,14 @@ export function P2PForm() {
           method: "POST",
           headers: { "Idempotency-Key": idempotencyKey },
           body: JSON.stringify({
-            to_msisdn: toMsisdn,
+            to_msisdn: fullMsisdn,
             amount_minor: Math.round(amount * 100),
             note,
             idempotency_key: idempotencyKey,
           }),
         }
       );
-      Alert.alert("Sent", `${amountETB} ETB sent to ${toMsisdn}.\nTxn: ${res.data.transaction_id}`);
+      Alert.alert("Sent", `${amountETB} ETB sent to ${fullMsisdn}.\nTxn: ${res.data.transaction_id}`);
       setToMsisdn(""); setAmountETB(""); setNote(""); setPin("");
     } catch (e: any) {
       Alert.alert("Transfer failed", e.message);
@@ -50,8 +52,7 @@ export function P2PForm() {
   return (
     <View style={styles.form}>
       <Text style={styles.title}>Send Money</Text>
-      <Text style={styles.label}>To (Phone Number)</Text>
-      <TextInput style={styles.input} value={toMsisdn} onChangeText={setToMsisdn} keyboardType="phone-pad" placeholder="+2519XXXXXXXX" accessibilityLabel="Recipient phone number" />
+      <PhoneInput label="To (Phone Number)" value={toMsisdn} onChangeText={setToMsisdn} />
       <Text style={styles.label}>Amount (ETB)</Text>
       <TextInput style={styles.input} value={amountETB} onChangeText={setAmountETB} keyboardType="decimal-pad" placeholder="0.00" accessibilityLabel="Amount in ETB" />
       <Text style={styles.label}>Note (optional)</Text>

@@ -15,6 +15,8 @@ interface LoginScreenProps {
   onRegister: () => void;
 }
 
+import { sanitizeEthiopianPhone } from "../../components/PhoneInput";
+
 const DEMO_ACCOUNTS = [
   { label: "User (T2)", msisdn: "+251911000005", pin: "111111" },
   { label: "Agent", msisdn: "+251911000004", pin: "111111" },
@@ -155,7 +157,7 @@ export function LoginScreen({ onSuccess, onRegister }: LoginScreenProps) {
                 <TextInput
                   style={styles.input}
                   value={inputMsisdn}
-                  onChangeText={setInputMsisdn}
+                  onChangeText={(val) => setInputMsisdn(sanitizeEthiopianPhone(val))}
                   keyboardType="phone-pad"
                   placeholder="9XX XXX XXX"
                   placeholderTextColor="#9CA3AF"

@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
+import { useAuthStore } from "../../lib/authStore";
 import { colors, spacing, radius, shadow } from "../../theme/tokens";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
@@ -25,6 +26,7 @@ interface CreateIqubPayload {
   frequency: "WEEKLY" | "BIWEEKLY" | "MONTHLY";
   member_limit: number;
   payout_order: "SEQUENTIAL" | "RANDOM";
+  will_contribute?: boolean;
 }
 
 async function createIqubGroup(payload: CreateIqubPayload): Promise<unknown> {
@@ -32,13 +34,15 @@ async function createIqubGroup(payload: CreateIqubPayload): Promise<unknown> {
 }
 
 interface Props {
-  onDone: () => void;
+  onDone: (groupId?: string) => void;
 }
-
-const TOTAL_STEPS = 6;
 
 export function CreateIqubForm({ onDone }: Props) {
   const [step, setStep] = useState(1);
+  const isAgent = useAuthStore((s) => s.user?.role === "AGENT");
+  const TOTAL_STEPS = isAgent ? 7 : 6;
+  const reviewStepNum = TOTAL_STEPS;
+  const willContributeStepNum = isAgent ? 6 : -1;
 
   // Form State
   const [name, setName] = useState("");
@@ -46,15 +50,17 @@ export function CreateIqubForm({ onDone }: Props) {
   const [amountETB, setAmountETB] = useState("");
   const [frequency, setFrequency] = useState<CreateIqubPayload["frequency"]>("MONTHLY");
   const [payoutOrder, setPayoutOrder] = useState<CreateIqubPayload["payout_order"]>("SEQUENTIAL");
+  const [willContribute, setWillContribute] = useState(true);
 
   const queryClient = useQueryClient();
 
   const { mutate, isPending } = useMutation({
     mutationFn: createIqubGroup,
-    onSuccess: () => {
+    onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ["iqub-groups"] });
+      const groupId = res?.data?.group_id || res?.group_id;
       Alert.alert("Success", `"${name}" Iqub created successfully!`, [
-        { text: "Done", onPress: onDone },
+        { text: "Done", onPress: () => onDone(groupId) },
       ]);
     },
     onError: (e: any) => {
@@ -79,7 +85,7 @@ export function CreateIqubForm({ onDone }: Props) {
       // Submit
       const amountCents = Math.round(parseFloat(amountETB) * 100);
       const members = parseInt(memberLimit, 10);
-      mutate({ name: name.trim(), cycle_minor: amountCents, frequency, member_limit: members, payout_order: payoutOrder });
+      mutate({ name: name.trim(), cycle_minor: amountCents, frequency, member_limit: members, payout_order: payoutOrder, will_contribute: willContribute });
     }
   };
 
@@ -221,7 +227,34 @@ export function CreateIqubForm({ onDone }: Props) {
             </View>
           </View>
         );
-      case 6:
+      case willContributeStepNum:
+        return (
+          <View style={styles.stepContainer}>
+            <Text style={styles.stepTitle}>Will You Contribute?</Text>
+            <Text style={styles.stepSubtitle}>As an agent, you can choose to only manage this group or participate as a member.</Text>
+            
+            <View style={styles.radioGroup}>
+              {[
+                { key: true, label: "Yes, I will contribute", desc: "I want to be a member and contribute." },
+                { key: false, label: "No, I am only managing", desc: "I will not be a member of this Iqub." },
+              ].map((opt) => {
+                const isActive = willContribute === opt.key;
+                return (
+                  <TouchableOpacity key={opt.key ? "yes" : "no"} style={[styles.radioCard, isActive && styles.radioCardActive]} onPress={() => setWillContribute(opt.key)}>
+                    <View style={styles.radioInfo}>
+                      <Text style={styles.radioLabel}>{opt.label}</Text>
+                      <Text style={styles.radioDesc}>{opt.desc}</Text>
+                    </View>
+                    <View style={[styles.radioDotOuter, isActive && styles.radioDotOuterActive]}>
+                      {isActive && <View style={styles.radioDotInner} />}
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        );
+      case reviewStepNum:
         const pool = (parseFloat(amountETB || "0") * parseInt(memberLimit || "0", 10)).toLocaleString();
         const amt = parseFloat(amountETB || "0").toLocaleString();
         

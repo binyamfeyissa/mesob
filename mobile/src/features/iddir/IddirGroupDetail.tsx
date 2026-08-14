@@ -2,19 +2,27 @@ import React, { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
+import { useAuthStore } from "../../lib/authStore";
 import { generateCaptureKey } from "../../sync/idempotency";
 import { FileClaimForm } from "./FileClaimForm";
+import { PhoneInput, toFullMsisdn } from "../../components/PhoneInput";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
+  Add01Icon,
+  Alert01Icon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
   Calendar03Icon,
@@ -22,10 +30,10 @@ import {
   Coins01Icon,
   File01Icon,
   Notification01Icon,
+  Share01Icon,
   Shield01Icon,
   UserGroupIcon,
   Wallet02Icon,
-  Alert01Icon,
 } from "@hugeicons/core-free-icons";
 import { colors, spacing, radius, shadow } from "../../theme/tokens";
 
@@ -53,7 +61,16 @@ interface Props {
   onBack: () => void;
 }
 
-type DetailTab = "overview" | "claims";
+interface MemberRow {
+  user_id: string;
+  msisdn?: string;
+  name?: string;
+  role?: string;
+  coverage_status?: string;
+  joined_at?: string;
+}
+
+type DetailTab = "overview" | "claims" | "members";
 
 const CLAIM_COLOR: Record<string, string> = {
   UNDER_REVIEW: colors.warning,
@@ -144,6 +161,16 @@ function getCoverageStatus(status: string) {
         background: "#FEF2F2",
         border: "#FECACA",
         icon: Alert01Icon,
+      };
+
+    case "FACILITATOR":
+      return {
+        label: "Facilitator (Non-Contributing)",
+        shortLabel: "Facilitator",
+        color: "#173B8F",
+        background: "#EFF6FF",
+        border: "#DBEAFE",
+        icon: CheckmarkCircle02Icon,
       };
 
     default:
@@ -251,6 +278,91 @@ export function IddirGroupDetail({
   /* ------------------------------------------------------------------------ */
   /* Status                                                                   */
   /* ------------------------------------------------------------------------ */
+
+  const { user } = useAuthStore();
+  const isAgent = user?.role === "AGENT";
+  const isMember = group.coverage_status && group.coverage_status !== "NONE";
+
+  const [inviteModalVisible, setInviteModalVisible] = useState(false);
+  const [invitePhone, setInvitePhone] = useState("");
+
+  /* ------------------------------------------------------------------------ */
+  /* Members                                                                  */
+  /* ------------------------------------------------------------------------ */
+
+  const {
+    data: membersData,
+    isLoading: membersLoading,
+  } = useQuery({
+    queryKey: ["iddir-members", group.group_id],
+    queryFn: () =>
+      apiFetch<{ data: MemberRow[] }>(
+        `/iddir/groups/${group.group_id}/members`
+      ),
+  });
+
+  const members = membersData?.data ?? [];
+
+  const addMemberMutation = useMutation({
+    mutationFn: (userMsisdn: string) =>
+      apiFetch(`/iddir/groups/${group.group_id}/members/agent-add`, {
+        method: "POST",
+        body: JSON.stringify({ msisdn: userMsisdn }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["iddir-members", group.group_id] });
+      queryClient.invalidateQueries({ queryKey: ["iddir-groups"] });
+      setInviteModalVisible(false);
+      setInvitePhone("");
+      Alert.alert("Success", "Member added to Iddir group!");
+    },
+    onError: (error: any) => {
+      Alert.alert("Failed", error?.message || "Could not add member to Iddir group.");
+    },
+  });
+
+  const removeMemberMutation = useMutation({
+    mutationFn: (targetUserId: string) =>
+      apiFetch(`/iddir/groups/${group.group_id}/members/agent-remove`, {
+        method: "POST",
+        body: JSON.stringify({ user_id: targetUserId }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["iddir-members", group.group_id] });
+      queryClient.invalidateQueries({ queryKey: ["iddir-groups"] });
+      Alert.alert("Removed", "Member removed from Iddir group.");
+    },
+    onError: (error: any) => {
+      Alert.alert("Failed", error?.message || "Could not remove member.");
+    },
+  });
+
+  async function handleInviteLink() {
+    const code = group.group_id;
+    try {
+      await Share.share({
+        message: `Join our Iddir Insurance Group "${group.name}" on Mesob Wallet! Group Code: ${code}`,
+      });
+    } catch (error) {
+      Alert.alert("Group Code", `Group Code: ${code}`);
+    }
+  }
+
+  function handleAddMemberSubmit() {
+    const fullMsisdn = toFullMsisdn(invitePhone);
+    if (!fullMsisdn || fullMsisdn.length < 13) {
+      Alert.alert("Phone Number Required", "Please enter a valid 9-digit Ethiopian phone number.");
+      return;
+    }
+    addMemberMutation.mutate(fullMsisdn);
+  }
+
+  function handleRemoveMember(targetUserId: string, label: string) {
+    Alert.alert("Remove Member", `Are you sure you want to remove ${label} from this group?`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Remove", style: "destructive", onPress: () => removeMemberMutation.mutate(targetUserId) },
+    ]);
+  }
 
   const status = getCoverageStatus(
     group.coverage_status
@@ -409,25 +521,18 @@ export function IddirGroupDetail({
               <View style={styles.heroIcon}>
                 <HugeiconsIcon
                   icon={Shield01Icon}
-                  size={28}
+                  size={24}
                   color="#173B8F"
                 />
               </View>
 
               <View style={styles.heroNameWrap}>
-                <Text
-                  style={styles.heroName}
-                  numberOfLines={2}
-                >
+                <Text style={styles.heroName} numberOfLines={1}>
                   {group.name}
                 </Text>
 
-                <Text
-                  style={styles.heroDescription}
-                  numberOfLines={2}
-                >
-                  {group.description ||
-                    "Community protection group"}
+                <Text style={styles.heroDescription} numberOfLines={1}>
+                  {group.description || "Community protection group"}
                 </Text>
               </View>
             </View>
@@ -436,208 +541,160 @@ export function IddirGroupDetail({
               style={[
                 styles.statusBadge,
                 {
-                  backgroundColor:
-                    status.background,
+                  backgroundColor: status.background,
                   borderColor: status.border,
                 },
               ]}
             >
               <HugeiconsIcon
                 icon={StatusIcon}
-                size={13}
+                size={12}
                 color={status.color}
               />
 
-              <Text
-                style={[
-                  styles.statusBadgeText,
-                  { color: status.color },
-                ]}
-              >
+              <Text style={[styles.statusBadgeText, { color: status.color }]}>
                 {status.shortLabel}
               </Text>
             </View>
           </View>
 
-          {/* -------------------------------------------------------------- */}
-          {/* Primary benefit                                                 */}
-          {/* -------------------------------------------------------------- */}
-
-          <View style={styles.benefitHero}>
-            <View style={styles.benefitHeroTop}>
-              <Text style={styles.benefitHeroLabel}>
-                MAXIMUM BENEFIT PAYOUT
-              </Text>
-
-              <View style={styles.benefitHeroIcon}>
-                <HugeiconsIcon
-                  icon={Shield01Icon}
-                  size={17}
-                  color="#173B8F"
-                />
-              </View>
-            </View>
-
-            <Text style={styles.benefitHeroAmount}>
-              {formatETB(
-                group.benefit_minor
-              )}
-            </Text>
-
-            <Text style={styles.benefitHeroSubtext}>
-              Available when your coverage is
-              active
-            </Text>
-          </View>
-
-          {/* -------------------------------------------------------------- */}
-          {/* Group stats                                                     */}
-          {/* -------------------------------------------------------------- */}
-
-          <View style={styles.statsGrid}>
-            <View style={styles.statItem}>
-              <View
-                style={[
-                  styles.statIcon,
-                  styles.blueStatIcon,
-                ]}
-              >
-                <HugeiconsIcon
-                  icon={UserGroupIcon}
-                  size={17}
-                  color="#173B8F"
-                />
-              </View>
-
-              <Text style={styles.statLabel}>
-                Members
-              </Text>
-
-              <Text style={styles.statValue}>
-                {group.total_members || 1}
+          {/* Key Metrics Row */}
+          <View style={styles.heroMetricsGrid}>
+            <View style={styles.heroMetricItem}>
+              <Text style={styles.heroMetricLabel}>MAX BENEFIT</Text>
+              <Text style={styles.heroMetricValue}>
+                {formatETB(group.benefit_minor)}
               </Text>
             </View>
 
-            <View style={styles.statDivider} />
+            <View style={styles.heroMetricDivider} />
 
-            <View style={styles.statItem}>
-              <View
-                style={[
-                  styles.statIcon,
-                  styles.goldStatIcon,
-                ]}
-              >
-                <HugeiconsIcon
-                  icon={Coins01Icon}
-                  size={17}
-                  color="#C88700"
-                />
-              </View>
-
-              <Text style={styles.statLabel}>
-                Contribution
-              </Text>
-
-              <Text style={styles.statValue}>
-                {formatETB(
-                  group.premium_minor
-                )}
+            <View style={styles.heroMetricItem}>
+              <Text style={styles.heroMetricLabel}>PREMIUM</Text>
+              <Text style={styles.heroMetricValue}>
+                {formatETB(group.premium_minor)}
               </Text>
             </View>
 
-            <View style={styles.statDivider} />
+            <View style={styles.heroMetricDivider} />
 
-            <View style={styles.statItem}>
-              <View
-                style={[
-                  styles.statIcon,
-                  styles.greenStatIcon,
-                ]}
-              >
-                <HugeiconsIcon
-                  icon={Calendar03Icon}
-                  size={17}
-                  color="#059669"
-                />
-              </View>
-
-              <Text style={styles.statLabel}>
-                Frequency
-              </Text>
-
-              <Text style={styles.statValue}>
-                {formatFrequency(
-                  group.frequency
-                )}
+            <View style={styles.heroMetricItem}>
+              <Text style={styles.heroMetricLabel}>FREQUENCY</Text>
+              <Text style={styles.heroMetricValue}>
+                {formatFrequency(group.frequency)}
               </Text>
             </View>
           </View>
 
-          {/* -------------------------------------------------------------- */}
-          {/* Actions                                                         */}
-          {/* -------------------------------------------------------------- */}
-
+          {/* Actions */}
           <View style={styles.actionsRow}>
-            <Pressable
-              style={({ pressed }) => [
-                styles.primaryAction,
-                payingPremium &&
-                styles.actionDisabled,
-                pressed &&
-                !payingPremium &&
-                styles.actionPressed,
-              ]}
-              onPress={handlePayPremium}
-              disabled={payingPremium}
-            >
-              {payingPremium ? (
-                <ActivityIndicator
-                  color="#FFFFFF"
-                  size="small"
-                />
-              ) : (
-                <>
-                  <HugeiconsIcon
-                    icon={Wallet02Icon}
-                    size={19}
-                    color="#FFFFFF"
-                  />
-
-                  <Text
-                    style={styles.primaryActionText}
-                  >
-                    Pay Premium
-                  </Text>
-                </>
-              )}
-            </Pressable>
+            {isMember && (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.primaryAction,
+                  payingPremium && styles.actionDisabled,
+                  pressed && !payingPremium && styles.actionPressed,
+                ]}
+                onPress={handlePayPremium}
+                disabled={payingPremium}
+              >
+                {payingPremium ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <>
+                    <HugeiconsIcon
+                      icon={Wallet02Icon}
+                      size={16}
+                      color="#FFFFFF"
+                    />
+                    <Text style={styles.primaryActionText}>Pay Premium</Text>
+                  </>
+                )}
+              </Pressable>
+            )}
 
             <Pressable
               style={({ pressed }) => [
                 styles.secondaryAction,
-                pressed &&
-                styles.actionPressed,
+                pressed && styles.actionPressed,
               ]}
-              onPress={() =>
-                setFilingClaim(true)
-              }
+              onPress={() => setFilingClaim(true)}
             >
               <HugeiconsIcon
                 icon={File01Icon}
-                size={19}
+                size={16}
                 color={colors.primary}
               />
-
-              <Text
-                style={
-                  styles.secondaryActionText
-                }
-              >
-                File Claim
-              </Text>
+              <Text style={styles.secondaryActionText}>File Claim</Text>
             </Pressable>
           </View>
         </View>
+
+        {/* ---------------------------------------------------------------- */}
+        {/* Agent Facilitator Control Hub                                    */}
+        {/* ---------------------------------------------------------------- */}
+
+        {isAgent && (
+          <View style={styles.agentCard}>
+            <View style={styles.agentCardHeaderRow}>
+              <View style={styles.agentBadgeContainer}>
+                <Text style={styles.agentBadgeText}>FACILITATOR HUB</Text>
+              </View>
+              <Text style={styles.agentSubHeader}>Insurance Management</Text>
+            </View>
+
+            <View style={styles.agentCompactMetricsRow}>
+              <View style={styles.agentCompactMetric}>
+                <Text style={styles.agentMetricLabel}>MEMBERS</Text>
+                <Text style={styles.agentMetricValue}>
+                  {group.total_members || 1} Active
+                </Text>
+              </View>
+
+              <View style={styles.agentMetricDivider} />
+
+              <View style={styles.agentCompactMetric}>
+                <Text style={styles.agentMetricLabel}>CLAIMS</Text>
+                <Text style={styles.agentMetricValue}>
+                  {claims.length} Claims
+                </Text>
+              </View>
+
+              <View style={styles.agentMetricDivider} />
+
+              <View style={styles.agentCompactMetric}>
+                <Text style={styles.agentMetricLabel}>STATUS</Text>
+                <Text style={styles.agentMetricValue}>
+                  {status.shortLabel}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.agentActionRow}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.agentPrimaryAction,
+                  pressed && styles.actionPressed,
+                ]}
+                onPress={() => setInviteModalVisible(true)}
+              >
+                <HugeiconsIcon icon={Add01Icon} size={16} color="#FFFFFF" />
+                <Text style={styles.agentPrimaryActionText}>Add Member</Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.agentSecondaryAction,
+                  pressed && styles.actionPressed,
+                ]}
+                onPress={handleInviteLink}
+              >
+                <HugeiconsIcon icon={Share01Icon} size={16} color="#173B8F" />
+                <Text style={styles.agentSecondaryActionText}>Share Code</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
 
         {/* ---------------------------------------------------------------- */}
         {/* Tabs                                                             */}
@@ -647,28 +704,19 @@ export function IddirGroupDetail({
           <Pressable
             style={[
               styles.tab,
-              activeTab === "overview" &&
-              styles.tabActive,
+              activeTab === "overview" && styles.tabActive,
             ]}
-            onPress={() =>
-              setActiveTab("overview")
-            }
+            onPress={() => setActiveTab("overview")}
           >
             <HugeiconsIcon
               icon={Shield01Icon}
               size={16}
-              color={
-                activeTab === "overview"
-                  ? colors.primary
-                  : "#94A3B8"
-              }
+              color={activeTab === "overview" ? colors.primary : "#94A3B8"}
             />
-
             <Text
               style={[
                 styles.tabText,
-                activeTab === "overview" &&
-                styles.tabTextActive,
+                activeTab === "overview" && styles.tabTextActive,
               ]}
             >
               Overview
@@ -678,52 +726,45 @@ export function IddirGroupDetail({
           <Pressable
             style={[
               styles.tab,
-              activeTab === "claims" &&
-              styles.tabActive,
+              activeTab === "claims" && styles.tabActive,
             ]}
-            onPress={() =>
-              setActiveTab("claims")
-            }
+            onPress={() => setActiveTab("claims")}
           >
             <HugeiconsIcon
               icon={File01Icon}
               size={16}
-              color={
-                activeTab === "claims"
-                  ? colors.primary
-                  : "#94A3B8"
-              }
+              color={activeTab === "claims" ? colors.primary : "#94A3B8"}
             />
-
             <Text
               style={[
                 styles.tabText,
-                activeTab === "claims" &&
-                styles.tabTextActive,
+                activeTab === "claims" && styles.tabTextActive,
               ]}
             >
-              Claims
+              Claims ({claims.length})
             </Text>
+          </Pressable>
 
-            {claims.length > 0 && (
-              <View
-                style={[
-                  styles.tabCount,
-                  activeTab === "claims" &&
-                  styles.tabCountActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.tabCountText,
-                    activeTab === "claims" &&
-                    styles.tabCountTextActive,
-                  ]}
-                >
-                  {claims.length}
-                </Text>
-              </View>
-            )}
+          <Pressable
+            style={[
+              styles.tab,
+              activeTab === "members" && styles.tabActive,
+            ]}
+            onPress={() => setActiveTab("members")}
+          >
+            <HugeiconsIcon
+              icon={UserGroupIcon}
+              size={16}
+              color={activeTab === "members" ? colors.primary : "#94A3B8"}
+            />
+            <Text
+              style={[
+                styles.tabText,
+                activeTab === "members" && styles.tabTextActive,
+              ]}
+            >
+              Members ({members.length || group.total_members || 1})
+            </Text>
           </Pressable>
         </View>
 
@@ -1198,8 +1239,180 @@ export function IddirGroupDetail({
           </View>
         )}
 
+        {/* ================================================================== */}
+        {/* MEMBERS                                                            */}
+        {/* ================================================================== */}
+
+        {activeTab === "members" && (
+          <View style={styles.contentSection}>
+            <View style={styles.sectionHeading}>
+              <View>
+                <Text style={styles.sectionTitle}>Enrolled Members</Text>
+                <Text style={styles.sectionSubtitle}>
+                  Members protected by this Iddir group
+                </Text>
+              </View>
+
+              {isAgent && (
+                <Pressable
+                  style={styles.addMemberHeaderBtn}
+                  onPress={() => setInviteModalVisible(true)}
+                >
+                  <HugeiconsIcon icon={Add01Icon} size={15} color="#FFFFFF" />
+                  <Text style={styles.addMemberHeaderBtnText}>Add</Text>
+                </Pressable>
+              )}
+            </View>
+
+            {membersLoading ? (
+              <View style={styles.claimLoadingCard}>
+                <ActivityIndicator color={colors.primary} />
+                <Text style={styles.claimLoadingText}>Loading members...</Text>
+              </View>
+            ) : members.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <View style={styles.emptyIcon}>
+                  <HugeiconsIcon icon={UserGroupIcon} size={27} color="#64748B" />
+                </View>
+                <Text style={styles.emptyTitle}>No members yet</Text>
+                <Text style={styles.emptyDescription}>
+                  Invite members using the group code or add them directly.
+                </Text>
+                {isAgent && (
+                  <Pressable
+                    style={styles.emptyAction}
+                    onPress={() => setInviteModalVisible(true)}
+                  >
+                    <HugeiconsIcon icon={Add01Icon} size={17} color="#FFFFFF" />
+                    <Text style={styles.emptyActionText}>Add Member</Text>
+                  </Pressable>
+                )}
+              </View>
+            ) : (
+              <View style={styles.claimsCard}>
+                {members.map((member, index) => {
+                  const isMe = member.user_id === user?.userId;
+                  return (
+                    <View
+                      key={member.user_id || index}
+                      style={[
+                        styles.claimRow,
+                        index === members.length - 1 && styles.claimRowLast,
+                      ]}
+                    >
+                      <View style={[styles.claimIcon, { backgroundColor: "#EFF6FF" }]}>
+                        <HugeiconsIcon icon={UserGroupIcon} size={18} color="#173B8F" />
+                      </View>
+
+                      <View style={styles.claimMain}>
+                        <Text style={styles.claimTitle} numberOfLines={1}>
+                          {member.name || member.msisdn || `Member ${index + 1}`}
+                          {isMe ? " (You)" : ""}
+                        </Text>
+                        <Text style={styles.claimDate}>
+                          {member.msisdn || "Active Member"}
+                        </Text>
+                      </View>
+
+                      {isAgent && !isMe && (
+                        <Pressable
+                          style={styles.removeBtn}
+                          onPress={() => handleRemoveMember(member.user_id, member.name || member.msisdn || `Member ${index + 1}`)}
+                        >
+                          <Text style={styles.removeBtnText}>Remove</Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        )}
+
         <View style={styles.bottomSpace} />
       </ScrollView>
+
+      {/* ================================================================== */}
+      {/* Add member modal                                                   */}
+      {/* ================================================================== */}
+
+      <Modal
+        visible={inviteModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setInviteModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
+          <Pressable
+            style={styles.modalBackdrop}
+            onPress={() => !addMemberMutation.isPending && setInviteModalVisible(false)}
+          />
+
+          <View style={styles.modalContent}>
+            <View style={styles.modalHandle} />
+
+            <View style={styles.modalHeader}>
+              <View style={styles.modalIcon}>
+                <HugeiconsIcon icon={UserGroupIcon} size={22} color="#173B8F" />
+              </View>
+
+              <View style={styles.modalHeaderText}>
+                <Text style={styles.modalTitle}>Add Member to Iddir</Text>
+                <Text style={styles.modalSubtitle}>
+                  Directly enroll a member into this insurance group.
+                </Text>
+              </View>
+            </View>
+
+            <PhoneInput
+              label="PHONE NUMBER"
+              value={invitePhone}
+              onChangeText={setInvitePhone}
+              autoFocus
+            />
+
+            <Text style={styles.inputHint}>
+              The member will be instantly enrolled into this Iddir group.
+            </Text>
+
+            <View style={styles.modalActions}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.modalCancelButton,
+                  pressed && styles.actionPressed,
+                ]}
+                onPress={() => setInviteModalVisible(false)}
+                disabled={addMemberMutation.isPending}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.modalInviteButton,
+                  addMemberMutation.isPending && styles.modalInviteDisabled,
+                  pressed && !addMemberMutation.isPending && styles.actionPressed,
+                ]}
+                onPress={handleAddMemberSubmit}
+                disabled={addMemberMutation.isPending}
+              >
+                {addMemberMutation.isPending ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <>
+                    <HugeiconsIcon icon={Add01Icon} size={18} color="#FFFFFF" />
+                    <Text style={styles.modalInviteText}>Add Member</Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -1452,9 +1665,48 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
 
-  statDivider: {
+  heroHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    zIndex: 1,
+  },
+
+  heroMetricsGrid: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 12,
+    marginTop: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    justifyContent: "space-between",
+  },
+
+  heroMetricItem: {
+    flex: 1,
+    alignItems: "center",
+  },
+
+  heroMetricLabel: {
+    fontSize: 8,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+    color: "#64748B",
+    marginBottom: 2,
+  },
+
+  heroMetricValue: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+
+  heroMetricDivider: {
     width: 1,
-    height: 35,
+    height: 24,
     backgroundColor: "#E2E8F0",
   },
 
@@ -1944,6 +2196,267 @@ const styles = StyleSheet.create({
     borderColor: "#E8EDF3",
     padding: 16,
     ...shadow.sm,
+  },
+
+  agentCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    padding: 12,
+    marginTop: 10,
+    marginBottom: 14,
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 5,
+    elevation: 2,
+  },
+
+  agentCardHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
+
+  agentBadgeContainer: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+  },
+
+  agentBadgeText: {
+    fontSize: 8,
+    fontWeight: "800",
+    letterSpacing: 0.7,
+    color: "#173B8F",
+  },
+
+  agentSubHeader: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#64748B",
+  },
+
+  agentCompactMetricsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: "#F1F5F9",
+    justifyContent: "space-between",
+  },
+
+  agentCompactMetric: {
+    flex: 1,
+    alignItems: "center",
+  },
+
+  agentMetricLabel: {
+    fontSize: 8,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+    color: "#64748B",
+    marginBottom: 2,
+  },
+
+  agentMetricValue: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+
+  agentMetricDivider: {
+    width: 1,
+    height: 20,
+    backgroundColor: "#E2E8F0",
+  },
+
+  agentActionRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 10,
+  },
+
+  agentPrimaryAction: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: "#173B8F",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+
+  agentPrimaryActionText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+
+  agentSecondaryAction: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: "#F1F5F9",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+
+  agentSecondaryActionText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#173B8F",
+  },
+
+  addMemberHeaderBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#173B8F",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    gap: 4,
+  },
+
+  addMemberHeaderBtnText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+
+  removeBtn: {
+    backgroundColor: "#FEF2F2",
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: "#FECACA",
+  },
+
+  removeBtnText: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#DC2626",
+  },
+
+  modalOverlay: {
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+
+  modalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(15, 23, 42, 0.4)",
+  },
+
+  modalContent: {
+    backgroundColor: "#FFFFFF",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    paddingBottom: Platform.OS === "ios" ? 40 : 24,
+  },
+
+  modalHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#E2E8F0",
+    alignSelf: "center",
+    marginBottom: 16,
+  },
+
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginBottom: 16,
+  },
+
+  modalIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: "#EFF6FF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  modalHeaderText: {
+    flex: 1,
+  },
+
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+
+  modalSubtitle: {
+    fontSize: 11,
+    color: "#64748B",
+    marginTop: 2,
+  },
+
+  inputHint: {
+    fontSize: 10,
+    color: "#94A3B8",
+    marginTop: 4,
+    marginBottom: 16,
+  },
+
+  modalActions: {
+    flexDirection: "row",
+    gap: 10,
+  },
+
+  modalCancelButton: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  modalCancelText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#64748B",
+  },
+
+  modalInviteButton: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: "#173B8F",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+
+  modalInviteDisabled: {
+    opacity: 0.6,
+  },
+
+  modalInviteText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#FFFFFF",
   },
 
   /* ------------------------------------------------------------------------ */

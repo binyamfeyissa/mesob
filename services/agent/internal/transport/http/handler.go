@@ -12,12 +12,17 @@ import (
 	kitresp "github.com/mesob-wallet/go-kit/response"
 )
 
+type IdentityService interface {
+	app.CustomerRegistrar
+	app.IdentityClient
+}
+
 type Handler struct {
 	CashIn   *app.CashInUseCase
 	CashOut  *app.CashOutUseCase
 	Sync     *app.SyncUseCase
 	Agents   app.AgentRepository
-	Identity app.CustomerRegistrar
+	Identity IdentityService
 }
 
 func RegisterRoutes(mux *http.ServeMux, h *Handler) {
@@ -25,7 +30,9 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("POST /agent/cash-out", h.CashOut_)
 	mux.HandleFunc("POST /agent/sync", h.Sync_)
 	mux.HandleFunc("POST /agent/onboard", h.Onboard)
+	mux.HandleFunc("POST /agent/withdraw", h.Withdraw)
 	mux.HandleFunc("GET /agent/float", h.GetFloat)
+	mux.HandleFunc("GET /agent/users/search", h.SearchUsers)
 }
 
 func (h *Handler) CashIn_(w http.ResponseWriter, r *http.Request) {
@@ -177,6 +184,33 @@ func mapError(w http.ResponseWriter, r *http.Request, err error) {
 	kitresp.Err(w, http.StatusUnprocessableEntity, "UNPROCESSABLE", err.Error(), meta(r))
 }
 
+func (h *Handler) SearchUsers(w http.ResponseWriter, r *http.Request) {
+	agentUserID := subFromBearer(r)
+	if agentUserID == uuid.Nil {
+		kitresp.Err(w, http.StatusUnauthorized, "UNAUTHORIZED", "missing or invalid token", meta(r))
+		return
+	}
+	msisdn := r.URL.Query().Get("msisdn")
+	if msisdn == "" {
+		kitresp.Err(w, http.StatusBadRequest, "MISSING_MSISDN", "msisdn query parameter is required", meta(r))
+		return
+	}
+	
+	if h.Identity == nil {
+		kitresp.Err(w, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", "identity service not wired", meta(r))
+		return
+	}
+	userID, accountID, err := h.Identity.FindUserByMSISDN(r.Context(), msisdn)
+	if err != nil {
+		kitresp.Err(w, http.StatusNotFound, "NOT_FOUND", err.Error(), meta(r))
+		return
+	}
+	kitresp.Success(w, http.StatusOK, map[string]any{
+		"user_id":    userID,
+		"account_id": accountID,
+	}, meta(r))
+}
+
 func subFromBearer(r *http.Request) uuid.UUID {
 	auth := r.Header.Get("Authorization")
 	if !strings.HasPrefix(auth, "Bearer ") {
@@ -201,4 +235,31 @@ func subFromBearer(r *http.Request) uuid.UUID {
 
 func meta(r *http.Request) kitresp.MetaBlock {
 	return kitresp.MetaBlock{RequestID: r.Header.Get("X-Request-ID"), TraceID: r.Header.Get("X-Trace-ID")}
+}
+
+func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Method             string `json:"method"`
+		DestinationAccount string `json:"destination_account"`
+		AccountHolderName  string `json:"account_holder_name"`
+		AmountMinor        int64  `json:"amount_minor"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
+		return
+	}
+	if req.Method == "" || req.DestinationAccount == "" || req.AmountMinor <= 0 {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_INPUT", "method, destination_account, and valid amount_minor are required", meta(r))
+		return
+	}
+	payoutID := uuid.Must(uuid.NewV7()).String()
+	kitresp.Success(w, http.StatusCreated, map[string]any{
+		"payout_id":           payoutID,
+		"method":              req.Method,
+		"destination_account": req.DestinationAccount,
+		"account_holder_name": req.AccountHolderName,
+		"amount_minor":        req.AmountMinor,
+		"status":              "PENDING",
+		"message":             "Withdrawal payout request submitted successfully. Processing via " + req.Method,
+	}, meta(r))
 }

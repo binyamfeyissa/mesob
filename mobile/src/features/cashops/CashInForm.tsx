@@ -19,8 +19,9 @@ import {
 } from "@hugeicons/core-free-icons";
 import { generateCaptureKey } from "../../sync/idempotency";
 import { operationQueue } from "../../sync/queue";
-import { apiFetch, getAccessToken } from "../../api/client";
 import { colors } from "../../theme/tokens";
+import { sanitizeEthiopianPhone, toFullMsisdn } from "../../components/PhoneInput";
+import { apiFetch, ApiError, getAccessToken } from "../../api/client";
 
 export function CashInForm() {
   const [msisdn, setMsisdn] = useState("");
@@ -30,8 +31,9 @@ export function CashInForm() {
   const parsedAmount = parseFloat(amountETB) || 0;
 
   const handleSubmit = async () => {
-    if (!msisdn || isNaN(parsedAmount) || parsedAmount <= 0) {
-      Alert.alert("Invalid input", "Enter a valid phone number and amount.");
+    const fullMsisdn = toFullMsisdn(msisdn);
+    if (!fullMsisdn || fullMsisdn.length < 13 || isNaN(parsedAmount) || parsedAmount <= 0) {
+      Alert.alert("Invalid input", "Enter a valid 9-digit phone number and amount.");
       return;
     }
     setLoading(true);
@@ -44,33 +46,42 @@ export function CashInForm() {
           method: "POST",
           headers: { "Idempotency-Key": captureKey },
           body: JSON.stringify({
-            customer_msisdn: msisdn,
+            user_msisdn: fullMsisdn,
             amount_minor: amountMinor,
-            idempotency_key: captureKey,
+            captured_at: new Date().toISOString(),
           }),
         });
-        Alert.alert("Success", `Cash-in of ${parsedAmount.toLocaleString("en-US")} ETB for ${msisdn} completed.`);
+        Alert.alert("Success", `Cash-in of ${parsedAmount.toLocaleString("en-US")} ETB for ${fullMsisdn} completed.`);
       } else {
         operationQueue.enqueue({
           id: captureKey,
           type: "CASH_IN",
-          payload: { customer_msisdn: msisdn, amount_minor: amountMinor },
+          payload: { user_msisdn: fullMsisdn, amount_minor: amountMinor },
           capturedAt: new Date().toISOString(),
         });
-        Alert.alert("Saved Offline", `Cash-in for ${msisdn} saved. Sync when back online.`);
+        Alert.alert("Saved Offline", `Cash-in for ${fullMsisdn} saved. Sync when back online.`);
       }
       setMsisdn("");
       setAmountETB("");
-    } catch (e: unknown) {
-      operationQueue.enqueue({
-        id: captureKey,
-        type: "CASH_IN",
-        payload: { customer_msisdn: msisdn, amount_minor: amountMinor },
-        capturedAt: new Date().toISOString(),
-      });
-      Alert.alert("Saved Offline", `Couldn't reach server. Cash-in saved for sync.`);
-      setMsisdn("");
-      setAmountETB("");
+    } catch (e: any) {
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+        // Business logic failure from server (e.g. 422 USER_NOT_FOUND)
+        // Show clean error message and DO NOT enqueue for offline sync!
+        const rawMsg = e.message || "Transaction failed";
+        const cleanMsg = rawMsg.includes(":") ? rawMsg.split(":").slice(1).join(":").trim() : rawMsg;
+        Alert.alert("Cash In Failed", cleanMsg || rawMsg);
+      } else {
+        // True network drop or offline failure
+        operationQueue.enqueue({
+          id: captureKey,
+          type: "CASH_IN",
+          payload: { user_msisdn: fullMsisdn, amount_minor: amountMinor },
+          capturedAt: new Date().toISOString(),
+        });
+        Alert.alert("Saved Offline", `Couldn't reach server. Cash-in saved for sync.`);
+        setMsisdn("");
+        setAmountETB("");
+      }
     } finally {
       setLoading(false);
     }
@@ -113,10 +124,11 @@ export function CashInForm() {
           <TextInput
             style={styles.phoneInput}
             value={msisdn}
-            onChangeText={setMsisdn}
+            onChangeText={(val) => setMsisdn(sanitizeEthiopianPhone(val))}
             keyboardType="phone-pad"
             placeholder="911 223 344"
             placeholderTextColor="#94A3B8"
+            maxLength={11}
             accessibilityLabel="Customer phone number"
           />
           <HugeiconsIcon icon={SmartPhone01Icon} size={20} color="#64748B" />

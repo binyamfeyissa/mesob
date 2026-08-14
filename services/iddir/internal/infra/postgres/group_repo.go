@@ -30,10 +30,11 @@ func (r *GroupRepo) Save(ctx context.Context, g *domain.IddirGroup) error {
 
 func (r *GroupRepo) ListByUserID(ctx context.Context, userID uuid.UUID) ([]app.GroupWithCoverage, error) {
 	rows, err := r.DB.Query(ctx, `
-		SELECT g.id, g.name, g.premium_minor, g.benefit_minor, g.frequency, m.coverage_status
+		SELECT g.id, g.name, g.premium_minor, g.benefit_minor, g.frequency,
+		       COALESCE(m.coverage_status, CASE WHEN g.leader_id = $1 THEN 'FACILITATOR' ELSE 'NONE' END)
 		FROM iddir_groups g
-		JOIN iddir_memberships m ON g.id = m.group_id
-		WHERE m.user_id = $1 AND g.deleted_at IS NULL
+		LEFT JOIN iddir_memberships m ON g.id = m.group_id AND m.user_id = $1
+		WHERE (m.user_id IS NOT NULL OR g.leader_id = $1) AND g.deleted_at IS NULL
 		ORDER BY g.created_at DESC
 	`, userID)
 	if err != nil {

@@ -15,6 +15,8 @@ type CreateGroupInput struct {
 	MemberLimit int
 	PayoutOrder string
 	LeaderID    uuid.UUID
+	CreatorRole string
+	AgentWillContribute bool
 }
 
 type CreateGroupOutput struct {
@@ -53,17 +55,20 @@ func (uc *CreateGroupUseCase) Execute(ctx context.Context, in CreateGroupInput) 
 		}
 	}
 
-	// Auto-enroll the leader as the first member
+	// Auto-enroll the leader as the first member, unless they are an agent who opted out
 	if uc.Memberships != nil {
-		memberID, _ := uuid.NewV7()
-		leader := &domain.Membership{
-			ID:         memberID,
-			GroupID:    g.ID,
-			UserID:     in.LeaderID,
-			CycleState: domain.CycleStatePending,
-			JoinedAt:   time.Now().UTC(),
+		skipEnroll := in.CreatorRole == "AGENT" && !in.AgentWillContribute
+		if !skipEnroll {
+			memberID, _ := uuid.NewV7()
+			leader := &domain.Membership{
+				ID:         memberID,
+				GroupID:    g.ID,
+				UserID:     in.LeaderID,
+				CycleState: domain.CycleStatePending,
+				JoinedAt:   time.Now().UTC(),
+			}
+			_ = uc.Memberships.Save(ctx, leader) // non-fatal
 		}
-		_ = uc.Memberships.Save(ctx, leader) // non-fatal
 	}
 
 	if uc.Events != nil {

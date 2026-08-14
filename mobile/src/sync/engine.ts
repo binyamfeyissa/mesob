@@ -31,8 +31,12 @@ export async function syncPendingOperations(
       operations: pending.map((op) => ({
         idempotency_key: op.id,
         type: op.type,
-        payload: op.payload,
+        user_msisdn: (op.payload as any).user_msisdn || (op.payload as any).customer_msisdn,
+        amount_minor: (op.payload as any).amount_minor,
+        authorisation_code: (op.payload as any).authorisation_code,
+        captured_at: op.capturedAt,
       })),
+      since_cursor: "",
     }),
   });
 

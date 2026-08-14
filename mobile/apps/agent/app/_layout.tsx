@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { ActivityIndicator, View, StyleSheet } from "react-native";
-import { Slot, useRouter, useSegments } from "expo-router";
+import { Slot, useRouter, useSegments, useRootNavigationState } from "expo-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useAuthStore } from "../../../src/lib/authStore";
@@ -28,26 +28,29 @@ function AuthGuard() {
   const { isReady, isAuthenticated, hydrate } = useAuthStore();
   const router = useRouter();
   const segments = useSegments();
+  const rootNavigationState = useRootNavigationState();
 
   useEffect(() => {
+    if (!rootNavigationState?.key) return;
     if (!isReady) { hydrate(); return; }
     const inTabsGroup = segments[0] === "(tabs)";
-    if (!isAuthenticated && inTabsGroup) {
+    if (!isAuthenticated && segments[0] !== "login") {
       router.replace("/login");
-    } else if (isAuthenticated && !inTabsGroup && segments[0] !== undefined) {
-      router.replace("/(tabs)/float");
+    } else if (isAuthenticated && !inTabsGroup) {
+      router.replace("/(tabs)/home");
     }
-  }, [isAuthenticated, isReady, segments]);
+  }, [isAuthenticated, isReady, segments, rootNavigationState?.key]);
 
-  if (!isReady) {
-    return (
-      <View style={styles.splash}>
-        <ActivityIndicator color="#2563EB" size="large" />
-      </View>
-    );
-  }
-
-  return <Slot />;
+  return (
+    <View style={{ flex: 1 }}>
+      <Slot />
+      {!isReady && (
+        <View style={[StyleSheet.absoluteFill, styles.splash]}>
+          <ActivityIndicator color="#2563EB" size="large" />
+        </View>
+      )}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

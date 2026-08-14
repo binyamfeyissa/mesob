@@ -34,7 +34,7 @@ func main() {
 		defer pool.Close()
 	}
 
-	var loanRepo *postgres.LoanRepo
+	var loanRepo app.LoanRepository
 	if pool != nil {
 		loanRepo = &postgres.LoanRepo{DB: pool}
 	}

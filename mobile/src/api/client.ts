@@ -19,6 +19,18 @@ export function getAccessToken(): string | null {
   return _accessToken;
 }
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -26,12 +38,25 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   };
   if (_accessToken) headers.Authorization = `Bearer ${_accessToken}`;
 
-  const res = await fetch(`${GATEWAY_URL}/v1${path}`, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(`${GATEWAY_URL}/v1${path}`, { ...options, headers });
+  } catch (err: any) {
+    throw new ApiError(err?.message || "Network request failed. Couldn't reach server.", 0, "NETWORK_ERROR");
+  }
+
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    const errorMessage = body?.error?.message || body?.error?.code || `API error ${res.status}`;
-    throw new Error(errorMessage);
+    const message =
+      body?.error?.message ||
+      body?.message ||
+      body?.error?.code ||
+      (typeof body?.error === "string" ? body.error : null) ||
+      `API error ${res.status}`;
+    const code = body?.error?.code || `HTTP_${res.status}`;
+    throw new ApiError(message, res.status, code);
   }
+
   if (res.status === 204 || res.headers.get("content-length") === "0") {
     return {} as T;
   }

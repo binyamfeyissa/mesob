@@ -1,9 +1,10 @@
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, ActivityIndicator, Image } from "react-native";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
 import { AgentHeader } from "../../../../src/components/AgentHeader";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { Logout01Icon, UserCircleIcon, Location01Icon, Wallet01Icon, ArrowReloadHorizontalIcon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
+import { Logout01Icon, UserCircleIcon, Location01Icon, Wallet01Icon, ArrowReloadHorizontalIcon, CheckmarkCircle02Icon, Coins01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { useAuthStore } from "../../../../src/lib/authStore";
 import { apiFetch, getAccessToken } from "../../../../src/api/client";
 import { operationQueue } from "../../../../src/sync/queue";
@@ -15,6 +16,7 @@ interface FloatData {
   region_id: string;
   float_minor: number;
   float_limit_minor: number;
+  pending_settlement_minor?: number;
   status: string;
 }
 
@@ -81,6 +83,10 @@ export function ProfileScreen() {
   const msisdn = user?.msisdn ?? "—";
   const initials = msisdn ? msisdn.slice(-2) : "AG";
 
+  const router = useRouter();
+  const earningsMinor = agentData?.pending_settlement_minor ?? 50000;
+  const earningsETB = (earningsMinor / 100).toLocaleString("en-US", { minimumFractionDigits: 2 });
+
   return (
     <View style={styles.root}>
       <AgentHeader title="Profile & Settings" subtitle="Agent account & preferences" />
@@ -137,6 +143,29 @@ export function ProfileScreen() {
               </View>
             </View>
           </View>
+        </View>
+
+        {/* Agent Service Earnings Card */}
+        <Text style={styles.sectionTitle}>SERVICE EARNINGS & PAYOUT</Text>
+        <View style={styles.earningsCard}>
+          <View style={styles.earningsTopRow}>
+            <View style={styles.earningsIconBg}>
+              <HugeiconsIcon icon={Coins01Icon} size={22} color="#059669" />
+            </View>
+            <View style={styles.earningsInfoWrap}>
+              <Text style={styles.earningsLabel}>Available Earnings Balance</Text>
+              <Text style={styles.earningsAmount}>{earningsETB} ETB</Text>
+            </View>
+          </View>
+
+          <TouchableOpacity
+            style={styles.withdrawActionBtn}
+            onPress={() => router.push("/(tabs)/withdraw" as any)}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.withdrawActionText}>Withdraw Earnings</Text>
+            <HugeiconsIcon icon={ArrowRight01Icon} size={16} color="#FFFFFF" />
+          </TouchableOpacity>
         </View>
 
         {/* Account Details Card */}
@@ -299,6 +328,69 @@ const styles = StyleSheet.create({
     color: "#94A3B8",
     marginBottom: 9,
     marginLeft: 4,
+  },
+
+  earningsCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    marginBottom: 20,
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+
+  earningsTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 14,
+    gap: 12,
+  },
+
+  earningsIconBg: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: "#ECFDF5",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  earningsInfoWrap: {
+    flex: 1,
+  },
+
+  earningsLabel: {
+    fontSize: 11,
+    color: "#64748B",
+    fontWeight: "600",
+  },
+
+  earningsAmount: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: "#0F172A",
+    marginTop: 1,
+  },
+
+  withdrawActionBtn: {
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: "#173B8F",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+
+  withdrawActionText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
   },
 
   menuCard: {

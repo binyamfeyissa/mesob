@@ -1,8 +1,9 @@
 import React from "react";
 import {
   ActivityIndicator,
-  FlatList,
   Pressable,
+  RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -443,26 +444,29 @@ export function IqubGroupList({
   };
 
   return (
-    <View style={styles.container}>
-      <FlatList
-        data={groups}
-        keyExtractor={(item: any) => item.group_id}
-        renderItem={renderGroup}
-        ListHeaderComponent={ListHeader}
-        ListEmptyComponent={EmptyState}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.listContent}
-        refreshing={groupsLoading}
-        onRefresh={refetch}
-        removeClippedSubviews
-      />
-
-      {/* -------------------------------------------------------------- */}
-      {/* Floating Create Button                                         */}
-      {/* -------------------------------------------------------------- */}
-
-
-    </View>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.listContent}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={groupsLoading}
+          onRefresh={refetch}
+          tintColor="#1D4ED8"
+        />
+      }
+    >
+      <ListHeader />
+      {groups.length === 0 ? (
+        <EmptyState />
+      ) : (
+        groups.map((item: IqubGroupData, index: number) => (
+          <React.Fragment key={item.group_id || index}>
+            {renderGroup({ item, index })}
+          </React.Fragment>
+        ))
+      )}
+    </ScrollView>
   );
 }
 

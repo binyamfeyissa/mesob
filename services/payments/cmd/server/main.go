@@ -29,8 +29,8 @@ func main() {
 		log.Warn().Err(err).Msg("payments: could not connect to postgres — running without DB")
 	}
 
-	var merchantRepo *postgres.MerchantRepo
-	var paymentRepo *postgres.PaymentRepo
+	var merchantRepo app.MerchantRepository
+	var paymentRepo app.PaymentRepository
 	if pool != nil {
 		merchantRepo = &postgres.MerchantRepo{DB: pool}
 		paymentRepo = &postgres.PaymentRepo{DB: pool}

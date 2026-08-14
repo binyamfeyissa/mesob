@@ -34,7 +34,7 @@ func main() {
 		defer pool.Close()
 	}
 
-	var agentRepo *postgres.AgentRepo
+	var agentRepo app.AgentRepository
 	if pool != nil {
 		agentRepo = &postgres.AgentRepo{DB: pool}
 	}

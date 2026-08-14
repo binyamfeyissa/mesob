@@ -55,8 +55,8 @@ func main() {
 		ledgerPool = nil
 	}
 
-	var settlementRepo *postgres.SettlementRepo
-	var disputeRepo *postgres.DisputeRepo
+	var settlementRepo app.SettlementRepository
+	var disputeRepo app.DisputeRepository
 	var queryRepo *postgres.QueryRepo
 	if pool != nil {
 		settlementRepo = &postgres.SettlementRepo{DB: pool}

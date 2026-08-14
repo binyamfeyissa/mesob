@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
+import { useAuthStore } from "../../lib/authStore";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
   ArrowLeft01Icon,
@@ -24,6 +25,7 @@ interface CreateIddirPayload {
   premium_minor: number;
   benefit_minor: number;
   frequency: string;
+  will_contribute?: boolean;
 }
 
 async function createIddirGroup(payload: CreateIddirPayload): Promise<{ data: { group_id: string } }> {
@@ -37,11 +39,16 @@ const FREQUENCIES = [
 ];
 
 interface Props {
-  onDone: () => void;
+  onDone: (groupId?: string) => void;
 }
 
 export function CreateIddirForm({ onDone }: Props) {
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [step, setStep] = useState(1);
+  const isAgent = useAuthStore((s) => s.user?.role === "AGENT");
+  const maxFormStep = isAgent ? 4 : 3;
+  const reviewStepNum = maxFormStep;
+  const successStepNum = maxFormStep + 1;
+  const willContributeStepNum = isAgent ? 3 : -1;
 
   // Form State
   const [name, setName] = useState("");
@@ -49,6 +56,7 @@ export function CreateIddirForm({ onDone }: Props) {
   const [premiumETB, setPremiumETB] = useState("");
   const [benefitETB, setBenefitETB] = useState("");
   const [frequency, setFrequency] = useState("MONTHLY");
+  const [willContribute, setWillContribute] = useState(true);
 
   const [groupId, setGroupId] = useState("");
 
@@ -59,7 +67,7 @@ export function CreateIddirForm({ onDone }: Props) {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["iddir-groups"] });
       setGroupId(data.data.group_id);
-      setStep(4);
+      setStep(successStepNum);
     },
     onError: (e: any) => {
       // In a real app we'd show an error toast here
@@ -79,6 +87,7 @@ export function CreateIddirForm({ onDone }: Props) {
       premium_minor: premCents,
       benefit_minor: benCents,
       frequency,
+      will_contribute: willContribute,
     });
   };
 
@@ -87,8 +96,14 @@ export function CreateIddirForm({ onDone }: Props) {
       <View style={[styles.stepDot, step >= 1 && styles.stepDotActive]} />
       <View style={[styles.stepLine, step >= 2 && styles.stepLineActive]} />
       <View style={[styles.stepDot, step >= 2 && styles.stepDotActive]} />
-      <View style={[styles.stepLine, step >= 3 && styles.stepLineActive]} />
-      <View style={[styles.stepDot, step >= 3 && styles.stepDotActive]} />
+      {isAgent && (
+        <>
+          <View style={[styles.stepLine, step >= 3 && styles.stepLineActive]} />
+          <View style={[styles.stepDot, step >= 3 && styles.stepDotActive]} />
+        </>
+      )}
+      <View style={[styles.stepLine, step >= reviewStepNum && styles.stepLineActive]} />
+      <View style={[styles.stepDot, step >= reviewStepNum && styles.stepDotActive]} />
     </View>
   );
 
@@ -194,6 +209,60 @@ export function CreateIddirForm({ onDone }: Props) {
         disabled={!premiumETB || !benefitETB}
         onPress={goNext}
       >
+        <Text style={styles.primaryBtnText}>Continue</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  const renderWillContribute = () => (
+    <View style={styles.stepContent}>
+      <Text style={styles.stepTitle}>Will You Contribute?</Text>
+      <Text style={styles.stepSubtitle}>As an agent, you can choose to only manage this group or participate as a member.</Text>
+      
+      <View style={{ gap: 12, marginBottom: spacing.xl }}>
+        {[
+          { key: true, label: "Yes, I will contribute", desc: "I want to be a member and contribute." },
+          { key: false, label: "No, I am only managing", desc: "I will not be a member of this Iddir." },
+        ].map((opt) => {
+          const isActive = willContribute === opt.key;
+          return (
+            <TouchableOpacity key={opt.key ? "yes" : "no"} style={[{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: 16,
+              borderRadius: 16,
+              borderWidth: 2,
+              borderColor: "#F3F4F6",
+              backgroundColor: "#FFFFFF",
+            }, isActive && {
+              borderColor: colors.primary,
+              backgroundColor: "#F4F8FF",
+            }]} onPress={() => setWillContribute(opt.key)}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827", marginBottom: 4 }}>{opt.label}</Text>
+                <Text style={{ fontSize: 13, color: "#6B7280" }}>{opt.desc}</Text>
+              </View>
+              <View style={[{
+                width: 24,
+                height: 24,
+                borderRadius: 12,
+                borderWidth: 2,
+                borderColor: "#D1D5DB",
+                alignItems: "center",
+                justifyContent: "center",
+              }, isActive && { borderColor: colors.primary }]}>
+                {isActive && <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: colors.primary }} />}
+              </View>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      <TouchableOpacity
+        style={styles.primaryBtn}
+        onPress={goNext}
+      >
         <Text style={styles.primaryBtnText}>Review Details</Text>
       </TouchableOpacity>
     </View>
@@ -253,13 +322,13 @@ export function CreateIddirForm({ onDone }: Props) {
         <Text style={styles.idValue}>{groupId}</Text>
       </View>
 
-      <TouchableOpacity style={styles.primaryBtn} onPress={onDone}>
-        <Text style={styles.primaryBtnText}>Go to Dashboard</Text>
+      <TouchableOpacity style={[styles.primaryBtn, { width: "100%" }]} onPress={() => onDone(groupId)}>
+        <Text style={styles.primaryBtnText}>Done</Text>
       </TouchableOpacity>
     </View>
   );
 
-  if (step === 4) {
+  if (step === successStepNum) {
     return renderSuccess();
   }
 
@@ -278,7 +347,8 @@ export function CreateIddirForm({ onDone }: Props) {
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
         {step === 1 && renderStep1()}
         {step === 2 && renderStep2()}
-        {step === 3 && renderStep3()}
+        {step === willContributeStepNum && renderWillContribute()}
+        {step === reviewStepNum && renderStep3()}
       </ScrollView>
     </View>
   );

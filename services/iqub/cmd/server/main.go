@@ -35,10 +35,10 @@ func main() {
 		defer pool.Close()
 	}
 
-	var groupRepo *postgres.GroupRepo
-	var membershipRepo *postgres.MembershipRepo
-	var cycleRepo *postgres.CycleRepo
-	var invitationRepo *postgres.InvitationRepo
+	var groupRepo app.GroupRepository
+	var membershipRepo app.MembershipRepository
+	var cycleRepo app.CycleRepository
+	var invitationRepo app.InvitationRepository
 	if pool != nil {
 		groupRepo = &postgres.GroupRepo{DB: pool}
 		membershipRepo = &postgres.MembershipRepo{DB: pool}

@@ -1,10 +1,23 @@
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from "react-native";
-import type { IddirGroupData } from "./IddirGroupDetail";
+import React from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
-import { colors, spacing, radius, shadow } from "../../theme/tokens";
+import { HugeiconsIcon } from "@hugeicons/react-native";
+import { Add01Icon, Shield01Icon, Notification03Icon } from "@hugeicons/core-free-icons";
+import { useAuthStore } from "../../lib/authStore";
+import { IddirGroupCard } from "./IddirGroupCard";
+import type { IddirGroupData } from "./IddirGroupDetail";
 
-interface IddirGroup {
+export interface IddirGroup {
   group_id: string;
   name: string;
   premium_minor: number;
@@ -13,7 +26,7 @@ interface IddirGroup {
   coverage_status: string;
 }
 
-async function fetchGroups(): Promise<{ data: IddirGroup[] }> {
+async function fetchGroups(): Promise<{ data: IddirGroupData[] }> {
   return apiFetch("/iddir/groups");
 }
 
@@ -23,116 +36,343 @@ function currentPeriod(): string {
   return `${now.getFullYear()}-${mm}`;
 }
 
-interface Props {
-  onSelect?: (group: any) => void;
+interface IddirGroupListProps {
+  onSelect?: (group: IddirGroupData) => void;
+  onCreate?: () => void;
   onPayPremium?: (groupId: string, premiumMinor: number, period: string, groupName: string) => void;
   onFileClaim?: (groupId: string, groupName: string) => void;
 }
 
-export function IddirGroupList({ onSelect, onPayPremium, onFileClaim }: Props = {}) {
-  const { data, isLoading } = useQuery({
+export function IddirGroupList({
+  onSelect,
+  onCreate,
+  onPayPremium,
+  onFileClaim,
+}: IddirGroupListProps) {
+  const router = useRouter();
+  const { user } = useAuthStore();
+
+  const {
+    data,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["iddir-groups"],
     queryFn: fetchGroups,
   });
 
   const groups = data?.data ?? [];
-
-  if (isLoading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator color={colors.primary} />
-      </View>
-    );
-  }
-
-  if (groups.length === 0) {
-    return (
-      <View style={styles.center}>
-        <Text style={styles.empty}>No Iddir groups yet.</Text>
-      </View>
-    );
-  }
-
   const period = currentPeriod();
 
-  return (
-    <View style={styles.list}>
-      {groups.map((item) => {
-        const isActive = item.coverage_status === "ACTIVE";
-        return (
-          <TouchableOpacity
-            key={item.group_id}
-            style={[styles.card, shadow.card]}
-            onPress={() => onSelect?.(item)}
-            activeOpacity={onSelect ? 0.7 : 1}
-            accessibilityRole={onSelect ? "button" : "none"}
+  const handleSelect = (item: IddirGroupData) => {
+    if (onSelect) {
+      onSelect(item);
+      return;
+    }
+    router.push(`/(tabs)/community/iddir/${item.group_id}`);
+  };
+
+  const handleCreate = () => {
+    if (onCreate) {
+      onCreate();
+    }
+  };
+
+  const ListHeader = () => {
+    return (
+      <>
+        {/* Section title */}
+        <View style={styles.sectionHeader}>
+          <View style={styles.sectionTitleContainer}>
+            <Text style={styles.sectionTitle}>
+              Your active Iddir groups
+            </Text>
+
+            <Text style={styles.sectionSubtitle}>
+              Manage your mutual aid funds and emergency coverage.
+            </Text>
+          </View>
+        </View>
+
+        {/* Group count */}
+        {!isLoading && groups.length > 0 && (
+          <View style={styles.groupCountRow}>
+            <Text style={styles.groupCountText}>
+              {groups.length === 1
+                ? "1 active group"
+                : `${groups.length} active groups`}
+            </Text>
+          </View>
+        )}
+      </>
+    );
+  };
+
+  const EmptyState = () => {
+    if (isLoading) {
+      return (
+        <View style={styles.loadingState}>
+          <ActivityIndicator
+            size="small"
+            color="#D97706"
+          />
+
+          <Text style={styles.loadingText}>
+            Loading your Iddir groups...
+          </Text>
+        </View>
+      );
+    }
+
+    if (isError) {
+      return (
+        <View style={styles.emptyCard}>
+          <View style={styles.emptyIcon}>
+            <HugeiconsIcon
+              icon={Notification03Icon}
+              size={24}
+              color="#64748B"
+            />
+          </View>
+
+          <Text style={styles.emptyTitle}>
+            Couldn't load your groups
+          </Text>
+
+          <Text style={styles.emptyDescription}>
+            Check your connection and try again.
+          </Text>
+
+          <Pressable
+            style={styles.retryButton}
+            onPress={() => refetch()}
           >
-            <View style={styles.cardTop}>
-              <View style={styles.cardInfo}>
-                <Text style={styles.name}>{item.name}</Text>
-                <Text style={styles.meta}>
-                  Premium: {(item.premium_minor / 100).toFixed(0)} ETB · {item.frequency}
-                </Text>
-                <Text style={styles.benefit}>
-                  Benefit: {(item.benefit_minor / 100).toFixed(0)} ETB
-                </Text>
-                <View style={[styles.badge, isActive ? styles.badgeActive : styles.badgeInactive]}>
-                  <Text style={styles.badgeText}>{item.coverage_status}</Text>
-                </View>
-              </View>
-            </View>
-            {(onPayPremium || onFileClaim) && (
-              <View style={styles.actions}>
-                {onPayPremium && (
-                  <TouchableOpacity
-                    style={[styles.actionBtn, styles.premiumBtn]}
-                    onPress={() => onPayPremium(item.group_id, item.premium_minor, period, item.name)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Pay premium for ${item.name}`}
-                  >
-                    <Text style={styles.actionBtnText}>Pay Premium</Text>
-                  </TouchableOpacity>
-                )}
-                {onFileClaim && (
-                  <TouchableOpacity
-                    style={[styles.actionBtn, styles.claimBtn]}
-                    onPress={() => onFileClaim(item.group_id, item.name)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`File claim for ${item.name}`}
-                  >
-                    <Text style={styles.actionBtnText}>File Claim</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            )}
-          </TouchableOpacity>
-        );
-      })}
-    </View>
+            <Text style={styles.retryButtonText}>
+              Try Again
+            </Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.emptyCard}>
+        <View style={styles.emptyIcon}>
+          <HugeiconsIcon
+            icon={Shield01Icon}
+            size={25}
+            color="#D97706"
+          />
+        </View>
+
+        <Text style={styles.emptyTitle}>
+          No Iddir groups yet
+        </Text>
+
+        <Text style={styles.emptyDescription}>
+          Create an Iddir group to provide social insurance and mutual assistance to your community.
+        </Text>
+
+        <View style={styles.emptyActions}>
+          {onCreate && (
+            <Pressable
+              style={styles.emptyPrimaryButton}
+              onPress={handleCreate}
+            >
+              <HugeiconsIcon
+                icon={Add01Icon}
+                size={17}
+                color="#FFFFFF"
+              />
+
+              <Text style={styles.emptyPrimaryText}>
+                Create Iddir
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      </View>
+    );
+  };
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.listContent}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={isLoading}
+          onRefresh={refetch}
+          tintColor="#D97706"
+        />
+      }
+    >
+      <ListHeader />
+      {groups.length === 0 ? (
+        <EmptyState />
+      ) : (
+        groups.map((item, index) => {
+          const itemWithRole = item as any;
+          const isLeader =
+            itemWithRole.leader_id === user?.userId ||
+            itemWithRole.role === "LEADER" ||
+            itemWithRole.is_leader === true;
+            
+          return (
+            <IddirGroupCard
+              key={item.group_id}
+              item={item}
+              index={index}
+              isLeader={isLeader}
+              onPress={() => handleSelect(item)}
+              onPayPremium={
+                onPayPremium
+                  ? () => onPayPremium(item.group_id, item.premium_minor, period, item.name)
+                  : undefined
+              }
+              onFileClaim={
+                onFileClaim
+                  ? () => onFileClaim(item.group_id, item.name)
+                  : undefined
+              }
+            />
+          );
+        })
+      )}
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  list: { padding: spacing.md, gap: spacing.sm },
-  center: { paddingVertical: spacing.xl, alignItems: "center" },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    padding: spacing.md,
+  container: {
+    flex: 1,
+    backgroundColor: "#FFFFFF",
   },
-  cardTop: { flexDirection: "row", alignItems: "flex-start" },
-  cardInfo: { flex: 1 },
-  name: { fontSize: 16, fontWeight: "600", color: colors.textPrimary, marginBottom: 4 },
-  meta: { fontSize: 13, color: colors.textSecondary, marginBottom: 4 },
-  benefit: { fontSize: 13, color: colors.success, marginBottom: 8 },
-  badge: { alignSelf: "flex-start", borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 },
-  badgeActive: { backgroundColor: colors.successLight },
-  badgeInactive: { backgroundColor: colors.errorLight },
-  badgeText: { fontSize: 11, fontWeight: "600" },
-  empty: { fontSize: 13, color: colors.textMuted },
-  actions: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm },
-  actionBtn: { borderRadius: radius.sm, paddingHorizontal: 14, paddingVertical: 7 },
-  premiumBtn: { backgroundColor: colors.success },
-  claimBtn: { backgroundColor: colors.error },
-  actionBtnText: { fontSize: 12, fontWeight: "700", color: "#FFF" },
+
+  listContent: {
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 125,
+  },
+
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    marginBottom: 15,
+  },
+
+  sectionTitleContainer: {
+    flex: 1,
+    paddingRight: 10,
+  },
+
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#334155",
+  },
+
+  sectionSubtitle: {
+    fontSize: 12,
+    color: "#94A3B8",
+    marginTop: 4,
+    lineHeight: 17,
+  },
+
+  groupCountRow: {
+    marginBottom: 10,
+  },
+
+  groupCountText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#94A3B8",
+  },
+
+  loadingState: {
+    alignItems: "center",
+    paddingTop: 45,
+  },
+
+  loadingText: {
+    marginTop: 10,
+    fontSize: 13,
+    color: "#64748B",
+  },
+
+  emptyCard: {
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+    borderRadius: 22,
+    padding: 25,
+    alignItems: "center",
+    marginTop: 10,
+  },
+
+  emptyIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 20,
+    backgroundColor: "#FEF3C7",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 14,
+  },
+
+  emptyTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: "#78350F",
+  },
+
+  emptyDescription: {
+    maxWidth: 290,
+    textAlign: "center",
+    fontSize: 13,
+    lineHeight: 19,
+    color: "#92400E",
+    marginTop: 6,
+  },
+
+  retryButton: {
+    marginTop: 17,
+    height: 44,
+    paddingHorizontal: 22,
+    borderRadius: 14,
+    backgroundColor: "#D97706",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  retryButtonText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+
+  emptyActions: {
+    width: "100%",
+    marginTop: 18,
+    gap: 8,
+  },
+
+  emptyPrimaryButton: {
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: "#D97706",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  emptyPrimaryText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+    marginLeft: 6,
+  },
 });
