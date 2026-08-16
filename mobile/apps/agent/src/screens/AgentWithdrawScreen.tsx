@@ -20,6 +20,7 @@ import { verifyPin, hasPinStored } from "../../../../src/utils/pin";
 import { useAuthStore } from "../../../../src/lib/authStore";
 import { getPayoutHistory, savePayoutRecord, type PayoutRecord } from "../../../../src/utils/payoutStorage";
 import { colors } from "../../../../src/theme/tokens";
+import { generateCaptureKey } from "../../../../src/sync/idempotency";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
   Coins01Icon,
@@ -203,7 +204,7 @@ export function AgentWithdrawScreen() {
       });
 
       const record: PayoutRecord = res?.data || {
-        payout_id: "PO-" + Math.floor(100000 + Math.random() * 900000),
+        payout_id: "PO-" + generateCaptureKey().slice(0, 8).toUpperCase(),
         method,
         destination_account: destAccount,
         account_holder_name: cbeHolderName,

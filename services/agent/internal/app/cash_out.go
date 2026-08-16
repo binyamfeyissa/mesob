@@ -54,7 +54,7 @@ func (uc *CashOutUseCase) Execute(ctx context.Context, in CashOutInput) (*CashOu
 	if uc.Identity == nil {
 		return nil, &kiterr.DomainError{Code: "IDENTITY_UNAVAILABLE", Message: "identity service not configured"}
 	}
-	_, userAccountID, err := uc.Identity.FindUserByMSISDN(ctx, in.UserMSISDN)
+	userID, userAccountID, err := uc.Identity.FindUserByMSISDN(ctx, in.UserMSISDN)
 	if err != nil {
 		return nil, &kiterr.DomainError{Code: "USER_NOT_FOUND", Message: "user not found"}
 	}
@@ -80,8 +80,9 @@ func (uc *CashOutUseCase) Execute(ctx context.Context, in CashOutInput) (*CashOu
 
 	// 5. Publish CashOutRecorded
 	if uc.Events != nil {
-		uc.Events.Publish(ctx, "CashOutRecorded", txnID, map[string]any{
+		uc.Events.Publish(ctx, "agent.cash-out-recorded", txnID, map[string]any{
 			"agent_id":     agent.ID.String(),
+			"user_id":      userID,
 			"user_msisdn":  in.UserMSISDN,
 			"amount_minor": in.AmountMinor,
 		})

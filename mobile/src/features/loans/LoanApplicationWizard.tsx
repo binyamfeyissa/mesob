@@ -19,6 +19,7 @@ import {
 import { Svg, Path, Circle } from "react-native-svg";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
+import { generateCaptureKey } from "../../sync/idempotency";
 import { colors, spacing, radius, typography, shadow } from "../../theme/tokens";
 
 const { width } = Dimensions.get("window");
@@ -49,7 +50,7 @@ export function LoanApplicationWizard({ onCancel, onComplete }: Props) {
 
   const applyMutation = useMutation({
     mutationFn: async (payload: any) => {
-      const idemKey = Math.random().toString(36).substring(2) + Date.now().toString(36);
+      const idemKey = generateCaptureKey();
       return apiFetch("/loans/apply", {
         method: "POST",
         headers: { "Idempotency-Key": idemKey },

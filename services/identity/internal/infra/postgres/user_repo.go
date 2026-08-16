@@ -9,6 +9,7 @@ import (
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mesob-wallet/go-kit/helpers"
 	"github.com/mesob-wallet/identity/internal/domain"
 )
 
@@ -17,12 +18,9 @@ type UserRepo struct {
 }
 
 func (r *UserRepo) FindByMSISDN(ctx context.Context, msisdn string) (*domain.User, error) {
-	clean := strings.TrimSpace(msisdn)
-	withPlus := clean
-	if !strings.HasPrefix(withPlus, "+") {
-		withPlus = "+" + withPlus
-	}
-	withoutPlus := strings.TrimPrefix(clean, "+")
+	normalized := helpers.NormalizeMSISDN(msisdn)
+	withPlus := "+" + normalized
+	withoutPlus := normalized
 
 	row := r.DB.QueryRow(ctx, `
 		SELECT id, msisdn, kyc_tier, region_id, status, preferred_lang, version,
@@ -32,7 +30,7 @@ func (r *UserRepo) FindByMSISDN(ctx context.Context, msisdn string) (*domain.Use
 		FROM users
 		WHERE (msisdn = $1 OR msisdn = $2 OR msisdn = $3) AND deleted_at IS NULL
 		LIMIT 1
-	`, clean, withPlus, withoutPlus)
+	`, normalized, withPlus, withoutPlus)
 	return scanUser(row)
 }
 

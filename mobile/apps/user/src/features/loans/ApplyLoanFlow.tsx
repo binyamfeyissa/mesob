@@ -23,6 +23,7 @@ import {
   BookOpen01Icon, 
   CheckmarkCircle02Icon 
 } from "@hugeicons/core-free-icons";
+import { generateCaptureKey } from "../../../../../src/sync/idempotency";
 import { colors, spacing, radius, typography, shadow } from "../../../../../src/theme/tokens";
 
 interface ApplyLoanData {
@@ -64,7 +65,7 @@ export function ApplyLoanFlow({ onCancel, onComplete }: { onCancel: () => void, 
       apiFetch("/loans/apply", {
         method: "POST",
         headers: {
-          "Idempotency-Key": `apply-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+          "Idempotency-Key": `apply-${generateCaptureKey()}`,
         },
         body: JSON.stringify(data),
       }),

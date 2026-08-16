@@ -24,6 +24,7 @@ import (
 	notifytelegram "github.com/mesob-wallet/notification/internal/infra/telegram"
 	"github.com/rs/zerolog"
 	"github.com/segmentio/kafka-go"
+	"github.com/redis/go-redis/v9"
 )
 
 // topics we consume; each carries a "user_id" field in its JSON payload.
@@ -42,6 +43,8 @@ var subscribedTopics = []string{
 	"iqub.invitation-created",
 	"agent.cash-in-otp-requested",
 	"agent.cash-out-otp-requested",
+	"agent.cash-in-recorded",
+	"agent.cash-out-recorded",
 }
 
 func main() {
@@ -88,8 +91,18 @@ func main() {
 		inboxUC = &app.InboxUseCase{Repo: inboxRepo}
 	}
 
+	redisURL := os.Getenv("MESOB_REDIS_URL")
+	if redisURL == "" {
+		redisURL = "redis://localhost:6379/0"
+	}
+	opt, err := redis.ParseURL(redisURL)
+	var rdb *redis.Client
+	if err == nil {
+		rdb = redis.NewClient(opt)
+	}
+
 	for _, topic := range subscribedTopics {
-		go consumeTopic(ctx, cfg.KafkaBrokers, topic, sendUC, inboxUC, log)
+		go consumeTopic(ctx, cfg.KafkaBrokers, topic, sendUC, inboxUC, rdb, log)
 	}
 
 	log.Info().Str("brokers", cfg.KafkaBrokers).Msg("notification worker started")
@@ -100,7 +113,7 @@ func main() {
 	log.Info().Msg("notification worker stopped")
 }
 
-func consumeTopic(ctx context.Context, brokers, topic string, send *app.SendUseCase, inbox *app.InboxUseCase, log zerolog.Logger) {
+func consumeTopic(ctx context.Context, brokers, topic string, send *app.SendUseCase, inbox *app.InboxUseCase, rdb *redis.Client, log zerolog.Logger) {
 	addrs := strings.Split(brokers, ",")
 	r := kafka.NewReader(kafka.ReaderConfig{
 		Brokers:     addrs,
@@ -130,7 +143,7 @@ func consumeTopic(ctx context.Context, brokers, topic string, send *app.SendUseC
 			continue
 		}
 
-		if processErr := handleEvent(ctx, topic, msg.Value, send, inbox, log); processErr != nil {
+		if processErr := handleEvent(ctx, topic, msg.Value, send, inbox, rdb, log); processErr != nil {
 			log.Warn().Err(processErr).Str("topic", topic).Msg("event processing failed — committing anyway")
 		}
 
@@ -149,7 +162,7 @@ type domainEvent struct {
 	Decision    string `json:"decision"` // loans.decisioned: APPROVED | DECLINED
 }
 
-func handleEvent(ctx context.Context, topic string, payload []byte, send *app.SendUseCase, inbox *app.InboxUseCase, log zerolog.Logger) error {
+func handleEvent(ctx context.Context, topic string, payload []byte, send *app.SendUseCase, inbox *app.InboxUseCase, rdb *redis.Client, log zerolog.Logger) error {
 	log.Info().Str("topic", topic).Str("payload", string(payload)).Msg("received event")
 	var ev domainEvent
 	if err := json.Unmarshal(payload, &ev); err != nil {
@@ -201,6 +214,13 @@ func handleEvent(ctx context.Context, topic string, payload []byte, send *app.Se
 
 			if err := inbox.SaveNotification(ctx, n); err != nil {
 				log.Warn().Err(err).Str("user", ev.UserID).Msg("inbox save failed")
+			} else if rdb != nil {
+				payload := map[string]any{
+					"user_id": ev.UserID,
+					"event":   n,
+				}
+				data, _ := json.Marshal(payload)
+				rdb.Publish(ctx, "notifications:ws", data)
 			}
 		}
 	}
@@ -230,6 +250,10 @@ func getTitleAndMessageForTopic(topic string, ev *domainEvent) (string, string) 
 			return "Cash-Out OTP", "Your Cash-Out authorization code is: " + otp
 		}
 		return "Cash-Out OTP", "Your Cash-Out OTP is ready."
+	case "agent.cash-in-recorded":
+		return "Cash-In Successful", "Your cash-in transaction was successful."
+	case "agent.cash-out-recorded":
+		return "Cash-Out Successful", "Your cash-out transaction was successful."
 	case "ledger.transaction-posted":
 		return "Transaction Posted", "A transaction was posted to your account."
 	}
@@ -263,6 +287,10 @@ func topicToTemplate(topic string, ev *domainEvent) string {
 		return "iddir.claim_settled"
 	case "agent.float-low":
 		return "agent.float_low"
+	case "agent.cash-in-recorded":
+		return "agent.cash_in_recorded"
+	case "agent.cash-out-recorded":
+		return "agent.cash_out_recorded"
 	}
 	return ""
 }

@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert } from "react-native";
+import { useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
 import { generateCaptureKey } from "../../sync/idempotency";
 import { verifyPin } from "../../utils/pin";
 
 export function BillPayForm() {
+  const queryClient = useQueryClient();
   const [billerId, setBillerId] = useState("");
   const [accountRef, setAccountRef] = useState("");
   const [amountETB, setAmountETB] = useState("");
@@ -42,6 +44,8 @@ export function BillPayForm() {
       const msg = res.data.status === "COMPLETED"
         ? `Bill paid. Ref: ${res.data.biller_ref}`
         : `Payment submitted. Status: PENDING — awaiting biller confirmation.`;
+      queryClient.invalidateQueries({ queryKey: ["balance"] });
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
       Alert.alert("Done", msg);
       setBillerId(""); setAccountRef(""); setAmountETB(""); setPin("");
     } catch (e: any) {

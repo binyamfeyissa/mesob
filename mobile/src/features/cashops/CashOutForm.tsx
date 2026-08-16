@@ -155,7 +155,7 @@ export function CashOutForm() {
         setDisburseResult({
           fullMsisdn,
           amountETB: parsedAmount,
-          txnId: res?.data?.transaction_id || "TXN-" + Math.floor(100000 + Math.random() * 900000),
+          txnId: res?.data?.transaction_id || captureKey.slice(0, 12).toUpperCase(),
           isOffline: false,
         });
 

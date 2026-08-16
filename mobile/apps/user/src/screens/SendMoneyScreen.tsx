@@ -131,6 +131,7 @@ export function SendMoneyScreen() {
       );
 
       queryClient.invalidateQueries({ queryKey: ["balance"] });
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
 
       Alert.alert(
         "Withdrawal Successful!",

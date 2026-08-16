@@ -12,6 +12,7 @@ import (
 	"github.com/mesob-wallet/agent/internal/app"
 	"github.com/mesob-wallet/agent/internal/domain"
 	kiterr "github.com/mesob-wallet/go-kit/errors"
+	"github.com/mesob-wallet/go-kit/helpers"
 	kitresp "github.com/mesob-wallet/go-kit/response"
 )
 
@@ -171,6 +172,7 @@ func (h *Handler) CashOut_(w http.ResponseWriter, r *http.Request) {
 	if msisdn == "" {
 		msisdn = req.MSISDN
 	}
+	msisdn = helpers.NormalizeMSISDN(msisdn)
 
 	authCode := req.OTP
 	if authCode == "" {
@@ -212,6 +214,7 @@ func (h *Handler) handleOTPRequest(w http.ResponseWriter, r *http.Request, txnTy
 	if msisdn == "" {
 		msisdn = req.UserMSISDN
 	}
+	msisdn = helpers.NormalizeMSISDN(msisdn)
 	if h.RequestOTP == nil {
 		kitresp.Err(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", "Request OTP not configured", meta(r))
 		return

@@ -25,7 +25,7 @@ export function CustomNumpad({ onPressNumber, onPressBackspace, showDecimal = fa
     const letters = keyLetters[val];
 
     if (val === "empty") {
-      return <View key={Math.random().toString()} style={[styles.key, styles.emptyKey]} />;
+      return <View key="empty" style={[styles.key, styles.emptyKey]} />;
     }
 
     return (

@@ -17,11 +17,12 @@ import (
 type Handler struct {
 	send  *app.SendUseCase
 	inbox *app.InboxUseCase
+	wsHub *WSHub
 	log   zerolog.Logger
 }
 
-func NewHandler(send *app.SendUseCase, inbox *app.InboxUseCase) *Handler {
-	return &Handler{send: send, inbox: inbox, log: kitlogging.New("notification")}
+func NewHandler(send *app.SendUseCase, inbox *app.InboxUseCase, wsHub *WSHub) *Handler {
+	return &Handler{send: send, inbox: inbox, wsHub: wsHub, log: kitlogging.New("notification")}
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
@@ -42,6 +43,11 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("PUT /notify/in-app/{id}/read", chain(h.markAsRead))
 	mux.Handle("PUT /notify/in-app/read-all", chain(h.markAllAsRead))
 	mux.Handle("PUT /notify/in-app/{id}/action-taken", chain(h.markActionTaken))
+
+	// WebSocket Route
+	if h.wsHub != nil {
+		mux.HandleFunc("GET /notify/ws", h.wsHub.ServeWS)
+	}
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {

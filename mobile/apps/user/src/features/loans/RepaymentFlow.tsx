@@ -17,6 +17,7 @@ import { apiFetch } from "@mesob/api/client";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { ArrowLeft01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import { verifyPin } from "../../../../../src/utils/pin";
+import { generateCaptureKey } from "../../../../../src/sync/idempotency";
 import { colors, spacing, radius, typography } from "../../../../../src/theme/tokens";
 
 export function RepaymentFlow({ loanId, outstandingMinor, onCancel, onComplete }: { loanId: string, outstandingMinor: number, onCancel: () => void, onComplete: () => void }) {
@@ -30,7 +31,7 @@ export function RepaymentFlow({ loanId, outstandingMinor, onCancel, onComplete }
       apiFetch(`/loans/${loanId}/repay`, {
         method: "POST",
         headers: {
-          "Idempotency-Key": `repay-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+          "Idempotency-Key": `repay-${generateCaptureKey()}`,
         },
         body: JSON.stringify({ amount_minor: amountMinor }),
       }),

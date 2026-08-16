@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useAuthStore } from "../../../src/lib/authStore";
 import { useOnboardingStore } from "../../../src/lib/onboardingStore";
+import { useNotificationWebSocket } from "../../../src/api/notification";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
@@ -50,6 +51,8 @@ function AuthGuard() {
   const router = useRouter();
   const segments = useSegments();
   const rootNavigationState = useRootNavigationState();
+
+  useNotificationWebSocket();
 
   useEffect(() => {
     if (!rootNavigationState?.key) return;

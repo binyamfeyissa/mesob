@@ -66,7 +66,13 @@ func main() {
 		inboxUC = &app.InboxUseCase{Repo: inboxRepo}
 	}
 
-	handler := httpTransport.NewHandler(sendUC, inboxUC)
+	redisURL := os.Getenv("MESOB_REDIS_URL")
+	if redisURL == "" {
+		redisURL = "redis://localhost:6379/0"
+	}
+	wsHub := httpTransport.NewWSHub(redisURL)
+
+	handler := httpTransport.NewHandler(sendUC, inboxUC, wsHub)
 	mux := http.NewServeMux()
 	handler.RegisterRoutes(mux)
 
