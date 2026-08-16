@@ -25,6 +25,7 @@ type CashOutUseCase struct {
 	Ledger   LedgerClient
 	Identity IdentityClient
 	Events   EventPublisher
+	OTPStore OTPStore
 }
 
 func (uc *CashOutUseCase) Execute(ctx context.Context, in CashOutInput) (*CashOutOutput, error) {
@@ -39,9 +40,14 @@ func (uc *CashOutUseCase) Execute(ctx context.Context, in CashOutInput) (*CashOu
 	if in.AmountMinor <= 0 {
 		return nil, &kiterr.DomainError{Code: "INVALID_AMOUNT", Message: "amount must be positive"}
 	}
-	// Validate auth code (must be non-empty)
+	// Validate auth code (must match generated OTP)
 	if in.AuthCode == "" {
 		return nil, &kiterr.DomainError{Code: "MISSING_AUTH_CODE", Message: "authorisation code required"}
+	}
+	if uc.OTPStore != nil {
+		if !uc.OTPStore.VerifyAndClearOTP(ctx, in.UserMSISDN, "cash_out", in.AuthCode) {
+			return nil, &kiterr.DomainError{Code: "INVALID_OTP", Message: "invalid authorization OTP code"}
+		}
 	}
 
 	// 2. Find user by MSISDN

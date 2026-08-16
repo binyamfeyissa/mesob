@@ -142,26 +142,50 @@ func (h *Handler) CashOut_(w http.ResponseWriter, r *http.Request) {
 	agentUserID := subFromBearer(r)
 
 	var req struct {
-		CustomerMSISDN string `json:"customer_msisdn"`
-		AmountMinor    int64  `json:"amount_minor"`
-		OTP            string `json:"otp"`
-		IdempotencyKey string `json:"idempotency_key"`
+		CustomerMSISDN    string `json:"customer_msisdn"`
+		UserMSISDN        string `json:"user_msisdn"`
+		MSISDN            string `json:"msisdn"`
+		AmountMinor       int64  `json:"amount_minor"`
+		OTP               string `json:"otp"`
+		AuthorisationCode string `json:"authorisation_code"`
+		AuthCode          string `json:"auth_code"`
+		IdempotencyKey    string `json:"idempotency_key"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
 		return
 	}
-	if req.IdempotencyKey == "" {
-		kitresp.Err(w, http.StatusBadRequest, "INVALID_INPUT", "idempotency_key required", meta(r))
-		return
+
+	idemKey := req.IdempotencyKey
+	if idemKey == "" {
+		idemKey = r.Header.Get("Idempotency-Key")
+	}
+	if idemKey == "" {
+		idemKey = r.Header.Get("X-Idempotency-Key")
+	}
+
+	msisdn := req.CustomerMSISDN
+	if msisdn == "" {
+		msisdn = req.UserMSISDN
+	}
+	if msisdn == "" {
+		msisdn = req.MSISDN
+	}
+
+	authCode := req.OTP
+	if authCode == "" {
+		authCode = req.AuthorisationCode
+	}
+	if authCode == "" {
+		authCode = req.AuthCode
 	}
 
 	out, err := h.CashOut.Execute(r.Context(), app.CashOutInput{
 		AgentUserID:    agentUserID,
-		UserMSISDN:     req.CustomerMSISDN,
+		UserMSISDN:     msisdn,
 		AmountMinor:    req.AmountMinor,
-		AuthCode:       req.OTP,
-		IdempotencyKey: req.IdempotencyKey,
+		AuthCode:       authCode,
+		IdempotencyKey: idemKey,
 	})
 	if err != nil {
 		writeDomainError(w, err, r)
@@ -174,10 +198,19 @@ func (h *Handler) handleOTPRequest(w http.ResponseWriter, r *http.Request, txnTy
 	agentUserID := subFromBearer(r)
 	var req struct {
 		CustomerMSISDN string `json:"customer_msisdn"`
+		MSISDN         string `json:"msisdn"`
+		UserMSISDN     string `json:"user_msisdn"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
 		return
+	}
+	msisdn := req.CustomerMSISDN
+	if msisdn == "" {
+		msisdn = req.MSISDN
+	}
+	if msisdn == "" {
+		msisdn = req.UserMSISDN
 	}
 	if h.RequestOTP == nil {
 		kitresp.Err(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", "Request OTP not configured", meta(r))
@@ -185,7 +218,7 @@ func (h *Handler) handleOTPRequest(w http.ResponseWriter, r *http.Request, txnTy
 	}
 	err := h.RequestOTP.Execute(r.Context(), app.RequestOTPInput{
 		AgentUserID: agentUserID,
-		UserMSISDN:  req.CustomerMSISDN,
+		UserMSISDN:  msisdn,
 		TxnType:     txnType,
 	})
 	if err != nil {
@@ -344,17 +377,34 @@ func (h *Handler) SearchUsers(w http.ResponseWriter, r *http.Request) {
 	}, meta(r))
 }
 
+func decodeJWTSegment(seg string) ([]byte, error) {
+	segClean := strings.TrimRight(seg, "=")
+	b, err := base64.RawURLEncoding.DecodeString(segClean)
+	if err == nil {
+		return b, nil
+	}
+	pad := len(segClean) % 4
+	if pad > 0 {
+		segClean += strings.Repeat("=", 4-pad)
+	}
+	b, err = base64.URLEncoding.DecodeString(segClean)
+	if err == nil {
+		return b, nil
+	}
+	return base64.StdEncoding.DecodeString(segClean)
+}
+
 func subFromBearer(r *http.Request) uuid.UUID {
 	auth := r.Header.Get("Authorization")
-	if auth == "" || !strings.HasPrefix(auth, "Bearer ") {
+	if auth == "" || (!strings.HasPrefix(auth, "Bearer ") && !strings.HasPrefix(auth, "bearer ")) {
 		return uuid.Nil
 	}
-	tokenStr := strings.TrimPrefix(auth, "Bearer ")
+	tokenStr := strings.TrimSpace(auth[7:])
 	parts := strings.Split(tokenStr, ".")
 	if len(parts) < 2 {
 		return uuid.Nil
 	}
-	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	payloadBytes, err := decodeJWTSegment(parts[1])
 	if err != nil {
 		return uuid.Nil
 	}
@@ -363,6 +413,9 @@ func subFromBearer(r *http.Request) uuid.UUID {
 		return uuid.Nil
 	}
 	sub, _ := claims["sub"].(string)
+	if sub == "" {
+		sub, _ = claims["user_id"].(string)
+	}
 	id, _ := uuid.FromString(sub)
 	return id
 }

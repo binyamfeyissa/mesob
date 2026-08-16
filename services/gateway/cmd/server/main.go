@@ -20,15 +20,22 @@ func corsMiddleware(origins string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			origin := r.Header.Get("Origin")
-			for _, o := range allowed {
-				if strings.TrimSpace(o) == origin {
+			if origin != "" {
+				isAllowed := false
+				for _, o := range allowed {
+					trimmed := strings.TrimSpace(o)
+					if trimmed == "*" || trimmed == origin || origins == "" {
+						isAllowed = true
+						break
+					}
+				}
+				if isAllowed {
 					w.Header().Set("Access-Control-Allow-Origin", origin)
 					w.Header().Set("Vary", "Origin")
 					w.Header().Set("Access-Control-Allow-Credentials", "true")
 					w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-					w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID, X-Refresh-Token")
+					w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID, X-Refresh-Token, Idempotency-Key, Accept")
 					w.Header().Set("Access-Control-Max-Age", "86400")
-					break
 				}
 			}
 			if r.Method == http.MethodOptions {
@@ -67,6 +74,7 @@ func main() {
 		"/v1/admin/":     cfg.AdminURL,
 		"/v1/ussd/":      cfg.UssdURL,
 		"/v1/fraud/":     cfg.FraudURL,
+		"/v1/notify/":    cfg.NotificationURL,
 	}
 
 	for prefix, upstream := range routes {

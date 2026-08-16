@@ -104,7 +104,7 @@ func consumeTopic(ctx context.Context, brokers, topic string, send *app.SendUseC
 	addrs := strings.Split(brokers, ",")
 	r := kafka.NewReader(kafka.ReaderConfig{
 		Brokers:     addrs,
-		GroupID:     "notification-service",
+		GroupID:     "notification-service-" + topic,
 		Topic:       topic,
 		MinBytes:    1,
 		MaxBytes:    1 << 20, // 1 MiB
@@ -150,11 +150,14 @@ type domainEvent struct {
 }
 
 func handleEvent(ctx context.Context, topic string, payload []byte, send *app.SendUseCase, inbox *app.InboxUseCase, log zerolog.Logger) error {
+	log.Info().Str("topic", topic).Str("payload", string(payload)).Msg("received event")
 	var ev domainEvent
 	if err := json.Unmarshal(payload, &ev); err != nil {
+		log.Error().Err(err).Str("topic", topic).Msg("failed to unmarshal")
 		return err
 	}
 	if ev.UserID == "" {
+		log.Warn().Str("topic", topic).Msg("skipping: user_id is empty")
 		return nil // no user to notify
 	}
 
@@ -210,8 +213,22 @@ func getTitleAndMessageForTopic(topic string, ev *domainEvent) (string, string) 
 	case "iqub.invitation-created":
 		return "Iqub Invitation", "You have been invited to join an Iqub group."
 	case "agent.cash-in-otp-requested":
+		otp := ""
+		if ev.Params != nil {
+			otp = ev.Params["otp_code"]
+		}
+		if otp != "" {
+			return "Cash-In OTP", "Your Cash-In authorization code is: " + otp
+		}
 		return "Cash-In OTP", "Your Cash-In OTP is ready."
 	case "agent.cash-out-otp-requested":
+		otp := ""
+		if ev.Params != nil {
+			otp = ev.Params["otp_code"]
+		}
+		if otp != "" {
+			return "Cash-Out OTP", "Your Cash-Out authorization code is: " + otp
+		}
 		return "Cash-Out OTP", "Your Cash-Out OTP is ready."
 	case "ledger.transaction-posted":
 		return "Transaction Posted", "A transaction was posted to your account."

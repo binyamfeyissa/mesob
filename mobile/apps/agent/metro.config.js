@@ -26,6 +26,13 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
       type: "sourceFile",
     };
   }
+  if (moduleName === "zustand" || moduleName.startsWith("zustand/")) {
+    const sub = moduleName === "zustand" ? "index.js" : moduleName.replace("zustand/", "") + ".js";
+    return {
+      filePath: path.resolve(workspaceRoot, "node_modules/zustand", sub),
+      type: "sourceFile",
+    };
+  }
   if (_originalResolveRequest) {
     return _originalResolveRequest(context, moduleName, platform);
   }

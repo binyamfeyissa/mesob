@@ -25,6 +25,7 @@ x-go-dev: &go-dev
   # Each service also adds its own  ./services/<name>:/workspace/services/<name>
   volumes: &go-dev-shared-vols
     - ./shared:/workspace/shared:ro
+    - ./services:/workspace/services
     - ./go.work.dev:/workspace/go.work:ro
     - go_pkg_mod:/go/pkg/mod
 
@@ -105,11 +106,11 @@ services:
       MESOB_GATEWAY_FRAUD_URL: "http://fraud:9002"
       MESOB_GATEWAY_NOTIFICATION_URL: "http://notification:8012"
       MESOB_GATEWAY_REDIS_URL: "redis:6379"
-      MESOB_GATEWAY_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+      MESOB_GATEWAY_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
-      - ./services/gateway:/workspace/services/gateway
       - ./.air.toml:/workspace/services/gateway/.air.toml:ro
       - go_pkg_mod:/go/pkg/mod
 
@@ -128,11 +129,11 @@ services:
       MESOB_IDENTITY_LEDGER_GRPC: "ledger:9102"
       MESOB_IDENTITY_ADAPTER_GRPC: "adapter-hub:9113"
       MESOB_IDENTITY_NOTIFY_GRPC: "notification:9112"
-      MESOB_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+      MESOB_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
-      - ./services/identity:/workspace/services/identity
       - ./.air.toml:/workspace/services/identity/.air.toml:ro
       - go_pkg_mod:/go/pkg/mod
 
@@ -147,11 +148,11 @@ services:
       MESOB_LEDGER_GRPC_PORT: "9102"
       MESOB_LEDGER_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_ledger?sslmode=disable"
       MESOB_LEDGER_KAFKA_BROKERS: "kafka:9092"
-      MESOB_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+      MESOB_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
-      - ./services/ledger:/workspace/services/ledger
       - ./.air.toml:/workspace/services/ledger/.air.toml:ro
       - go_pkg_mod:/go/pkg/mod
 
@@ -162,18 +163,17 @@ services:
       - "8003:8003"
       - "9103:9103"
     environment:
-      GOWORK: "off"
       MESOB_IQUB_HTTP_PORT: "8003"
       MESOB_IQUB_GRPC_PORT: "9103"
       MESOB_IQUB_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_iqub?sslmode=disable"
       MESOB_IQUB_KAFKA_BROKERS: "kafka:9092"
       MESOB_IQUB_REDIS_URL: "redis:6379"
       MESOB_IQUB_LEDGER_GRPC: "ledger:9102"
-      MESOB_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+      MESOB_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
-      - ./services/iqub:/workspace/services/iqub
       - ./.air.toml:/workspace/services/iqub/.air.toml:ro
       - go_pkg_mod:/go/pkg/mod
 
@@ -184,17 +184,16 @@ services:
       - "8004:8004"
       - "9104:9104"
     environment:
-      GOWORK: "off"
       MESOB_IDDIR_HTTP_PORT: "8004"
       MESOB_IDDIR_GRPC_PORT: "9104"
       MESOB_IDDIR_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_iddir?sslmode=disable"
       MESOB_IDDIR_KAFKA_BROKERS: "kafka:9092"
       MESOB_IDDIR_LEDGER_GRPC: "ledger:9102"
-      MESOB_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+      MESOB_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
-      - ./services/iddir:/workspace/services/iddir
       - ./.air.toml:/workspace/services/iddir/.air.toml:ro
       - go_pkg_mod:/go/pkg/mod
 
@@ -211,11 +210,11 @@ services:
       MESOB_AGENT_KAFKA_BROKERS: "kafka:9092"
       MESOB_AGENT_REDIS_URL: "redis:6379"
       MESOB_AGENT_LEDGER_GRPC: "ledger:9102"
-      MESOB_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+      MESOB_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
-      - ./services/agent:/workspace/services/agent
       - ./.air.toml:/workspace/services/agent/.air.toml:ro
       - go_pkg_mod:/go/pkg/mod
 
@@ -226,7 +225,6 @@ services:
       - "8006:8006"
       - "9106:9106"
     environment:
-      GOWORK: "off"
       MESOB_LOANS_HTTP_PORT: "8006"
       MESOB_LOANS_GRPC_PORT: "9106"
       MESOB_LOANS_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_loans?sslmode=disable"
@@ -235,11 +233,11 @@ services:
       MESOB_LOANS_SCORING_URL: "http://scoring:9001"
       MESOB_LOANS_ADAPTER_GRPC: "adapter-hub:9113"
       MESOB_LOANS_FRAUD_URL: "http://fraud:9002"
-      MESOB_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+      MESOB_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
-      - ./services/loans:/workspace/services/loans
       - ./.air.toml:/workspace/services/loans/.air.toml:ro
       - go_pkg_mod:/go/pkg/mod
 
@@ -258,11 +256,11 @@ services:
       MESOB_PAYMENTS_FRAUD_URL: "http://fraud:9002"
       MESOB_PAYMENTS_ADAPTER_GRPC: "adapter-hub:9113"
       MESOB_PAYMENTS_IDENTITY_GRPC: "identity:9101"
-      MESOB_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+      MESOB_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
-      - ./services/payments:/workspace/services/payments
       - ./.air.toml:/workspace/services/payments/.air.toml:ro
       - go_pkg_mod:/go/pkg/mod
 
@@ -282,11 +280,11 @@ services:
       MESOB_BRANCH_IDENTITY_GRPC: "identity:9101"
       MESOB_IDENTITY_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_identity?sslmode=disable"
       MESOB_LEDGER_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_ledger?sslmode=disable"
-      MESOB_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+      MESOB_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
-      - ./services/branch:/workspace/services/branch
       - ./.air.toml:/workspace/services/branch/.air.toml:ro
       - go_pkg_mod:/go/pkg/mod
 
@@ -302,11 +300,11 @@ services:
       MESOB_ADMIN_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_admin?sslmode=disable"
       MESOB_ADMIN_KAFKA_BROKERS: "kafka:9092"
       MESOB_ADMIN_REDIS_URL: "redis:6379"
-      MESOB_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+      MESOB_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
-      - ./services/admin:/workspace/services/admin
       - ./.air.toml:/workspace/services/admin/.air.toml:ro
       - go_pkg_mod:/go/pkg/mod
 
@@ -323,11 +321,11 @@ services:
       MESOB_USSD_IDENTITY_GRPC: "identity:9101"
       MESOB_USSD_PAYMENTS_GRPC: "payments:9107"
       MESOB_USSD_LOANS_GRPC: "loans:9106"
-      MESOB_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+      MESOB_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
-      - ./services/ussd:/workspace/services/ussd
       - ./.air.toml:/workspace/services/ussd/.air.toml:ro
       - go_pkg_mod:/go/pkg/mod
 
@@ -344,11 +342,11 @@ services:
       MESOB_TELEGRAM_BOT_TOKEN: "${MESOB_TELEGRAM_BOT_TOKEN:-demo-token}"
       MESOB_TELEGRAM_IDENTITY_GRPC: "identity:9101"
       MESOB_TELEGRAM_PAYMENTS_GRPC: "payments:9107"
-      MESOB_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+      MESOB_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
-      - ./services/telegram:/workspace/services/telegram
       - ./.air.toml:/workspace/services/telegram/.air.toml:ro
       - go_pkg_mod:/go/pkg/mod
 
@@ -359,17 +357,35 @@ services:
       - "8012:8012"
       - "9112:9112"
     environment:
+      GOFLAGS: ""
       MESOB_NOTIFICATION_HTTP_PORT: "8012"
       MESOB_NOTIFICATION_GRPC_PORT: "9112"
       MESOB_NOTIFICATION_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_notification?sslmode=disable"
       MESOB_NOTIFICATION_KAFKA_BROKERS: "kafka:9092"
       MESOB_NOTIFICATION_REDIS_URL: "redis:6379"
-      MESOB_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+      MESOB_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
-      - ./services/notification:/workspace/services/notification
       - ./.air.toml:/workspace/services/notification/.air.toml:ro
+      - go_pkg_mod:/go/pkg/mod
+
+  notification-worker:
+    <<: *go-dev
+    working_dir: /workspace/services/notification
+    command: air -c .air.worker.toml
+    environment:
+      GOFLAGS: ""
+      MESOB_NOTIFICATION_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_notification?sslmode=disable"
+      MESOB_NOTIFICATION_KAFKA_BROKERS: "kafka:9092"
+      MESOB_NOTIFICATION_REDIS_URL: "redis:6379"
+      MESOB_IDENTITY_URL: "http://identity:8001"
+    volumes:
+      - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
+      - ./go.work.dev:/workspace/go.work:ro
+      - ./.air.worker.toml:/workspace/services/notification/.air.worker.toml:ro
       - go_pkg_mod:/go/pkg/mod
 
   adapter-hub:
@@ -384,11 +400,11 @@ services:
       MESOB_ADAPTER_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_adapters?sslmode=disable"
       MESOB_ADAPTER_NID_MODE: "DEMO"
       MESOB_ADAPTER_MFI_MODE: "DEMO"
-      MESOB_CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+      MESOB_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
-      - ./services/adapter-hub:/workspace/services/adapter-hub
       - ./.air.toml:/workspace/services/adapter-hub/.air.toml:ro
       - go_pkg_mod:/go/pkg/mod
 

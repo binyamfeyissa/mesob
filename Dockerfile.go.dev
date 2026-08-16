@@ -8,7 +8,7 @@ RUN go install github.com/air-verse/air@v1.65.3
 
 # Internal modules are not in the public checksum database
 ENV GONOSUMDB=github.com/mesob-wallet/*
-ENV GOWORK=off
+ENV GOWORK=/workspace/go.work
 ENV GOFLAGS=
 
 # Working directory is overridden per-service via `working_dir` in docker-compose

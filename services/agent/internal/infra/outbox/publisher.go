@@ -26,7 +26,7 @@ func (p *Publisher) Publish(ctx context.Context, eventType, aggregateID string, 
 		return err
 	}
 	_, err = p.DB.Exec(ctx,
-		`INSERT INTO outbox_events (id, topic, aggregate_id, payload, published, created_at)
+		`INSERT INTO outbox_events (id, event_type, aggregate, payload_json, published, created_at)
 		 VALUES ($1, $2, $3, $4, false, $5)`,
 		id, eventType, aggregateID, b, time.Now().UTC(),
 	)

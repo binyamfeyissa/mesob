@@ -1,7 +1,4 @@
 // go.work.dev — used inside Docker dev containers instead of go.work.
-// Identical to go.work but excludes ./infra/scripts/seed_demo, which is a
-// standalone CLI that isn't needed inside service containers and would require
-// mounting an extra directory just to satisfy the workspace resolver.
 go 1.25.0
 
 use (

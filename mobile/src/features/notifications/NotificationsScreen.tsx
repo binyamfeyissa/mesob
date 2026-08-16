@@ -1,9 +1,9 @@
-import React, { useState } from "react";
-import { View, Text, FlatList, TouchableOpacity, ActivityIndicator, StyleSheet, Alert, Pressable } from "react-native";
+import React, { useState, useCallback } from "react";
+import { View, Text, FlatList, TouchableOpacity, ActivityIndicator, StyleSheet, Alert, Pressable, RefreshControl } from "react-native";
 import { useSafeAreaInsets, SafeAreaView } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
-import { useNotifications, useMarkNotificationRead, Notification } from "../../api/notification";
+import { useNotifications, useUnreadNotificationsCount, useMarkNotificationRead, Notification } from "../../api/notification";
 import { apiFetch } from "../../api/client";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { GlassCard } from "../../components/GlassCard";
@@ -11,12 +11,24 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNav } from "../../../apps/user/src/navigation/NavContext";
 
 export function NotificationsScreen() {
-  const { data: notificationsData, isLoading, refetch } = useNotifications();
+  const { data: notificationsData, isLoading, isFetching, refetch } = useNotifications();
+  const { refetch: refetchUnread } = useUnreadNotificationsCount();
   const notifications = notificationsData?.data || [];
   const markRead = useMarkNotificationRead();
   const queryClient = useQueryClient();
   const [processing, setProcessing] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const insets = useSafeAreaInsets();
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([refetch(), refetchUnread()]);
+    } catch (err) {
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetch, refetchUnread]);
 
   let goBack = () => {};
   try {
@@ -119,7 +131,7 @@ export function NotificationsScreen() {
       </View>
 
       <View style={styles.container}>
-        {isLoading ? (
+        {isLoading && !notifications.length ? (
           <View style={styles.center}>
             <ActivityIndicator size="large" color="#111827" />
           </View>
@@ -128,9 +140,18 @@ export function NotificationsScreen() {
             data={notifications}
             keyExtractor={(item) => item.id}
             renderItem={renderItem}
-            contentContainerStyle={styles.list}
-            refreshing={isLoading}
-            onRefresh={refetch}
+            contentContainerStyle={[
+              styles.list,
+              !notifications.length && styles.emptyListContainer,
+            ]}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing || (isFetching && !isLoading)}
+                onRefresh={handleRefresh}
+                tintColor="#111827"
+                colors={["#111827"]}
+              />
+            }
             ListEmptyComponent={<Text style={styles.empty}>No notifications</Text>}
           />
         )}
@@ -182,6 +203,9 @@ const styles = StyleSheet.create({
   },
   list: {
     padding: 16,
+  },
+  emptyListContainer: {
+    flexGrow: 1,
   },
   empty: {
     color: "#6B7280",

@@ -17,7 +17,7 @@ export function useNotifications() {
   return useQuery<{ data: Notification[] }>({
     queryKey: ["notifications"],
     queryFn: () => apiFetch("/notify/in-app"),
-    refetchInterval: 30000, // Poll every 30s
+    refetchInterval: 3000, // Poll every 3s for instant feel
   });
 }
 
@@ -25,7 +25,7 @@ export function useUnreadNotificationsCount() {
   return useQuery<{ data: { count: number } }>({
     queryKey: ["notifications", "unread-count"],
     queryFn: () => apiFetch("/notify/in-app/unread-count"),
-    refetchInterval: 30000,
+    refetchInterval: 3000,
   });
 }
 

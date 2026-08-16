@@ -219,18 +219,35 @@ func (h *Handler) UpdateConfig_(w http.ResponseWriter, r *http.Request) {
 	kitresp.Success(w, http.StatusOK, out, meta(r))
 }
 
+func decodeJWTSegment(seg string) ([]byte, error) {
+	segClean := strings.TrimRight(seg, "=")
+	b, err := base64.RawURLEncoding.DecodeString(segClean)
+	if err == nil {
+		return b, nil
+	}
+	pad := len(segClean) % 4
+	if pad > 0 {
+		segClean += strings.Repeat("=", 4-pad)
+	}
+	b, err = base64.URLEncoding.DecodeString(segClean)
+	if err == nil {
+		return b, nil
+	}
+	return base64.StdEncoding.DecodeString(segClean)
+}
+
 // subFromBearer decodes the JWT payload (without re-verifying the signature —
 // the gateway has already validated it) and returns the "sub" claim as a UUID.
 func subFromBearer(r *http.Request) uuid.UUID {
 	auth := r.Header.Get("Authorization")
-	if !strings.HasPrefix(auth, "Bearer ") {
+	if !strings.HasPrefix(auth, "Bearer ") && !strings.HasPrefix(auth, "bearer ") {
 		return uuid.Nil
 	}
-	parts := strings.Split(strings.TrimPrefix(auth, "Bearer "), ".")
+	parts := strings.Split(strings.TrimSpace(auth[7:]), ".")
 	if len(parts) != 3 {
 		return uuid.Nil
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	payload, err := decodeJWTSegment(parts[1])
 	if err != nil {
 		return uuid.Nil
 	}
@@ -239,6 +256,9 @@ func subFromBearer(r *http.Request) uuid.UUID {
 		return uuid.Nil
 	}
 	sub, _ := claims["sub"].(string)
+	if sub == "" {
+		sub, _ = claims["user_id"].(string)
+	}
 	id, _ := uuid.FromString(sub)
 	return id
 }

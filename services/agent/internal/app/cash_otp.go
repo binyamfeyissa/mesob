@@ -19,6 +19,7 @@ type RequestOTPUseCase struct {
 	Agents   AgentRepository
 	Identity IdentityClient
 	Events   EventPublisher
+	OTPStore OTPStore
 }
 
 func (uc *RequestOTPUseCase) Execute(ctx context.Context, in RequestOTPInput) error {
@@ -40,10 +41,13 @@ func (uc *RequestOTPUseCase) Execute(ctx context.Context, in RequestOTPInput) er
 		return &kiterr.DomainError{Code: "USER_NOT_FOUND", Message: "user not found"}
 	}
 
-	// 3. Generate fake OTP (e.g., 1111) for this exercise
-	// In production, use identity/OTP service or redis cache
+	// 3. Generate OTP
 	code := rand.Intn(9000) + 1000 // 1000-9999
 	otpStr := strconv.Itoa(code)
+
+	if uc.OTPStore != nil {
+		_ = uc.OTPStore.SetOTP(ctx, in.UserMSISDN, in.TxnType, otpStr)
+	}
 
 	// 4. Publish Event
 	topic := "agent.cash-in-otp-requested"
@@ -52,8 +56,11 @@ func (uc *RequestOTPUseCase) Execute(ctx context.Context, in RequestOTPInput) er
 	}
 
 	if uc.Events != nil {
-		err := uc.Events.Publish(ctx, topic, userIDStr, map[string]string{
-			"otp_code": otpStr,
+		err := uc.Events.Publish(ctx, topic, userIDStr, map[string]any{
+			"user_id": userIDStr,
+			"params": map[string]string{
+				"otp_code": otpStr,
+			},
 		})
 		if err != nil {
 			return err

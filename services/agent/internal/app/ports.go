@@ -35,3 +35,8 @@ type CustomerRegistrar interface {
 type EventPublisher interface {
 	Publish(ctx context.Context, eventType, aggregateID string, payload any) error
 }
+
+type OTPStore interface {
+	SetOTP(ctx context.Context, msisdn, txnType, code string) error
+	VerifyAndClearOTP(ctx context.Context, msisdn, txnType, code string) bool
+}

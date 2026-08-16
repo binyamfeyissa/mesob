@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mesob-wallet/agent/internal/app"
 	"github.com/mesob-wallet/agent/internal/infra/config"
+	"github.com/mesob-wallet/agent/internal/infra"
 	httpinfra "github.com/mesob-wallet/agent/internal/infra/http"
 	"github.com/mesob-wallet/agent/internal/infra/postgres"
 	agentoutbox "github.com/mesob-wallet/agent/internal/infra/outbox"
@@ -56,6 +57,8 @@ func main() {
 		go relay.Run(ctx)
 	}
 
+	otpStore := infra.NewMemoryOTPStore()
+
 	cashIn := &app.CashInUseCase{
 		Agents:   agentRepo,
 		Ledger:   ledgerClient,
@@ -67,11 +70,13 @@ func main() {
 		Ledger:   ledgerClient,
 		Identity: identityClient,
 		Events:   publisher,
+		OTPStore: otpStore,
 	}
 	requestOTP := &app.RequestOTPUseCase{
 		Agents:   agentRepo,
 		Identity: identityClient,
 		Events:   publisher,
+		OTPStore: otpStore,
 	}
 
 	h := &agenthttp.Handler{

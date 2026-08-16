@@ -393,16 +393,33 @@ func (h *Handler) AgentRemoveMember(w http.ResponseWriter, r *http.Request) {
 	}, meta(r))
 }
 
+func decodeJWTSegment(seg string) ([]byte, error) {
+	segClean := strings.TrimRight(seg, "=")
+	b, err := base64.RawURLEncoding.DecodeString(segClean)
+	if err == nil {
+		return b, nil
+	}
+	pad := len(segClean) % 4
+	if pad > 0 {
+		segClean += strings.Repeat("=", 4-pad)
+	}
+	b, err = base64.URLEncoding.DecodeString(segClean)
+	if err == nil {
+		return b, nil
+	}
+	return base64.StdEncoding.DecodeString(segClean)
+}
+
 func authFromBearer(r *http.Request) (uuid.UUID, string) {
 	auth := r.Header.Get("Authorization")
-	if !strings.HasPrefix(auth, "Bearer ") {
+	if !strings.HasPrefix(auth, "Bearer ") && !strings.HasPrefix(auth, "bearer ") {
 		return uuid.Nil, ""
 	}
-	parts := strings.Split(strings.TrimPrefix(auth, "Bearer "), ".")
+	parts := strings.Split(strings.TrimSpace(auth[7:]), ".")
 	if len(parts) != 3 {
 		return uuid.Nil, ""
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	payload, err := decodeJWTSegment(parts[1])
 	if err != nil {
 		return uuid.Nil, ""
 	}
@@ -411,6 +428,9 @@ func authFromBearer(r *http.Request) (uuid.UUID, string) {
 		return uuid.Nil, ""
 	}
 	sub, _ := claims["sub"].(string)
+	if sub == "" {
+		sub, _ = claims["user_id"].(string)
+	}
 	id, _ := uuid.FromString(sub)
 	role, _ := claims["role"].(string)
 	return id, role

@@ -22,8 +22,10 @@ import { operationQueue } from "../../sync/queue";
 import { colors } from "../../theme/tokens";
 import { sanitizeEthiopianPhone, toFullMsisdn } from "../../components/PhoneInput";
 import { apiFetch, ApiError, getAccessToken } from "../../api/client";
+import { useQueryClient } from "@tanstack/react-query";
 
 export function CashInForm() {
+  const queryClient = useQueryClient();
   const [msisdn, setMsisdn] = useState("");
   const [amountETB, setAmountETB] = useState("");
   const [loading, setLoading] = useState(false);
@@ -51,6 +53,11 @@ export function CashInForm() {
             captured_at: new Date().toISOString(),
           }),
         });
+        
+        // Refresh agent float and recent transactions globally
+        queryClient.invalidateQueries({ queryKey: ["agent-float"] });
+        queryClient.invalidateQueries({ queryKey: ["agent-recent-transactions"] });
+        
         Alert.alert("Success", `Cash-in of ${parsedAmount.toLocaleString("en-US")} ETB for ${fullMsisdn} completed.`);
       } else {
         operationQueue.enqueue({

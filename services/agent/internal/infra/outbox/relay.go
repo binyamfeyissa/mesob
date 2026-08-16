@@ -42,7 +42,7 @@ func (r *Relay) flush(ctx context.Context) error {
 		return nil
 	}
 	rows, err := r.DB.Query(ctx,
-		`SELECT id, topic, payload FROM outbox_events
+		`SELECT id, event_type, payload_json FROM outbox_events
 		 WHERE published = false ORDER BY created_at LIMIT 100`)
 	if err != nil {
 		return err

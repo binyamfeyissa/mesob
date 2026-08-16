@@ -26,20 +26,27 @@ func (rw *responseWriter) WriteHeader(code int) {
 func CORS(next http.Handler) http.Handler {
 	raw := os.Getenv("MESOB_CORS_ORIGIN")
 	if raw == "" {
-		raw = "http://localhost:3000,http://localhost:3001,http://localhost:8080"
+		raw = "*"
 	}
 	allowed := strings.Split(raw, ",")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		for _, o := range allowed {
-			if strings.TrimSpace(o) == origin {
+		if origin != "" {
+			isAllowed := false
+			for _, o := range allowed {
+				trimmed := strings.TrimSpace(o)
+				if trimmed == "*" || trimmed == origin {
+					isAllowed = true
+					break
+				}
+			}
+			if isAllowed {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID, X-Refresh-Token")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID, X-Refresh-Token, Idempotency-Key, Accept")
 				w.Header().Set("Access-Control-Max-Age", "86400")
-				break
 			}
 		}
 		if r.Method == http.MethodOptions {

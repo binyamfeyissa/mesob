@@ -20,12 +20,14 @@ import {
   RefreshIcon,
   Alert01Icon,
 } from "@hugeicons/core-free-icons";
+import { useQueryClient } from "@tanstack/react-query";
 import { generateCaptureKey } from "../../sync/idempotency";
 import { operationQueue } from "../../sync/queue";
 import { PhoneInput, toFullMsisdn } from "../../components/PhoneInput";
 import { apiFetch, ApiError, getAccessToken } from "../../api/client";
 
 export function CashOutForm() {
+  const queryClient = useQueryClient();
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
   // Step 1 Inputs
@@ -77,14 +79,19 @@ export function CashOutForm() {
     setReqLoading(true);
     try {
       if (getAccessToken()) {
-        // Verify customer account exists in identity/agent database
-        await apiFetch(`/agent/users/search?q=${encodeURIComponent(fullMsisdn)}`);
+        // Request OTP from backend which also validates user existence
+        await apiFetch("/agent/cash-out/otp", {
+          method: "POST",
+          body: JSON.stringify({
+            customer_msisdn: fullMsisdn,
+          }),
+        });
       }
       setAuthCode("");
       setCooldown(60);
       setStep(2);
     } catch (e: any) {
-      if (e instanceof ApiError && e.status === 404) {
+      if (e instanceof ApiError && (e.status === 404 || e.code === "USER_NOT_FOUND")) {
         setErrorMsg(`Customer account with phone number ${fullMsisdn} was not found. Please verify the phone number or onboard the customer first.`);
       } else {
         setErrorMsg(e?.message || "Customer verification failed. Please check the phone number.");
@@ -102,7 +109,12 @@ export function CashOutForm() {
     setReqLoading(true);
     try {
       if (getAccessToken()) {
-        await apiFetch(`/agent/users/search?q=${encodeURIComponent(fullMsisdn)}`);
+        await apiFetch("/agent/cash-out/otp", {
+          method: "POST",
+          body: JSON.stringify({
+            customer_msisdn: fullMsisdn,
+          }),
+        });
       }
       setCooldown(60);
       Alert.alert("Code Resent", `A new authorization code has been sent to ${fullMsisdn}.`);
@@ -146,6 +158,10 @@ export function CashOutForm() {
           txnId: res?.data?.transaction_id || "TXN-" + Math.floor(100000 + Math.random() * 900000),
           isOffline: false,
         });
+
+        // Refresh agent float and recent transactions globally
+        queryClient.invalidateQueries({ queryKey: ["agent-float"] });
+        queryClient.invalidateQueries({ queryKey: ["agent-recent-transactions"] });
       } else {
         operationQueue.enqueue({
           id: captureKey,

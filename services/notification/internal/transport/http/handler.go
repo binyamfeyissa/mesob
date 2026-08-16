@@ -123,22 +123,45 @@ func (h *Handler) upsertTemplate(w http.ResponseWriter, r *http.Request) {
 	kitresp.Success(w, http.StatusOK, map[string]string{"key": key}, kitresp.MetaBlock{})
 }
 
-// subFromBearer decodes a JWT Bearer token without verification and extracts the sub claim.
+func decodeJWTSegment(seg string) ([]byte, error) {
+	segClean := strings.TrimRight(seg, "=")
+	b, err := base64.RawURLEncoding.DecodeString(segClean)
+	if err == nil {
+		return b, nil
+	}
+	pad := len(segClean) % 4
+	if pad > 0 {
+		segClean += strings.Repeat("=", 4-pad)
+	}
+	b, err = base64.URLEncoding.DecodeString(segClean)
+	if err == nil {
+		return b, nil
+	}
+	return base64.StdEncoding.DecodeString(segClean)
+}
+
+// subFromBearer decodes a JWT Bearer token without verification and extracts the user ID.
 func subFromBearer(r *http.Request) string {
+	if xUID := r.Header.Get("X-User-Id"); xUID != "" {
+		return xUID
+	}
+	if xUID := r.Header.Get("X-User-ID"); xUID != "" {
+		return xUID
+	}
 	auth := r.Header.Get("Authorization")
-	if len(auth) > 7 && auth[:7] == "Bearer " {
-		token := auth[7:]
-		// A proper implementation would use jwt.Parse(token).
-		// For our lightweight setup where the gateway validates it:
+	if strings.HasPrefix(auth, "Bearer ") || strings.HasPrefix(auth, "bearer ") {
+		token := strings.TrimSpace(auth[7:])
 		parts := strings.Split(token, ".")
 		if len(parts) == 3 {
-			payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+			payload, err := decodeJWTSegment(parts[1])
 			if err == nil {
-				var claims struct {
-					Sub string `json:"sub"`
-				}
-				if json.Unmarshal(payload, &claims) == nil {
-					return claims.Sub
+				var claims map[string]any
+				if err := json.Unmarshal(payload, &claims); err == nil {
+					for _, key := range []string{"sub", "user_id", "userId", "id", "uid"} {
+						if val, ok := claims[key].(string); ok && val != "" {
+							return val
+						}
+					}
 				}
 			}
 		}
@@ -173,7 +196,7 @@ func (h *Handler) getInbox(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getUnreadCount(w http.ResponseWriter, r *http.Request) {
 	userID := subFromBearer(r)
 	if userID == "" {
-		kitresp.Err(w, http.StatusUnauthorized, "UNAUTHORIZED", "missing user_id in token", kitresp.MetaBlock{})
+		kitresp.Success(w, http.StatusOK, map[string]int{"count": 0}, kitresp.MetaBlock{})
 		return
 	}
 	

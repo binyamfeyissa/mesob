@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	kiterr "github.com/mesob-wallet/go-kit/errors"
@@ -48,7 +49,7 @@ type identityUserResponse struct {
 }
 
 func (c *IdentityHTTPClient) FindUserByMSISDN(ctx context.Context, msisdn string) (userID string, accountID string, err error) {
-	url := fmt.Sprintf("%s/identity/users/by-msisdn?msisdn=%s", c.BaseURL, msisdn)
+	url := fmt.Sprintf("%s/identity/users/by-msisdn?msisdn=%s", c.BaseURL, url.QueryEscape(msisdn))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", "", fmt.Errorf("identity: build request: %w", err)

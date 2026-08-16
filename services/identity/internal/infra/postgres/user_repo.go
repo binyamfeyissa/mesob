@@ -17,14 +17,22 @@ type UserRepo struct {
 }
 
 func (r *UserRepo) FindByMSISDN(ctx context.Context, msisdn string) (*domain.User, error) {
+	clean := strings.TrimSpace(msisdn)
+	withPlus := clean
+	if !strings.HasPrefix(withPlus, "+") {
+		withPlus = "+" + withPlus
+	}
+	withoutPlus := strings.TrimPrefix(clean, "+")
+
 	row := r.DB.QueryRow(ctx, `
 		SELECT id, msisdn, kyc_tier, region_id, status, preferred_lang, version,
 		       created_at, updated_at,
 		       COALESCE(role, 'USER') AS role,
 		       wallet_account_id
 		FROM users
-		WHERE msisdn = $1 AND deleted_at IS NULL
-	`, msisdn)
+		WHERE (msisdn = $1 OR msisdn = $2 OR msisdn = $3) AND deleted_at IS NULL
+		LIMIT 1
+	`, clean, withPlus, withoutPlus)
 	return scanUser(row)
 }
 
