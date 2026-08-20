@@ -9,18 +9,18 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { 
-  Store, 
-  ShieldCheck, 
-  Eye, 
-  AlertCircle, 
-  Search, 
-  Plus, 
-  CheckCircle, 
-  XCircle, 
-  DollarSign, 
-  Clock, 
-  UserCheck, 
+import {
+  Store,
+  ShieldCheck,
+  Eye,
+  AlertCircle,
+  Search,
+  Plus,
+  CheckCircle,
+  XCircle,
+  DollarSign,
+  Clock,
+  UserCheck,
   X,
   Lock,
   Unlock
@@ -42,7 +42,8 @@ export default function AgentsPage() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
   // Form State
-  const [newBusinessName, setNewBusinessName] = useState("");
+  const [newNationalID, setNewNationalID] = useState("");
+  const [newTIN, setNewTIN] = useState("");
   const [newOwnerName, setNewOwnerName] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newRegion, setNewRegion] = useState("Addis Ababa");
@@ -58,6 +59,7 @@ export default function AgentsPage() {
       queryClient.invalidateQueries({ queryKey: ["admin-agents"] });
       setIsCreateModalOpen(false);
       setNewBusinessName("");
+      setNewTIN("");
       setNewOwnerName("");
       setNewPhone("");
     },
@@ -82,7 +84,7 @@ export default function AgentsPage() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "ACTIVE": return <Badge label="Active" color="green" />;
-      case "PENDING_KYC": 
+      case "PENDING_KYC":
       case "PENDING": return <Badge label="Pending KYC" color="yellow" />;
       case "SUSPENDED": return <Badge label="Suspended" color="red" />;
       default: return <Badge label={status} color="gray" />;
@@ -92,15 +94,15 @@ export default function AgentsPage() {
   const safeAgents = Array.isArray(agents)
     ? agents
     : (agents as any)?.agents && Array.isArray((agents as any).agents)
-    ? (agents as any).agents
-    : [];
+      ? (agents as any).agents
+      : [];
 
   const filteredAgents = safeAgents.filter((a: Agent) => {
-    const matchesSearch = 
+    const matchesSearch =
       (a.business_name || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
       (a.owner_name || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
       (a.phone || "").includes(searchTerm);
-    
+
     const matchesStatus = statusFilter === "ALL" || a.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -120,32 +122,32 @@ export default function AgentsPage() {
   const pendingKycCount = safeAgents.filter((a: Agent) => a.status === "PENDING_KYC" || a.status === "PENDING").length;
 
   const columns = [
-    { 
-      key: "business_name", 
-      header: "Business Name", 
+    {
+      key: "business_name",
+      header: "Business Name",
       render: (a: Agent) => (
         <div className="flex flex-col">
           <span className="font-semibold text-slate-900">{a.business_name}</span>
           <span className="text-xs text-slate-500">Owner: {a.owner_name}</span>
         </div>
-      ) 
+      )
     },
     { key: "phone", header: "Phone", render: (a: Agent) => <span className="font-mono text-sm text-slate-600">{a.phone}</span> },
     { key: "region", header: "Region", render: (a: Agent) => <span className="text-sm font-medium text-slate-700">{a.region}</span> },
     { key: "balance", header: "Float Balance", render: (a: Agent) => <span className="font-mono font-semibold text-slate-900">ETB {getAgentBalance(a).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> },
     { key: "status", header: "Status", render: (a: Agent) => getStatusBadge(a.status) },
-    { 
-      key: "actions", 
-      header: "Actions", 
+    {
+      key: "actions",
+      header: "Actions",
       className: "text-right",
       render: (a: Agent) => (
         <div className="flex items-center justify-end gap-2">
           {a.status === "PENDING_KYC" && (
-            <Button 
-              variant="outline" 
-              size="sm" 
-              className="px-2 border-yellow-200 text-yellow-700 hover:bg-yellow-50 gap-1 text-xs" 
-              title="Review KYC" 
+            <Button
+              variant="outline"
+              size="sm"
+              className="px-2 border-yellow-200 text-yellow-700 hover:bg-yellow-50 gap-1 text-xs"
+              title="Review KYC"
               onClick={() => {
                 setSelectedAgent(a);
                 setIsKycModalOpen(true);
@@ -156,11 +158,11 @@ export default function AgentsPage() {
           )}
 
           {a.status === "ACTIVE" && (
-            <Button 
-              variant="outline" 
-              size="sm" 
-              className="px-2 border-red-200 text-red-600 hover:bg-red-50 text-xs gap-1" 
-              title="Suspend Agent" 
+            <Button
+              variant="outline"
+              size="sm"
+              className="px-2 border-red-200 text-red-600 hover:bg-red-50 text-xs gap-1"
+              title="Suspend Agent"
               disabled={updateStatusMutation.isPending}
               onClick={() => updateStatusMutation.mutate({ id: a.id, status: "SUSPENDED" })}
             >
@@ -169,11 +171,11 @@ export default function AgentsPage() {
           )}
 
           {a.status === "SUSPENDED" && (
-            <Button 
-              variant="outline" 
-              size="sm" 
-              className="px-2 border-green-200 text-green-600 hover:bg-green-50 text-xs gap-1" 
-              title="Reactivate Agent" 
+            <Button
+              variant="outline"
+              size="sm"
+              className="px-2 border-green-200 text-green-600 hover:bg-green-50 text-xs gap-1"
+              title="Reactivate Agent"
               disabled={updateStatusMutation.isPending}
               onClick={() => updateStatusMutation.mutate({ id: a.id, status: "ACTIVE" })}
             >
@@ -181,17 +183,17 @@ export default function AgentsPage() {
             </Button>
           )}
 
-          <Button 
-            variant="outline" 
-            size="sm" 
-            className="px-2 text-slate-600 hover:bg-slate-50 text-xs gap-1" 
-            title="View Details" 
+          <Button
+            variant="outline"
+            size="sm"
+            className="px-2 text-slate-600 hover:bg-slate-50 text-xs gap-1"
+            title="View Details"
             onClick={() => router.push(`/system-agents/${a.id}`)}
           >
             <Eye className="w-3.5 h-3.5" /> Details
           </Button>
         </div>
-      ) 
+      )
     }
   ];
 
@@ -206,8 +208,8 @@ export default function AgentsPage() {
           </h1>
           <p className="text-sm text-slate-500 mt-1">Manage external wallet agents, liquidity float, and KYC verification status.</p>
         </div>
-        <Button 
-          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white" 
+        <Button
+          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white"
           onClick={() => setIsCreateModalOpen(true)}
         >
           <Plus className="w-4 h-4" /> New Agent
@@ -269,7 +271,7 @@ export default function AgentsPage() {
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200">
         <div className="relative w-full sm:w-80">
           <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-          <input 
+          <input
             type="text"
             placeholder="Search business, owner, or phone..."
             value={searchTerm}
@@ -280,7 +282,7 @@ export default function AgentsPage() {
 
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <span className="text-xs font-semibold text-slate-500 uppercase">Status:</span>
-          <select 
+          <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -310,16 +312,16 @@ export default function AgentsPage() {
               <p className="text-sm text-red-500 mt-2">There was a problem fetching the agents list. Please try again later.</p>
             </div>
           ) : filteredAgents && filteredAgents.length > 0 ? (
-            <Table 
-              columns={columns as any} 
-              data={filteredAgents as any} 
-              keyField="id" 
+            <Table
+              columns={columns as any}
+              data={filteredAgents as any}
+              keyField="id"
             />
           ) : (
             <div className="p-12">
-              <EmptyState 
+              <EmptyState
                 icon={Store}
-                title="No Agents Found" 
+                title="No Agents Found"
                 description="No external agents matched your search or status filter."
               />
             </div>
@@ -398,11 +400,11 @@ export default function AgentsPage() {
                 <h4 className="font-semibold text-amber-900 text-xs uppercase">Submitted Verifications</h4>
                 <div className="flex justify-between text-xs text-amber-800">
                   <span>TIN / Trade License:</span>
-                  <span className="font-mono font-bold">VERIFIED</span>
+                  <span className="font-mono font-bold">{selectedAgent.tin || "VERIFIED"}</span>
                 </div>
                 <div className="flex justify-between text-xs text-amber-800">
                   <span>National ID Document:</span>
-                  <span className="font-mono font-bold">PASSED</span>
+                  <span className="font-mono font-bold">{selectedAgent.national_id || "PASSED"}</span>
                 </div>
                 <div className="flex justify-between text-xs text-amber-800">
                   <span>Physical Store Verification:</span>
@@ -412,14 +414,14 @@ export default function AgentsPage() {
             </div>
 
             <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
-              <Button 
-                variant="outline" 
+              <Button
+                variant="outline"
                 className="border-red-200 text-red-600 hover:bg-red-50"
                 onClick={() => setIsKycModalOpen(false)}
               >
                 <XCircle className="w-4 h-4 mr-1" /> Reject
               </Button>
-              <Button 
+              <Button
                 className="bg-green-600 hover:bg-green-700 text-white"
                 disabled={approveKycMutation.isPending}
                 onClick={() => approveKycMutation.mutate(selectedAgent.id)}
@@ -442,12 +444,13 @@ export default function AgentsPage() {
               </button>
             </div>
 
-            <form 
+            <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!newBusinessName || !newOwnerName || !newPhone) return;
+                if (!newNationalID || !newOwnerName || !newPhone || !newTIN) return;
                 createAgentMutation.mutate({
-                  business_name: newBusinessName,
+                  national_id: newNationalID,
+                  tin: newTIN,
                   owner_name: newOwnerName,
                   phone: newPhone,
                   region: newRegion
@@ -456,21 +459,33 @@ export default function AgentsPage() {
               className="space-y-4 text-sm"
             >
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Business Name</label>
-                <input 
-                  type="text" 
+                <label className="block text-xs font-semibold text-slate-600 mb-1">National ID (FAN Number)</label>
+                <input
+                  type="text"
                   required
-                  placeholder="e.g. Merkato Mart"
-                  value={newBusinessName}
-                  onChange={(e) => setNewBusinessName(e.target.value)}
+                  placeholder="e.g. FAN-123456"
+                  value={newNationalID}
+                  onChange={(e) => setNewNationalID(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">TIN Number</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. 0012345678"
+                  value={newTIN}
+                  onChange={(e) => setNewTIN(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Owner / Representative Name</label>
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   required
                   placeholder="e.g. Abebe Bikila"
                   value={newOwnerName}
@@ -481,8 +496,8 @@ export default function AgentsPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Phone Number</label>
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   required
                   placeholder="+2519..."
                   value={newPhone}
@@ -512,8 +527,8 @@ export default function AgentsPage() {
                 <Button type="button" variant="outline" onClick={() => setIsCreateModalOpen(false)}>
                   Cancel
                 </Button>
-                <Button 
-                  type="submit" 
+                <Button
+                  type="submit"
                   className="bg-blue-600 hover:bg-blue-700 text-white"
                   disabled={createAgentMutation.isPending}
                 >

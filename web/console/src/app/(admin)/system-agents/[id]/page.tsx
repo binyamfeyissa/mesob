@@ -252,6 +252,8 @@ export default function AgentDetailPage() {
               <span className="flex items-center gap-1.5"><UserCheck className="w-4 h-4 text-slate-400" /> Owner: <strong>{agent.owner_name || "Agent Owner"}</strong></span>
               <span className="flex items-center gap-1.5"><Phone className="w-4 h-4 text-slate-400" /> <span className="font-mono">{agent.phone || "-"}</span></span>
               <span className="flex items-center gap-1.5"><MapPin className="w-4 h-4 text-slate-400" /> {agent.region || "Region N/A"}</span>
+              <span className="flex items-center gap-1.5"><Building2 className="w-4 h-4 text-slate-400" /> TIN: <span className="font-mono font-semibold">{agent.tin || "-"}</span></span>
+              <span className="flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-slate-400" /> FAN: <span className="font-mono font-semibold">{agent.national_id || "-"}</span></span>
             </div>
           </div>
         </div>

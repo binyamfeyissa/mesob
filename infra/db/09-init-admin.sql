@@ -64,3 +64,15 @@ END $$;
 
 CREATE INDEX ix_audit_actor ON audit_log(actor_id, created_at);
 CREATE INDEX ix_audit_created ON audit_log USING BRIN (created_at);
+
+CREATE TABLE group_disputes (
+    id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    group_id    UUID        NOT NULL,
+    reported_by UUID        NOT NULL,
+    reason      TEXT        NOT NULL,
+    status      VARCHAR(16) NOT NULL DEFAULT 'OPEN',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX ix_disputes_group ON group_disputes(group_id);

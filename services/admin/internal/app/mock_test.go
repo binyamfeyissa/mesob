@@ -48,6 +48,14 @@ func (m *mockFlagRepo) Update(ctx context.Context, flag *domain.FeatureFlag) err
 	return nil
 }
 
+func (m *mockFlagRepo) ListAll(ctx context.Context) ([]domain.FeatureFlag, error) {
+	var list []domain.FeatureFlag
+	for _, f := range m.flags {
+		list = append(list, *f)
+	}
+	return list, nil
+}
+
 type mockAuditRepo struct {
 }
 func (m *mockAuditRepo) Append(ctx context.Context, actorID *uuid.UUID, actorRole, action, target, channel, ip string) error {

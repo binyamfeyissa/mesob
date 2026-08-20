@@ -10,6 +10,8 @@ export interface Agent {
   balance_minor?: number;
   wallet_balance?: number;
   region: string;
+  tin?: string;
+  national_id?: string;
   created_at?: string;
 }
 
@@ -78,7 +80,7 @@ export async function fetchAgents(): Promise<Agent[]> {
   }
 }
 
-export async function createAgent(data: { business_name: string; owner_name: string; phone: string; region: string }): Promise<{ message: string; agent_id: string }> {
+export async function createAgent(data: { national_id: string; owner_name: string; phone: string; region: string; tin: string }): Promise<{ message: string; agent_id: string }> {
   return apiFetch("/admin/agents", {
     method: "POST",
     body: JSON.stringify(data),
@@ -86,7 +88,7 @@ export async function createAgent(data: { business_name: string; owner_name: str
 }
 
 export async function approveAgentKYC(id: string): Promise<{ message: string }> {
-  return apiFetch(`/admin/agents/${id}/approve-kyc`, {
+  return apiFetch(`/admin/agents/${id}/kyc`, {
     method: "POST",
   });
 }

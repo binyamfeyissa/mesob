@@ -364,16 +364,16 @@ export default function IddirGroupDetailPage() {
                 <CardContent className="p-4 space-y-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div className="bg-slate-50 p-3 rounded-lg border border-slate-100">
-                      <div className="text-xs text-slate-500 mb-1">Premium Compliance</div>
-                      <div className="text-lg font-bold text-emerald-600">99.1%</div>
+                      <div className="text-xs text-slate-500 mb-1">Collection Rate</div>
+                      <div className="text-lg font-bold text-emerald-600">{data?.analytics.collection_rate.toFixed(1)}%</div>
                     </div>
                     <div className="bg-slate-50 p-3 rounded-lg border border-slate-100">
-                      <div className="text-xs text-slate-500 mb-1">Claim Approval Rate</div>
-                      <div className="text-lg font-bold text-blue-600">94.0%</div>
+                      <div className="text-xs text-slate-500 mb-1">Payout On-Time</div>
+                      <div className="text-lg font-bold text-blue-600">{data?.analytics.payout_on_time.toFixed(1)}%</div>
                     </div>
                     <div className="bg-slate-50 p-3 rounded-lg border border-slate-100">
-                      <div className="text-xs text-slate-500 mb-1">Solvency Ratio</div>
-                      <div className="text-lg font-bold text-slate-900">4.5x</div>
+                      <div className="text-xs text-slate-500 mb-1">Default Risk</div>
+                      <div className="text-lg font-bold text-slate-900">{data?.analytics.default_risk.toFixed(1)}%</div>
                     </div>
                     <div className="bg-slate-50 p-3 rounded-lg border border-slate-100">
                       <div className="text-xs text-slate-500 mb-1">Active Disputes</div>

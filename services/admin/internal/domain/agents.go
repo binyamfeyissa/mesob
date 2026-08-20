@@ -13,6 +13,8 @@ type AdminAgent struct {
 	OwnerName     string    `json:"owner_name"`
 	Phone         string    `json:"phone"`
 	Region        string    `json:"region"`
+	TIN           string    `json:"tin"`
+	NationalID    string    `json:"national_id"`
 	WalletBalance float64   `json:"wallet_balance"`
 	Status        string    `json:"status"`
 	CreatedAt     time.Time `json:"created_at"`

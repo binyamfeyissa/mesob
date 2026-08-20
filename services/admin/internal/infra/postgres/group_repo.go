@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -136,22 +137,64 @@ func (r *GroupManagementRepo) GetIqubGroupDetail(ctx context.Context, id uuid.UU
 		}
 	}
 
-	// Fetch cycles
+	// Fetch cycles and analytics
+	var expectedMinor, actualMinor int64
+	var totalClosed, totalOnTime int
 	cRows, err := r.IqubDB.Query(ctx, `
-		SELECT id, number, status, due_date, recipient_id 
+		SELECT id, number, status, due_date, recipient_id, actual_payout_minor, closed_at 
 		FROM iqub_cycles 
 		WHERE group_id = $1 ORDER BY number DESC`, id)
 	if err == nil {
 		defer cRows.Close()
 		for cRows.Next() {
 			var c domain.IqubCycle
-			if err := cRows.Scan(&c.ID, &c.Number, &c.Status, &c.DueDate, &c.RecipientID); err == nil {
+			var actMinor *int64
+			var closedAt *time.Time
+			if err := cRows.Scan(&c.ID, &c.Number, &c.Status, &c.DueDate, &c.RecipientID, &actMinor, &closedAt); err == nil {
 				detail.Cycles = append(detail.Cycles, c)
 				if c.RecipientID != nil && *c.RecipientID != uuid.Nil {
 					userIDs = append(userIDs, *c.RecipientID)
 				}
+				if c.Status == "COMPLETED" || c.Status == "CLOSED" {
+					expectedMinor += detail.Group.CycleMinor
+					if actMinor != nil {
+						actualMinor += *actMinor
+					}
+					totalClosed++
+					if closedAt != nil && !closedAt.After(c.DueDate) {
+						totalOnTime++
+					}
+				}
 			}
 		}
+	}
+
+	// Calculate Collection Rate
+	if expectedMinor > 0 {
+		detail.Analytics.CollectionRate = (float64(actualMinor) / float64(expectedMinor)) * 100
+	} else {
+		detail.Analytics.CollectionRate = 100.0 // default if no closed cycles
+	}
+
+	// Calculate Payout On-Time
+	if totalClosed > 0 {
+		detail.Analytics.PayoutOnTime = (float64(totalOnTime) / float64(totalClosed)) * 100
+	} else {
+		detail.Analytics.PayoutOnTime = 100.0
+	}
+
+	// Calculate Default Risk (based on members in arrears)
+	totalMembers := len(detail.Members)
+	var arrearsCount int
+	for _, m := range detail.Members {
+		if m.CycleState == "ARREARS" || m.CycleState == "DEFAULT" {
+			arrearsCount++
+		}
+	}
+	if totalMembers > 0 {
+		detail.Analytics.DefaultRisk = (float64(arrearsCount) / float64(totalMembers)) * 100
+	} else {
+		detail.Analytics.DefaultRisk = 0.0
 	}
 
 	// Lookup phone numbers
@@ -281,6 +324,39 @@ func (r *GroupManagementRepo) GetIddirGroupDetail(ctx context.Context, id uuid.U
 				}
 			}
 		}
+	}
+
+	// Calculate Analytics for Iddir
+	totalMembers := len(detail.Members)
+	var activeMembers int
+	for _, m := range detail.Members {
+		if m.Status == "ACTIVE" {
+			activeMembers++
+		}
+	}
+
+	if totalMembers > 0 {
+		detail.Analytics.CollectionRate = (float64(activeMembers) / float64(totalMembers)) * 100
+		detail.Analytics.DefaultRisk = (float64(totalMembers-activeMembers) / float64(totalMembers)) * 100
+	} else {
+		detail.Analytics.CollectionRate = 100.0
+		detail.Analytics.DefaultRisk = 0.0
+	}
+
+	// claims payout on time
+	var settledClaims, totalClaims int
+	for _, c := range detail.Claims {
+		if c.Status != "REJECTED" {
+			totalClaims++
+			if c.Status == "SETTLED" {
+				settledClaims++
+			}
+		}
+	}
+	if totalClaims > 0 {
+		detail.Analytics.PayoutOnTime = (float64(settledClaims) / float64(totalClaims)) * 100
+	} else {
+		detail.Analytics.PayoutOnTime = 100.0
 	}
 
 	// Lookup phone numbers

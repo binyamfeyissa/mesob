@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gofrs/uuid"
@@ -50,6 +51,8 @@ func (r *AgentManagementRepo) ListAgents(ctx context.Context, limit, offset int,
 	query += fmt.Sprintf(" ORDER BY created_at DESC LIMIT $%d OFFSET $%d", argCount, argCount+1)
 	args = append(args, limit, offset)
 
+	query = strings.Replace(query, "SELECT id, user_id, float_account_id, region_id, status, created_at", "SELECT id, user_id, float_account_id, region_id, status, created_at, tin", 1)
+	
 	rows, err := r.AgentDB.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
@@ -64,11 +67,12 @@ func (r *AgentManagementRepo) ListAgents(ctx context.Context, limit, offset int,
 		RegionID       uuid.UUID
 		Status         string
 		CreatedAt      time.Time
+		TIN            *string
 	}
 	var agentRows []agentRow
 	for rows.Next() {
 		var a agentRow
-		if err := rows.Scan(&a.ID, &a.UserID, &a.FloatAccountID, &a.RegionID, &a.Status, &a.CreatedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.UserID, &a.FloatAccountID, &a.RegionID, &a.Status, &a.CreatedAt, &a.TIN); err != nil {
 			return nil, 0, err
 		}
 		agentRows = append(agentRows, a)
@@ -92,6 +96,9 @@ func (r *AgentManagementRepo) ListAgents(ctx context.Context, limit, offset int,
 			UserID:    ar.UserID,
 			Status:    ar.Status,
 			CreatedAt: ar.CreatedAt,
+		}
+		if ar.TIN != nil {
+			agent.TIN = *ar.TIN
 		}
 
 		// Identity
@@ -149,6 +156,42 @@ func (r *AgentManagementRepo) ListAgents(ctx context.Context, limit, offset int,
 	return agents, total, nil
 }
 
+func (r *AgentManagementRepo) CreateAgent(ctx context.Context, nationalID, ownerName, phone, region, tin string) (uuid.UUID, error) {
+	// 1. Get region ID from mesob_identity
+	var regionID uuid.UUID
+	err := r.IdentityDB.QueryRow(ctx, "SELECT id FROM regions WHERE name ILIKE $1 LIMIT 1", region).Scan(&regionID)
+	if err != nil {
+		// fallback to addis ababa if region not found, for safety
+		err = r.IdentityDB.QueryRow(ctx, "SELECT id FROM regions WHERE name = 'Addis Ababa' LIMIT 1").Scan(&regionID)
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("could not find region: %v", err)
+		}
+	}
+
+	// 2. Create User in mesob_identity
+	userID, _ := uuid.NewV4()
+	_, err = r.IdentityDB.Exec(ctx, `
+		INSERT INTO users (id, msisdn, full_name_enc, fan_ciphertext, role, status, created_at, updated_at) 
+		VALUES ($1, $2, $3, $4, 'AGENT', 'PENDING_KYC', NOW(), NOW())
+	`, userID, phone, []byte(ownerName), []byte(nationalID))
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("failed to create user: %v", err)
+	}
+
+	// 3. Create Agent in mesob_agent
+	agentID, _ := uuid.NewV4()
+	floatLimit := int64(100000000) // Default 1 million ETB limit
+	_, err = r.AgentDB.Exec(ctx, `
+		INSERT INTO agents (id, user_id, region_id, status, float_limit_minor, created_at, tin)
+		VALUES ($1, $2, $3, 'PENDING_KYC', $4, NOW(), $5)
+	`, agentID, userID, regionID, floatLimit, tin)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("failed to create agent: %v", err)
+	}
+
+	return agentID, nil
+}
+
 func (r *AgentManagementRepo) GetAgentDetail(ctx context.Context, id uuid.UUID) (*domain.AdminAgentDetail, error) {
 	if r.AgentDB == nil || r.IdentityDB == nil {
 		return nil, fmt.Errorf("databases not configured")
@@ -161,13 +204,14 @@ func (r *AgentManagementRepo) GetAgentDetail(ctx context.Context, id uuid.UUID) 
 		EarningsAccountID *uuid.UUID
 		RegionID          uuid.UUID
 		Status            string
+		TIN               *string
 		CreatedAt         time.Time
 	}
 
 	err := r.AgentDB.QueryRow(ctx, `
-		SELECT id, user_id, float_account_id, earnings_account_id, region_id, status, created_at
+		SELECT id, user_id, float_account_id, earnings_account_id, region_id, status, tin, created_at
 		FROM agents WHERE (id = $1 OR user_id = $1) AND deleted_at IS NULL
-	`, id).Scan(&ar.ID, &ar.UserID, &ar.FloatAccountID, &ar.EarningsAccountID, &ar.RegionID, &ar.Status, &ar.CreatedAt)
+	`, id).Scan(&ar.ID, &ar.UserID, &ar.FloatAccountID, &ar.EarningsAccountID, &ar.RegionID, &ar.Status, &ar.TIN, &ar.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -178,11 +222,15 @@ func (r *AgentManagementRepo) GetAgentDetail(ctx context.Context, id uuid.UUID) 
 		Status:    ar.Status,
 		CreatedAt: ar.CreatedAt,
 	}
+	if ar.TIN != nil {
+		agent.TIN = *ar.TIN
+	}
 
 	// Identity
 	var msisdn string
 	var fullName []byte
-	err = r.IdentityDB.QueryRow(ctx, "SELECT msisdn, full_name_enc FROM users WHERE id = $1", ar.UserID).Scan(&msisdn, &fullName)
+	var fanCiphertext []byte
+	err = r.IdentityDB.QueryRow(ctx, "SELECT msisdn, full_name_enc, fan_ciphertext FROM users WHERE id = $1", ar.UserID).Scan(&msisdn, &fullName, &fanCiphertext)
 	if err == nil {
 		agent.Phone = msisdn
 		nameStr := string(fullName)
@@ -191,6 +239,9 @@ func (r *AgentManagementRepo) GetAgentDetail(ctx context.Context, id uuid.UUID) 
 		}
 		agent.OwnerName = nameStr
 		agent.BusinessName = nameStr + " Business"
+		if len(fanCiphertext) > 0 {
+			agent.NationalID = string(fanCiphertext)
+		}
 	} else {
 		agent.Phone = "+251911000000"
 		agent.OwnerName = "Agent Owner"
@@ -294,51 +345,12 @@ func (r *AgentManagementRepo) GetAgentDetail(ctx context.Context, id uuid.UUID) 
 			}
 		}
 	}
-	if len(payoutRequests) == 0 {
-		fallbackRows, err := r.AgentDB.Query(ctx, `
-			SELECT id, branch_id, amount_minor, COALESCE(authorised_by, '00000000-0000-0000-0000-000000000000'::uuid), confirmed_at, created_at
-			FROM settlements ORDER BY created_at DESC LIMIT 50
-		`)
-		if err == nil {
-			defer fallbackRows.Close()
-			for fallbackRows.Next() {
-				var s domain.AgentSettlement
-				var branchID *uuid.UUID
-				var authorisedBy uuid.UUID
-				var confirmedAt *time.Time
-				if err := fallbackRows.Scan(&s.ID, &branchID, &s.AmountMinor, &authorisedBy, &confirmedAt, &s.CreatedAt); err == nil {
-					s.BranchID = branchID
-					s.AuthorisedBy = authorisedBy
-					s.ConfirmedAt = confirmedAt
-					payoutRequests = append(payoutRequests, s)
-				}
-			}
-		}
-	}
+
 
 	// Onboarded Users (Users registered in agent's region or linked network)
+	// Currently there is no 'onboarded_by' column in IdentityDB. 
+	// We will return an empty list instead of faking it with region users.
 	onboardedUsers := make([]domain.AgentOnboardedUser, 0)
-	if r.IdentityDB != nil {
-		userRows, err := r.IdentityDB.Query(ctx, `
-			SELECT id, msisdn, full_name_enc, kyc_tier, status, created_at
-			FROM users WHERE region_id = $1 AND id != $2
-			ORDER BY created_at DESC LIMIT 20
-		`, ar.RegionID, ar.UserID)
-		if err == nil {
-			defer userRows.Close()
-			for userRows.Next() {
-				var u domain.AgentOnboardedUser
-				var nameBytes []byte
-				if err := userRows.Scan(&u.ID, &u.MSISDN, &nameBytes, &u.KYCTier, &u.Status, &u.CreatedAt); err == nil {
-					u.FullName = string(nameBytes)
-					if u.FullName == "" {
-						u.FullName = "User (" + u.MSISDN + ")"
-					}
-					onboardedUsers = append(onboardedUsers, u)
-				}
-			}
-		}
-	}
 
 	// Groups Created (Iqub & Iddir groups led or managed by agent)
 	groupsCreated := make([]domain.AgentGroup, 0)
@@ -395,7 +407,6 @@ func (r *AgentManagementRepo) GetAgentDetail(ctx context.Context, id uuid.UUID) 
 			FROM audit_log
 			WHERE actor_id = $1 OR actor_id = $2
 			   OR target LIKE $3 OR target LIKE $4
-			   OR actor_role = 'AGENT' OR action LIKE '%AGENT%'
 			ORDER BY created_at DESC LIMIT 50
 		`, ar.UserID, ar.ID, idPattern, userPattern)
 		if err == nil {
@@ -407,21 +418,7 @@ func (r *AgentManagementRepo) GetAgentDetail(ctx context.Context, id uuid.UUID) 
 				}
 			}
 		}
-		if len(actionLogs) == 0 {
-			allLogRows, err := r.AdminDB.Query(ctx, `
-				SELECT id, action, COALESCE(ip::text, '127.0.0.1'), COALESCE(target, 'system'), created_at
-				FROM audit_log ORDER BY created_at DESC LIMIT 50
-			`)
-			if err == nil {
-				defer allLogRows.Close()
-				for allLogRows.Next() {
-					var l domain.AgentActionLog
-					if err := allLogRows.Scan(&l.ID, &l.Action, &l.IP, &l.Details, &l.CreatedAt); err == nil {
-						actionLogs = append(actionLogs, l)
-					}
-				}
-			}
-		}
+
 	}
 
 	// Total Platform Earnings Calculation
@@ -564,18 +561,17 @@ func (r *AgentManagementRepo) GetPendingSettlements(ctx context.Context) ([]map[
 		return nil, nil
 	}
 	
-	// Join with users table to get agent name
+	// Fetch from AgentDB first since settlements are there
 	query := `
-		SELECT s.id, s.agent_id, u.full_name_enc, s.amount_minor, s.created_at
+		SELECT s.id, s.agent_id, a.user_id, s.amount_minor, s.created_at
 		FROM settlements s
 		JOIN agents a ON s.agent_id = a.id
-		JOIN users u ON a.user_id = u.id
 		WHERE s.confirmed_at IS NULL
 		ORDER BY s.created_at DESC
 		LIMIT 100
 	`
 	
-	rows, err := r.IdentityDB.Query(ctx, query)
+	rows, err := r.AgentDB.Query(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -583,16 +579,22 @@ func (r *AgentManagementRepo) GetPendingSettlements(ctx context.Context) ([]map[
 
 	var settlements []map[string]any
 	for rows.Next() {
-		var id, agentID uuid.UUID
+		var id, agentID, userID uuid.UUID
 		var amount int64
 		var createdAt time.Time
-		var nameEnc []byte // or string if it's text
 		
-		if err := rows.Scan(&id, &agentID, &nameEnc, &amount, &createdAt); err != nil {
+		if err := rows.Scan(&id, &agentID, &userID, &amount, &createdAt); err != nil {
 			return nil, err
 		}
 		
-		name := string(nameEnc) // Assuming we can just convert it or it's base64. Let's just use it as string.
+		var name string = "Unknown Agent"
+		if r.IdentityDB != nil {
+			var nameEnc []byte
+			_ = r.IdentityDB.QueryRow(ctx, "SELECT full_name_enc FROM users WHERE id = $1", userID).Scan(&nameEnc)
+			if len(nameEnc) > 0 {
+				name = string(nameEnc)
+			}
+		}
 		
 		settlements = append(settlements, map[string]any{
 			"id":           id.String(),

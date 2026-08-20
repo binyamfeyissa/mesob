@@ -16,6 +16,7 @@ type ConfigRepository interface {
 type FeatureFlagRepository interface {
 	FindByName(ctx context.Context, name string) (*domain.FeatureFlag, error)
 	Update(ctx context.Context, flag *domain.FeatureFlag) error
+	ListAll(ctx context.Context) ([]domain.FeatureFlag, error)
 }
 
 type MetricsRepository interface {
@@ -25,6 +26,10 @@ type MetricsRepository interface {
 type AuditRepository interface {
 	Append(ctx context.Context, actorID *uuid.UUID, actorRole, action, target, channel, ip string) error
 	List(ctx context.Context, filter AuditFilter) ([]AuditEntry, string, error)
+}
+
+type DisputeRepository interface {
+	ListByGroup(ctx context.Context, groupID uuid.UUID) ([]Dispute, error)
 }
 
 type UserManagementRepository interface {
@@ -58,6 +63,7 @@ type AgentManagementRepository interface {
 	GetAgentDetail(ctx context.Context, id uuid.UUID) (*domain.AdminAgentDetail, error)
 	ApproveAgentKYC(ctx context.Context, id uuid.UUID) error
 	UpdateAgentStatus(ctx context.Context, id uuid.UUID, status string) error
+	CreateAgent(ctx context.Context, nationalID, ownerName, phone, region, tin string) (uuid.UUID, error)
 	ProcessAgentPayout(ctx context.Context, agentID, payoutID, adminID uuid.UUID) (int64, error)
 	GetPendingSettlements(ctx context.Context) ([]map[string]any, error)
 }

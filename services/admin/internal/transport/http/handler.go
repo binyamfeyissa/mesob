@@ -26,6 +26,7 @@ type Handler struct {
 	GetAgentDetail  *app.GetAgentDetailUseCase
 	ApproveAgentKYC *app.ApproveAgentKYCUseCase
 	UpdateAgentStatus *app.UpdateAgentStatusUseCase
+	CreateAgent     *app.CreateAgentUseCase
 	ProcessAgentPayout *app.ProcessAgentPayoutUseCase
 	ListIqubGroups  *app.ListIqubGroupsUseCase
 	GetIqubGroup    *app.GetIqubGroupDetailUseCase
@@ -42,6 +43,7 @@ type Handler struct {
 	ListGroupAudit *app.ListGroupAuditUseCase
 	GetGroupDisputes *app.GetGroupDisputesUseCase
 	AuditRepo      app.AuditRepository
+	FlagRepo       app.FeatureFlagRepository
 	AgentManagementRepo app.AgentManagementRepository
 }
 
@@ -68,6 +70,7 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("POST /admin/users/{id}/status", h.UpdateStatus_)
 
 	mux.HandleFunc("GET /admin/agents",              h.ListAgents_)
+	mux.HandleFunc("POST /admin/agents",             h.CreateAgent_)
 	mux.HandleFunc("GET /admin/agents/{id}",         h.GetAgentDetail_)
 	mux.HandleFunc("POST /admin/agents/{id}/kyc",    h.ApproveAgentKYC_)
 	mux.HandleFunc("POST /admin/agents/{id}/status", h.UpdateAgentStatus_)
@@ -141,25 +144,19 @@ func (h *Handler) GetAllSystemTransactions(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) DashboardVolume(w http.ResponseWriter, r *http.Request) {
-	today := time.Now()
-	labels := []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
-	volumes := []int64{120000, 185000, 230000, 175000, 210000, 95000, 140000}
-	counts := []int{48, 73, 92, 67, 84, 38, 56}
+	if h.Metrics == nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", "Metrics Repo not initialized", meta(r))
+		return
+	}
 
-	var data []map[string]any
-	for i := 6; i >= 0; i-- {
-		day := today.AddDate(0, 0, -i)
-		idx := int(day.Weekday()) // 0=Sun
-		if idx == 0 {
-			idx = 6
-		} else {
-			idx--
-		}
-		data = append(data, map[string]any{
-			"date":         labels[idx],
-			"volume_minor": volumes[idx],
-			"count":        counts[idx],
-		})
+	data, err := h.Metrics.GetVolumeLast7Days(r.Context())
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
+	}
+
+	if data == nil {
+		data = []map[string]any{}
 	}
 	kitresp.Success(w, http.StatusOK, data, meta(r))
 }
@@ -194,58 +191,18 @@ func (h *Handler) GetFinanceSettlements(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) GetAudit(w http.ResponseWriter, r *http.Request) {
-	now := time.Now().UTC()
-	entries := []map[string]any{
-		{
-			"id":         "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-			"actor_id":   "550e8400-e29b-41d4-a716-446655440001",
-			"actor_role": "SUPER_ADMIN",
-			"action":     "KYC_APPROVE",
-			"target":     "user:550e8400-e29b-41d4-a716-446655440010",
-			"channel":    "WEB",
-			"ip":         "192.168.1.100",
-			"created_at": now.Add(-5 * time.Minute).Format(time.RFC3339),
-		},
-		{
-			"id":         "b2c3d4e5-f6a7-8901-bcde-f12345678901",
-			"actor_id":   "550e8400-e29b-41d4-a716-446655440002",
-			"actor_role": "ADMIN",
-			"action":     "AGENT_APPROVE",
-			"target":     "agent:550e8400-e29b-41d4-a716-446655440020",
-			"channel":    "WEB",
-			"ip":         "10.0.0.5",
-			"created_at": now.Add(-30 * time.Minute).Format(time.RFC3339),
-		},
-		{
-			"id":         "c3d4e5f6-a7b8-9012-cdef-123456789012",
-			"actor_id":   "550e8400-e29b-41d4-a716-446655440001",
-			"actor_role": "SUPER_ADMIN",
-			"action":     "FLAG_TOGGLE",
-			"target":     "flag:iqub_enabled",
-			"channel":    "WEB",
-			"ip":         "192.168.1.100",
-			"created_at": now.Add(-2 * time.Hour).Format(time.RFC3339),
-		},
-		{
-			"id":         "d4e5f6a7-b8c9-0123-def0-234567890123",
-			"actor_id":   "550e8400-e29b-41d4-a716-446655440003",
-			"actor_role": "BRANCH_MANAGER",
-			"action":     "SETTLEMENT_CONFIRM",
-			"target":     "settlement:d4e5f6a7-b8c9-0123-def0-234567890123",
-			"channel":    "WEB",
-			"ip":         "172.16.0.50",
-			"created_at": now.Add(-4 * time.Hour).Format(time.RFC3339),
-		},
-		{
-			"id":         "e5f6a7b8-c9d0-1234-ef01-345678901234",
-			"actor_id":   "550e8400-e29b-41d4-a716-446655440002",
-			"actor_role": "ADMIN",
-			"action":     "FRAUD_DISMISS",
-			"target":     "alert:e5f6a7b8-c9d0-1234-ef01-345678901234",
-			"channel":    "WEB",
-			"ip":         "10.0.0.5",
-			"created_at": now.Add(-6 * time.Hour).Format(time.RFC3339),
-		},
+	if h.AuditRepo == nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", "AuditRepo not initialized", meta(r))
+		return
+	}
+	
+	entries, _, err := h.AuditRepo.List(r.Context(), app.AuditFilter{Limit: 50})
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
+	}
+	if entries == nil {
+		entries = []app.AuditEntry{}
 	}
 	kitresp.Success(w, http.StatusOK, entries, meta(r))
 }
@@ -283,13 +240,18 @@ func (h *Handler) AppendAudit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetFlags(w http.ResponseWriter, r *http.Request) {
-	flags := []map[string]any{
-		{"name": "iqub_enabled", "enabled": true, "rollout_pct": 100},
-		{"name": "iddir_enabled", "enabled": true, "rollout_pct": 100},
-		{"name": "loans_enabled", "enabled": true, "rollout_pct": 50},
-		{"name": "ussd_enabled", "enabled": true, "rollout_pct": 100},
-		{"name": "telegram_bot_enabled", "enabled": false, "rollout_pct": 0},
-		{"name": "biometric_kyc", "enabled": false, "rollout_pct": 0},
+	if h.FlagRepo == nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", "FlagRepo not initialized", meta(r))
+		return
+	}
+	flags, err := h.FlagRepo.ListAll(r.Context())
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
+	}
+	if flags == nil {
+		kitresp.Success(w, http.StatusOK, []map[string]any{}, meta(r))
+		return
 	}
 	kitresp.Success(w, http.StatusOK, flags, meta(r))
 }
@@ -926,6 +888,25 @@ func (h *Handler) GetGroupDisputes_(w http.ResponseWriter, r *http.Request) {
 	}
 
 	kitresp.Success(w, http.StatusOK, disputes, meta(r))
+}
+
+func (h *Handler) CreateAgent_(w http.ResponseWriter, r *http.Request) {
+	var input app.CreateAgentInput
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		http.Error(w, `{"error":"invalid input"}`, http.StatusBadRequest)
+		return
+	}
+
+	agentID, err := h.CreateAgent.Execute(r.Context(), input)
+	if err != nil {
+		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusInternalServerError)
+		return
+	}
+
+	json.NewEncoder(w).Encode(map[string]any{
+		"message":  "Agent created successfully",
+		"agent_id": agentID,
+	})
 }
 
 func (h *Handler) ListAgents_(w http.ResponseWriter, r *http.Request) {

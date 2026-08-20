@@ -58,6 +58,42 @@ func (r *ConfigRepo) SaveHistory(ctx context.Context, key string, value json.Raw
 	return err
 }
 
+type DisputeRepo struct {
+	DB *pgxpool.Pool
+}
+
+func (r *DisputeRepo) ListByGroup(ctx context.Context, groupID uuid.UUID) ([]app.Dispute, error) {
+	query := `
+		SELECT id, group_id, reported_by, reason, status, created_at
+		FROM group_disputes
+		WHERE group_id = $1
+		ORDER BY created_at DESC
+	`
+	rows, err := r.DB.Query(ctx, query, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var disputes []app.Dispute
+	for rows.Next() {
+		var d app.Dispute
+		if err := rows.Scan(&d.ID, &d.GroupID, &d.ReportedBy, &d.Reason, &d.Status, &d.CreatedAt); err != nil {
+			return nil, err
+		}
+		disputes = append(disputes, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if disputes == nil {
+		disputes = []app.Dispute{}
+	}
+	return disputes, nil
+}
+
+
+
 // FlagRepo implements app.FeatureFlagRepository.
 type FlagRepo struct {
 	DB *pgxpool.Pool
@@ -67,7 +103,7 @@ func (r *FlagRepo) FindByName(ctx context.Context, name string) (*domain.Feature
 	f := &domain.FeatureFlag{}
 	var updatedAt time.Time
 	err := r.DB.QueryRow(ctx,
-		`SELECT id, name, enabled, rollout_pct, updated_by, updated_at FROM admin_feature_flags WHERE name=$1`,
+		`SELECT id, name, enabled, rollout_pct, updated_by, updated_at FROM feature_flags WHERE name=$1`,
 		name,
 	).Scan(&f.ID, &f.Name, &f.Enabled, &f.RolloutPct, &f.UpdatedBy, &updatedAt)
 	if err != nil {
@@ -82,7 +118,7 @@ func (r *FlagRepo) FindByName(ctx context.Context, name string) (*domain.Feature
 
 func (r *FlagRepo) Update(ctx context.Context, flag *domain.FeatureFlag) error {
 	_, err := r.DB.Exec(ctx, `
-		INSERT INTO admin_feature_flags (id, name, enabled, rollout_pct, updated_by, updated_at)
+		INSERT INTO feature_flags (id, name, enabled, rollout_pct, updated_by, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (name) DO UPDATE SET
 			enabled = EXCLUDED.enabled,
@@ -91,6 +127,23 @@ func (r *FlagRepo) Update(ctx context.Context, flag *domain.FeatureFlag) error {
 			updated_at = EXCLUDED.updated_at
 	`, flag.ID, flag.Name, flag.Enabled, flag.RolloutPct, flag.UpdatedBy, time.Now().UTC())
 	return err
+}
+
+func (r *FlagRepo) ListAll(ctx context.Context) ([]domain.FeatureFlag, error) {
+	rows, err := r.DB.Query(ctx, `SELECT id, name, enabled, rollout_pct, updated_by, updated_at FROM feature_flags`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var flags []domain.FeatureFlag
+	for rows.Next() {
+		var f domain.FeatureFlag
+		if err := rows.Scan(&f.ID, &f.Name, &f.Enabled, &f.RolloutPct, &f.UpdatedBy, &f.UpdatedAt); err == nil {
+			flags = append(flags, f)
+		}
+	}
+	return flags, nil
 }
 
 // AuditRepo implements app.AuditRepository.
@@ -163,7 +216,12 @@ func (r *MetricsRepo) GetSummary(ctx context.Context) (map[string]any, error) {
 	var companyBalance int64
 	if r.LedgerDB != nil {
 		todayStart := time.Now().UTC().Truncate(24 * time.Hour)
-		r.LedgerDB.QueryRow(ctx, "SELECT COUNT(*), COALESCE(SUM(amount_minor), 0) FROM transactions WHERE created_at >= $1", todayStart).Scan(&txnToday, &volToday)
+		r.LedgerDB.QueryRow(ctx, `
+			SELECT COUNT(DISTINCT t.id), COALESCE(SUM(e.amount_minor)/2, 0) 
+			FROM transactions t
+			JOIN ledger_entries e ON t.id = e.transaction_id
+			WHERE t.created_at >= $1
+		`, todayStart).Scan(&txnToday, &volToday)
 		r.LedgerDB.QueryRow(ctx, "SELECT balance_minor FROM account_balances WHERE account_id = '00000000-0000-7000-8000-900000000002'").Scan(&companyBalance)
 	}
 
@@ -176,6 +234,42 @@ func (r *MetricsRepo) GetSummary(ctx context.Context) (map[string]any, error) {
 		"open_alerts":           0,
 		"float_health":          "OK",
 	}, nil
+}
+
+func (r *MetricsRepo) GetVolumeLast7Days(ctx context.Context) ([]map[string]any, error) {
+	if r.LedgerDB == nil {
+		return nil, fmt.Errorf("ledger db not initialized")
+	}
+
+	query := `
+		SELECT DATE(t.created_at) as d, COUNT(DISTINCT t.id), COALESCE(SUM(e.amount_minor)/2, 0)
+		FROM transactions t
+		JOIN ledger_entries e ON t.id = e.transaction_id
+		WHERE t.created_at >= NOW() - INTERVAL '7 days'
+		GROUP BY d
+		ORDER BY d ASC
+	`
+	rows, err := r.LedgerDB.Query(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var data []map[string]any
+	for rows.Next() {
+		var d time.Time
+		var count int
+		var volume int64
+		if err := rows.Scan(&d, &count, &volume); err != nil {
+			return nil, err
+		}
+		data = append(data, map[string]any{
+			"date":         d.Format("2006-01-02"),
+			"count":        count,
+			"volume_minor": volume,
+		})
+	}
+	return data, nil
 }
 
 func (r *MetricsRepo) GetCompanyTransactions(ctx context.Context) ([]map[string]any, error) {

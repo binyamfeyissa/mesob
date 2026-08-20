@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"time"
+
+	"github.com/gofrs/uuid"
 )
 
 type Dispute struct {
@@ -14,13 +16,14 @@ type Dispute struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-type GetGroupDisputesUseCase struct{}
-
-func NewGetGroupDisputesUseCase() *GetGroupDisputesUseCase {
-	return &GetGroupDisputesUseCase{}
+type GetGroupDisputesUseCase struct{
+	Repo DisputeRepository
 }
 
-func (uc *GetGroupDisputesUseCase) Execute(ctx context.Context, groupID string) ([]Dispute, error) {
-	// Mock data for group disputes
-	return []Dispute{}, nil
+func (uc *GetGroupDisputesUseCase) Execute(ctx context.Context, groupIDStr string) ([]Dispute, error) {
+	groupID, err := uuid.FromString(groupIDStr)
+	if err != nil {
+		return nil, err
+	}
+	return uc.Repo.ListByGroup(ctx, groupID)
 }

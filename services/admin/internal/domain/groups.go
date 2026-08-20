@@ -31,16 +31,24 @@ type AdminIddirGroup struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+type GroupAnalytics struct {
+	CollectionRate float64 `json:"collection_rate"`
+	PayoutOnTime   float64 `json:"payout_on_time"`
+	DefaultRisk    float64 `json:"default_risk"`
+}
+
 type AdminIqubGroupDetail struct {
-	Group   AdminIqubGroup `json:"group"`
-	Members []IqubMember   `json:"members"`
-	Cycles  []IqubCycle    `json:"cycles"`
+	Group     AdminIqubGroup `json:"group"`
+	Members   []IqubMember   `json:"members"`
+	Cycles    []IqubCycle    `json:"cycles"`
+	Analytics GroupAnalytics `json:"analytics"`
 }
 
 type AdminIddirGroupDetail struct {
-	Group   AdminIddirGroup `json:"group"`
-	Members []IddirMember   `json:"members"`
-	Claims  []IddirClaim    `json:"claims"`
+	Group     AdminIddirGroup `json:"group"`
+	Members   []IddirMember   `json:"members"`
+	Claims    []IddirClaim    `json:"claims"`
+	Analytics GroupAnalytics  `json:"analytics"`
 }
 
 type IqubMember struct {

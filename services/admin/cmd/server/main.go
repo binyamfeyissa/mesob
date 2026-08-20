@@ -106,6 +106,9 @@ func main() {
 		ListAgents: &app.ListAgentsUseCase{
 			Agents: agentRepo,
 		},
+		CreateAgent: &app.CreateAgentUseCase{
+			Repo: agentRepo,
+		},
 		GetAgentDetail: &app.GetAgentDetailUseCase{
 			Agents: agentRepo,
 		},
@@ -168,8 +171,11 @@ func main() {
 		ListGroupAudit: &app.ListGroupAuditUseCase{
 			Repo: auditRepo,
 		},
-		GetGroupDisputes: app.NewGetGroupDisputesUseCase(),
-		AuditRepo: auditRepo,
+		GetGroupDisputes: &app.GetGroupDisputesUseCase{
+			Repo: &postgres.DisputeRepo{DB: pool},
+		},
+		AuditRepo:           auditRepo,
+		FlagRepo:            flagRepo,
 		AgentManagementRepo: agentRepo,
 	}
 

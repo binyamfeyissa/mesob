@@ -28,10 +28,17 @@ export interface IqubCycle {
   recipient_id?: string;
 }
 
+export interface GroupAnalytics {
+  collection_rate: number;
+  payout_on_time: number;
+  default_risk: number;
+}
+
 export interface IqubGroupDetail {
   group: IqubGroup;
   members: IqubMember[];
   cycles: IqubCycle[];
+  analytics: GroupAnalytics;
 }
 
 export interface IddirGroup {
@@ -65,6 +72,7 @@ export interface IddirGroupDetail {
   group: IddirGroup;
   members: IddirMember[];
   claims: IddirClaim[];
+  analytics: GroupAnalytics;
 }
 
 export async function fetchIqubGroups(limit = 50, offset = 0, search?: string, status?: string) {
