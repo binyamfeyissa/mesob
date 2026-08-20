@@ -64,15 +64,17 @@ export function CommunityScreen() {
 
     return (
       <SafeAreaView style={styles.safe}>
-        <SubHeader
-          title={viewTitle(view)}
-          leftIcon={ArrowLeft01Icon}
-          onBack={() => {
-            if (isDetail && view.tag === "iqub-detail") goIqubList();
-            else if (isDetail && view.tag === "iddir-detail") goIddirList();
-            else goHome();
-          }}
-        />
+        {view.tag !== "iqub-detail" && (
+          <SubHeader
+            title={viewTitle(view)}
+            leftIcon={ArrowLeft01Icon}
+            onBack={() => {
+              if (isDetail && view.tag === "iqub-detail") goIqubList();
+              else if (isDetail && view.tag === "iddir-detail") goIddirList();
+              else goHome();
+            }}
+          />
+        )}
         <View style={{ flex: 1 }}>
           {view.tag === "iqub-list" && <IqubGroupList onSelect={(group) => setView({ tag: "iqub-detail", group })} onCreate={() => setView({ tag: "create-iqub" })} onJoin={() => setView({ tag: "join-iqub" })} />}
           {view.tag === "iddir-list" && <IddirDashboard onCreateIddir={() => setView({ tag: "create-iddir" })} onSelectGroup={(groupId, groupName) => setView({ tag: "iddir-detail", group: { group_id: groupId, name: groupName } as any })} />}

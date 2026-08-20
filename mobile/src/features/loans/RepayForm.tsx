@@ -46,7 +46,11 @@ export function RepayForm({ loanId, outstandingMinor }: RepayFormProps) {
       );
       setAmountETB(""); setPin("");
     } catch (e: any) {
-      Alert.alert("Repayment failed", e.message);
+      if (e.message?.includes("INSUFFICIENT") || e.message?.toLowerCase().includes("balance")) {
+        Alert.alert("Insufficient Balance", "You do not have enough funds in your wallet to make this repayment.");
+      } else {
+        Alert.alert("Repayment failed", e.message);
+      }
     } finally {
       setLoading(false);
     }

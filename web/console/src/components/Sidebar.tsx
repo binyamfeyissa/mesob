@@ -22,6 +22,7 @@ import {
   LogOut,
   ChevronDown,
   Building2,
+  Layers,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -34,12 +35,14 @@ interface NavItem {
 const ADMIN_NAV: NavItem[] = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/users", label: "Users", icon: Users },
+  { href: "/groups", label: "Groups", icon: Layers },
   { href: "/risk", label: "Risk & Fraud", icon: ShieldAlert },
 ];
 
 const SUPER_ADMIN_NAV: NavItem[] = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/users", label: "Users", icon: Users },
+  { href: "/groups", label: "Groups", icon: Layers },
   { href: "/system-agents", label: "Agents", icon: Store },
   { href: "/branches", label: "Branches", icon: Building2 },
   { href: "/finance", label: "Finance", icon: Banknote },

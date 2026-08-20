@@ -21,6 +21,9 @@ type Handler struct {
 	CreateInvitation *app.CreateInvitationUseCase
 	ListInvitations  *app.ListInvitationsUseCase
 	RespondInvitation *app.RespondInvitationUseCase
+	StartGroupUC      *app.StartGroupUseCase
+	RestartGroupUC    *app.RestartGroupUseCase
+	CancelGroupUC     *app.CancelGroupUseCase
 }
 
 func RegisterRoutes(mux *http.ServeMux, h *Handler) {
@@ -36,9 +39,12 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("GET /iqub/invitations", h.ListInvitations_)
 	mux.HandleFunc("POST /iqub/invitations/{id}/accept", h.AcceptInvitation_)
 	mux.HandleFunc("POST /iqub/invitations/{id}/reject", h.RejectInvitation_)
+	mux.HandleFunc("POST /iqub/groups/{id}/start", h.StartGroup)
 	
 	mux.HandleFunc("POST /iqub/groups/{id}/members/agent-add", h.AgentAddMember)
-	mux.HandleFunc("DELETE /iqub/groups/{id}/members/agent-remove", h.AgentRemoveMember)
+	mux.HandleFunc("DELETE /iqub/groups/{id}/members/remove", h.AgentRemoveMember)
+	mux.HandleFunc("POST /iqub/groups/{id}/restart", h.RestartGroup)
+	mux.HandleFunc("POST /iqub/groups/{id}/cancel", h.CancelGroup)
 }
 
 func (h *Handler) CreateGroup_(w http.ResponseWriter, r *http.Request) {
@@ -94,6 +100,7 @@ func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {
 			UserID:       m.UserID.String(),
 			PayoutOrder:  m.PayoutOrder,
 			CycleState:   string(m.CycleState),
+			DebtMinor:    m.DebtMinor,
 		})
 	}
 	kitresp.Success(w, http.StatusOK, rows, meta(r))
@@ -112,8 +119,8 @@ func (h *Handler) JoinGroup(w http.ResponseWriter, r *http.Request) {
 	json.NewDecoder(r.Body).Decode(&req)
 	userID, _ := authFromBearer(r)
 
-	if h.CreateGroup == nil || h.CreateGroup.Groups == nil {
-		kitresp.Err(w, http.StatusServiceUnavailable, "GROUP_UNAVAILABLE", "group repository not configured", meta(r))
+	if h.CreateGroup == nil || h.CreateGroup.Groups == nil || h.Contribute == nil || h.Contribute.Memberships == nil {
+		kitresp.Err(w, http.StatusServiceUnavailable, "GROUP_UNAVAILABLE", "group or membership repository not configured", meta(r))
 		return
 	}
 	group, err := h.CreateGroup.Groups.FindByID(r.Context(), groupID)
@@ -121,29 +128,61 @@ func (h *Handler) JoinGroup(w http.ResponseWriter, r *http.Request) {
 		kitresp.Err(w, http.StatusNotFound, "GROUP_NOT_FOUND", "group not found", meta(r))
 		return
 	}
-	if req.JoinCode != "" && group.JoinCode != req.JoinCode {
+
+	// Bug 3: Status check
+	if group.Status != domain.GroupForming {
+		kitresp.Err(w, http.StatusConflict, "GROUP_NOT_FORMING", "cannot join a group that has already started or completed", meta(r))
+		return
+	}
+
+	// Bug 1: Join code check
+	if group.JoinCode != req.JoinCode {
 		kitresp.Err(w, http.StatusForbidden, "INVALID_JOIN_CODE", "join code does not match", meta(r))
 		return
 	}
 
-	memberID, _ := uuid.NewV7()
-	membership := &domain.Membership{
-		ID:         memberID,
-		GroupID:    groupID,
-		UserID:     userID,
-		CycleState: domain.CycleStatePending,
-		JoinedAt:   time.Now().UTC(),
+	// Bug 2: Member limit check
+	existingMembers, err := h.Contribute.Memberships.ListByGroup(r.Context(), groupID)
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
 	}
-	if h.Contribute != nil && h.Contribute.Memberships != nil {
-		if err := h.Contribute.Memberships.Save(r.Context(), membership); err != nil {
-			kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+	if len(existingMembers) >= int(group.MemberLimit) {
+		kitresp.Err(w, http.StatusConflict, "GROUP_FULL", "group member limit reached", meta(r))
+		return
+	}
+	
+	// Prevent duplicate joins (relying on memory list instead of just DB error)
+	for _, m := range existingMembers {
+		if m.UserID == userID {
+			kitresp.Err(w, http.StatusConflict, "ALREADY_MEMBER", "user is already a member of this group", meta(r))
 			return
 		}
+	}
+
+	memberID, _ := uuid.NewV7()
+	
+	// Bug 4: Payout Order assignment
+	payoutOrder := int(len(existingMembers) + 1)
+	
+	membership := &domain.Membership{
+		ID:          memberID,
+		GroupID:     groupID,
+		UserID:      userID,
+		PayoutOrder: payoutOrder,
+		CycleState:  domain.CycleStatePending,
+		JoinedAt:    time.Now().UTC(),
+	}
+
+	if err := h.Contribute.Memberships.Save(r.Context(), membership); err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
 	}
 
 	kitresp.Success(w, http.StatusCreated, map[string]any{
 		"membership_id": memberID.String(),
 		"group_id":      groupID.String(),
+		"payout_order":  payoutOrder,
 		"status":        string(domain.CycleStatePending),
 	}, meta(r))
 }
@@ -191,22 +230,12 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 		kitresp.Err(w, http.StatusServiceUnavailable, "GROUP_UNAVAILABLE", "group repository not configured", meta(r))
 		return
 	}
-	g, err := h.CreateGroup.Groups.FindByID(r.Context(), groupID)
+	g, err := h.CreateGroup.Groups.FindByIDWithCycleInfo(r.Context(), groupID)
 	if err != nil {
 		kitresp.Err(w, http.StatusNotFound, "NOT_FOUND", "group not found", meta(r))
 		return
 	}
-	kitresp.Success(w, http.StatusOK, map[string]any{
-		"group_id":        g.ID.String(),
-		"name":            g.Name,
-		"cycle_minor":     g.CycleMinor,
-		"frequency":       g.Frequency,
-		"member_limit":    g.MemberLimit,
-		"payout_order":    g.PayoutOrder,
-		"status":          string(g.Status),
-		"leader_id":       g.LeaderID.String(),
-		"join_code":       g.JoinCode,
-	}, meta(r))
+	kitresp.Success(w, http.StatusOK, g, meta(r))
 }
 
 func (h *Handler) ListGroups(w http.ResponseWriter, r *http.Request) {
@@ -348,21 +377,27 @@ func (h *Handler) AgentAddMember(w http.ResponseWriter, r *http.Request) {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid group id", meta(r))
 		return
 	}
-	callerID, role := authFromBearer(r)
-	if role != "AGENT" {
-		kitresp.Err(w, http.StatusForbidden, "FORBIDDEN", "only agents can perform this action", meta(r))
-		return
-	}
+	callerID, _ := authFromBearer(r)
+	// Allowed for both AGENT and USER roles, as long as they are the leader (checked below)
 	var req struct {
 		UserID string `json:"user_id"`
+		Msisdn string `json:"msisdn"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
 		return
 	}
-	targetUserID, err := uuid.FromString(req.UserID)
-	if err != nil {
-		kitresp.Err(w, http.StatusBadRequest, "INVALID_USER_ID", "invalid user id", meta(r))
+	var targetUserID uuid.UUID
+	if req.UserID != "" {
+		targetUserID, err = uuid.FromString(req.UserID)
+		if err != nil {
+			kitresp.Err(w, http.StatusBadRequest, "INVALID_USER_ID", "invalid user id", meta(r))
+			return
+		}
+	} else if req.Msisdn != "" {
+		targetUserID = uuid.NewV5(uuid.NamespaceURL, "msisdn:"+req.Msisdn)
+	} else {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", "user_id or msisdn required", meta(r))
 		return
 	}
 	
@@ -382,18 +417,43 @@ func (h *Handler) AgentAddMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	
+	if group.Status != domain.GroupForming {
+		kitresp.Err(w, http.StatusConflict, "INVALID_STATUS", "can only add members to a forming group", meta(r))
+		return
+	}
+
 	if h.Contribute == nil || h.Contribute.Memberships == nil {
 		kitresp.Err(w, http.StatusServiceUnavailable, "MEMBERSHIP_UNAVAILABLE", "membership repo not configured", meta(r))
 		return
 	}
+
+	existingMembers, err := h.Contribute.Memberships.ListByGroup(r.Context(), group.ID)
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", "could not check group capacity", meta(r))
+		return
+	}
 	
+	if len(existingMembers) >= int(group.MemberLimit) {
+		kitresp.Err(w, http.StatusConflict, "LIMIT_EXCEEDED", "group is full", meta(r))
+		return
+	}
+	
+	for _, m := range existingMembers {
+		if m.UserID == targetUserID {
+			kitresp.Err(w, http.StatusConflict, "ALREADY_MEMBER", "user is already a member", meta(r))
+			return
+		}
+	}
+	
+	payoutOrder := len(existingMembers) + 1
 	memberID, _ := uuid.NewV7()
 	membership := &domain.Membership{
-		ID:         memberID,
-		GroupID:    groupID,
-		UserID:     targetUserID,
-		CycleState: domain.CycleStatePending,
-		JoinedAt:   time.Now().UTC(),
+		ID:          memberID,
+		GroupID:     groupID,
+		UserID:      targetUserID,
+		PayoutOrder: payoutOrder,
+		CycleState:  domain.CycleStatePending,
+		JoinedAt:    time.Now().UTC(),
 	}
 	if err := h.Contribute.Memberships.Save(r.Context(), membership); err != nil {
 		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
@@ -412,11 +472,9 @@ func (h *Handler) AgentRemoveMember(w http.ResponseWriter, r *http.Request) {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid group id", meta(r))
 		return
 	}
+
 	callerID, role := authFromBearer(r)
-	if role != "AGENT" {
-		kitresp.Err(w, http.StatusForbidden, "FORBIDDEN", "only agents can perform this action", meta(r))
-		return
-	}
+
 	var req struct {
 		UserID string `json:"user_id"`
 	}
@@ -441,8 +499,18 @@ func (h *Handler) AgentRemoveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	
-	if group.LeaderID != callerID {
-		kitresp.Err(w, http.StatusForbidden, "FORBIDDEN", "only the creator agent can remove members directly", meta(r))
+	if role != "AGENT" && group.LeaderID != callerID {
+		kitresp.Err(w, http.StatusForbidden, "FORBIDDEN", "only agents or the group leader can remove members", meta(r))
+		return
+	}
+	
+	if targetUserID == group.LeaderID {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", "cannot remove the group leader", meta(r))
+		return
+	}
+	
+	if group.Status != domain.GroupForming {
+		kitresp.Err(w, http.StatusConflict, "INVALID_STATUS", "can only remove members from a forming group", meta(r))
 		return
 	}
 	
@@ -451,11 +519,32 @@ func (h *Handler) AgentRemoveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	
+	mem, err := h.CreateGroup.Memberships.FindByGroupAndUser(r.Context(), groupID, targetUserID)
+	if err != nil {
+		kitresp.Err(w, http.StatusNotFound, "NOT_FOUND", "user is not a member", meta(r))
+		return
+	}
+	if mem.DebtMinor > 0 {
+		kitresp.Err(w, http.StatusConflict, "HAS_DEBT", "cannot remove member with outstanding debt", meta(r))
+		return
+	}
+	
 	if err := h.CreateGroup.Memberships.Remove(r.Context(), groupID, targetUserID); err != nil {
 		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
 		return
 	}
 	
+	// Re-sequence remaining members' payout_order
+	members, err := h.CreateGroup.Memberships.ListByGroup(r.Context(), groupID)
+	if err == nil {
+		for i, m := range members {
+			expectedOrder := i + 1
+			if m.PayoutOrder != expectedOrder {
+				m.PayoutOrder = expectedOrder
+				_ = h.CreateGroup.Memberships.Save(r.Context(), &m)
+			}
+		}
+	}
 	kitresp.Success(w, http.StatusOK, map[string]string{
 		"status": "REMOVED",
 	}, meta(r))
@@ -506,4 +595,70 @@ func authFromBearer(r *http.Request) (uuid.UUID, string) {
 
 func meta(r *http.Request) kitresp.MetaBlock {
 	return kitresp.MetaBlock{RequestID: r.Header.Get("X-Request-ID"), TraceID: r.Header.Get("X-Trace-ID")}
+}
+
+func (h *Handler) StartGroup(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	groupIDStr := r.PathValue("id")
+	groupID, err := uuid.FromString(groupIDStr)
+	if err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid group id", meta(r))
+		return
+	}
+
+	userID, _ := authFromBearer(r)
+	if userID == uuid.Nil {
+		kitresp.Err(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized", meta(r))
+		return
+	}
+
+	if err := h.StartGroupUC.Execute(ctx, app.StartGroupInput{
+		GroupID: groupID,
+		UserID:  userID,
+	}); err != nil {
+		mapError(w, r, err)
+		return
+	}
+
+	kitresp.Success(w, http.StatusOK, map[string]string{"status": "started"}, meta(r))
+}
+
+func (h *Handler) RestartGroup(w http.ResponseWriter, r *http.Request) {
+	groupID, err := uuid.FromString(r.PathValue("id"))
+	if err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid group ID", meta(r))
+		return
+	}
+	leaderID, _ := authFromBearer(r)
+	out, err := h.RestartGroupUC.Execute(r.Context(), app.RestartGroupInput{
+		GroupID: groupID,
+		UserID:  leaderID,
+	})
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
+	}
+	kitresp.JSON(w, http.StatusCreated, out)
+}
+
+func (h *Handler) CancelGroup(w http.ResponseWriter, r *http.Request) {
+	groupID, err := uuid.FromString(r.PathValue("id"))
+	if err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid group ID", meta(r))
+		return
+	}
+	leaderID, _ := authFromBearer(r)
+	if h.CancelGroupUC == nil {
+		kitresp.Err(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "CancelGroup use case not configured", meta(r))
+		return
+	}
+	err = h.CancelGroupUC.Execute(r.Context(), app.CancelGroupInput{
+		GroupID: groupID,
+		UserID:  leaderID,
+	})
+	if err != nil {
+		mapError(w, r, err)
+		return
+	}
+	kitresp.Success(w, http.StatusOK, map[string]string{"status": "cancelled"}, meta(r))
 }

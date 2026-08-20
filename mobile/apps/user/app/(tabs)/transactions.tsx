@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useCallback } from "react";
 import {
   View,
   Text,
@@ -8,9 +8,10 @@ import {
   ActivityIndicator,
   Modal,
   Pressable,
+  RefreshControl,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../../../../src/api/client";
 import { useAuthStore } from "../../../../src/lib/authStore";
@@ -49,7 +50,18 @@ export default function AllTransactionsScreen() {
     queryKey: ["all-entries", accountId],
     queryFn: () => apiFetch(`/ledger/accounts/${accountId}/entries?limit=100`),
     enabled: !!accountId,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
+
+  // Always refetch fresh data every time the screen comes into focus
+  useFocusEffect(
+    useCallback(() => {
+      if (accountId) {
+        refetch();
+      }
+    }, [accountId, refetch])
+  );
 
   const allEntries = data?.data ?? [];
 
@@ -124,6 +136,14 @@ export default function AllTransactionsScreen() {
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={refetch}
+            colors={["#1B4FDE"]}
+            tintColor="#1B4FDE"
+          />
+        }
       >
         {/* Overview Stats Card */}
         <View style={styles.statsCard}>
@@ -224,26 +244,23 @@ export default function AllTransactionsScreen() {
                 >
                   <View style={styles.row}>
                     <View style={[styles.iconCircle, { backgroundColor: meta.bg }]}>
-                      <HugeiconsIcon icon={meta.icon} size={20} color={meta.color} />
+                      <HugeiconsIcon icon={meta.icon} size={19} color={meta.color} />
                     </View>
 
                     <View style={styles.rowMeta}>
-                      <Text style={styles.rowTitle} numberOfLines={1}>
+                      <Text style={styles.rowTitle} numberOfLines={1} ellipsizeMode="tail">
                         {label}
                       </Text>
-                      <View style={styles.subRow}>
-                        <View style={[styles.tagBadge, { backgroundColor: meta.bg }]}>
-                          <Text style={[styles.tagText, { color: meta.color }]}>{meta.tag}</Text>
-                        </View>
-                        <Text style={styles.rowDate}>
-                          {item.created_at
-                            ? new Date(item.created_at).toLocaleDateString("en-ET", {
-                                day: "numeric",
-                                month: "short",
-                              })
-                            : "Recent"}
-                        </Text>
-                      </View>
+                      <Text style={styles.rowSubtitle} numberOfLines={1}>
+                        {item.created_at
+                          ? new Date(item.created_at).toLocaleDateString("en-US", {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                            })
+                          : "Recent"}{" "}
+                        • {meta.tag}
+                      </Text>
                     </View>
 
                     <View style={styles.amountContainer}>
@@ -252,6 +269,7 @@ export default function AllTransactionsScreen() {
                           styles.rowAmount,
                           isCredit ? styles.amountCredit : styles.amountDebit,
                         ]}
+                        numberOfLines={1}
                       >
                         {isCredit ? "+" : "−"}ETB {amount}
                       </Text>
@@ -357,7 +375,12 @@ export default function AllTransactionsScreen() {
 
                       <View style={[styles.detailRow, { borderBottomWidth: 0 }]}>
                         <Text style={styles.detailLabel}>Transaction ID</Text>
-                        <Text style={[styles.detailVal, { fontSize: 11, fontFamily: "Courier" }]}>
+                        <Text
+                          style={styles.detailTxId}
+                          numberOfLines={1}
+                          ellipsizeMode="middle"
+                          selectable
+                        >
                           {selectedTx.id}
                         </Text>
                       </View>
@@ -555,42 +578,29 @@ const styles = StyleSheet.create({
   },
   rowMeta: {
     flex: 1,
+    marginRight: 12,
     justifyContent: "center",
   },
   rowTitle: {
     fontSize: 15,
-    fontWeight: "700",
+    fontWeight: "600",
     color: "#0F172A",
-    marginBottom: 4,
+    letterSpacing: -0.3,
+    marginBottom: 3,
   },
-  subRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  tagBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  tagText: {
-    fontSize: 10,
-    fontWeight: "700",
-  },
-  rowDate: {
-    fontSize: 12,
+  rowSubtitle: {
+    fontSize: 13,
     color: "#64748B",
-    fontWeight: "500",
+    fontWeight: "400",
   },
   amountContainer: {
     alignItems: "flex-end",
     justifyContent: "center",
-    marginLeft: 8,
   },
   rowAmount: {
     fontSize: 15,
-    fontWeight: "800",
-    letterSpacing: -0.2,
+    fontWeight: "700",
+    letterSpacing: -0.4,
   },
   amountCredit: {
     color: "#059669",
@@ -600,8 +610,8 @@ const styles = StyleSheet.create({
   },
   separator: {
     height: 1,
-    backgroundColor: "#F1F5F9",
-    marginLeft: 44 + 14 + 16,
+    backgroundColor: "#F8FAFC",
+    marginLeft: 16 + 42 + 12,
     marginRight: 16,
   },
   paginationNav: {
@@ -761,11 +771,23 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: "#64748B",
     fontWeight: "500",
+    marginRight: 10,
+    flexShrink: 0,
   },
   detailVal: {
     fontSize: 13,
     color: "#0F172A",
     fontWeight: "700",
+    flex: 1,
+    textAlign: "right",
+  },
+  detailTxId: {
+    flex: 1,
+    textAlign: "right",
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#475569",
+    marginLeft: 12,
   },
   closeBtn: {
     width: "100%",

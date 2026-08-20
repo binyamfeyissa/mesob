@@ -1,0 +1,16 @@
+{"level":"warn","service":"admin","error":"failed to connect to `user=mesob database=mesob_admin`: [::1]:5432 (localhost): failed SASL auth: FATAL: password authentication failed for user \"mesob\" (SQLSTATE 28P01)","time":"2026-08-20T01:22:22+03:00","message":"admin: postgres ping failed — running without DB"}
+panic: pattern "GET /admin/groups/{id}/audit-logs" (registered at /Users/binyamfeyissa/Documents/Mesob wallet/mesob-entire system/mesob/services/admin/internal/transport/http/handler.go:63) conflicts with pattern "GET /admin/groups/iqub/{id}" (registered at /Users/binyamfeyissa/Documents/Mesob wallet/mesob-entire system/mesob/services/admin/internal/transport/http/handler.go:57):
+	GET /admin/groups/{id}/audit-logs and GET /admin/groups/iqub/{id} both match some paths, like "/admin/groups/iqub/audit-logs".
+	But neither is more specific than the other.
+	GET /admin/groups/{id}/audit-logs matches "/admin/groups/id/audit-logs", but GET /admin/groups/iqub/{id} doesn't.
+	GET /admin/groups/iqub/{id} matches "/admin/groups/iqub/id", but GET /admin/groups/{id}/audit-logs doesn't.
+
+goroutine 1 [running]:
+net/http.(*ServeMux).register(...)
+	/usr/local/Cellar/go/1.25.5/libexec/src/net/http/server.go:2911
+net/http.(*ServeMux).HandleFunc(0x7388b0f?, {0x7395f64?, 0x75564e8?}, 0x7551fe8?)
+	/usr/local/Cellar/go/1.25.5/libexec/src/net/http/server.go:2885 +0x5e
+github.com/mesob-wallet/admin/internal/transport/http.RegisterRoutes(0xc00015e000, 0xc00013c0a0)
+	/Users/binyamfeyissa/Documents/Mesob wallet/mesob-entire system/mesob/services/admin/internal/transport/http/handler.go:63 +0x60c
+main.main()
+	/Users/binyamfeyissa/Documents/Mesob wallet/mesob-entire system/mesob/services/admin/cmd/server/main.go:151 +0xf5a

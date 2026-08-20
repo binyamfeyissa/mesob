@@ -7,6 +7,7 @@ CREATE TABLE fraud_alerts (
     user_id        UUID        NOT NULL,
     transaction_id UUID,
     rule           VARCHAR(64) NOT NULL,
+    primary_rule   VARCHAR(64),
     severity       VARCHAR(16) NOT NULL DEFAULT 'HIGH',
     risk_score     NUMERIC(5,2) NOT NULL,
     status         VARCHAR(16) NOT NULL DEFAULT 'OPEN',

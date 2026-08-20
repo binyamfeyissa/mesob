@@ -38,7 +38,7 @@ export default function BranchesPage() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "ONLINE": return <Badge label="Online" color="green" />;
-      case "RECONCILING": return <Badge label="Reconciling" color="amber" />;
+      case "RECONCILING": return <Badge label="Reconciling" color="yellow" />;
       case "OFFLINE": return <Badge label="Offline" color="red" />;
       default: return <Badge label={status} color="gray" />;
     }
@@ -137,14 +137,13 @@ export default function BranchesPage() {
             </div>
           ) : branches && branches.length > 0 ? (
             <Table 
-              columns={columns} 
-              data={branches} 
+              columns={columns as any} 
+              data={branches as any} 
               keyField="id" 
             />
           ) : (
             <div className="p-12">
               <EmptyState 
-                icon={Building2}
                 title="No Branches Found" 
                 description="There are currently no active branches registered."
               />

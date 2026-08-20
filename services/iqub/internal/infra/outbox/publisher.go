@@ -21,7 +21,12 @@ func (p *Publisher) Publish(ctx context.Context, eventType, aggregateID string, 
 	if err != nil {
 		return err
 	}
-	b, err := json.Marshal(payload)
+	eventWrapper := map[string]any{
+		"event_id": id.String(),
+		"user_id":  aggregateID,
+		"params":   payload,
+	}
+	b, err := json.Marshal(eventWrapper)
 	if err != nil {
 		return err
 	}

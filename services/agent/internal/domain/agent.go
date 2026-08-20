@@ -13,14 +13,15 @@ const (
 )
 
 type Agent struct {
-	ID               uuid.UUID
-	UserID           uuid.UUID
-	FloatAccountID   *uuid.UUID
-	FloatLimitMinor  int64
-	RegionID         uuid.UUID
-	Status           AgentStatus
-	CreatedAt        time.Time
-	DeletedAt        *time.Time
+	ID                uuid.UUID
+	UserID            uuid.UUID
+	FloatAccountID    *uuid.UUID
+	EarningsAccountID *uuid.UUID
+	FloatLimitMinor   int64
+	RegionID          uuid.UUID
+	Status            AgentStatus
+	CreatedAt         time.Time
+	DeletedAt         *time.Time
 }
 
 func (a *Agent) IsActive() bool { return a.Status == AgentActive }

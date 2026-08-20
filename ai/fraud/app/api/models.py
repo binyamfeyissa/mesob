@@ -1,17 +1,17 @@
-from pydantic import BaseModel
-from typing import List, Optional
+from pydantic import BaseModel, Field
+from typing import List, Optional, Literal
 
 
 class ScreenRequest(BaseModel):
     user_id: str
-    type: str              # P2P, MERCHANT, BILL, CASH_IN, CASH_OUT
-    amount_minor: int
+    type: Literal["P2P", "MERCHANT", "BILL", "CASH_IN", "CASH_OUT"]
+    amount_minor: int = Field(gt=0, description="Transaction amount must be positive")
     counterparty: str
-    channel: str           # APP, USSD, AGENT
+    channel: Literal["APP", "USSD", "AGENT"]
 
 
 class ScreenResponse(BaseModel):
-    decision: str          # ALLOW | REVIEW | BLOCK
+    decision: Literal["ALLOW", "REVIEW", "BLOCK"]
     risk_score: float
     rules_hit: List[str]
 
@@ -21,9 +21,9 @@ class AlertRecord(BaseModel):
     severity: str
     rule: str
     transaction_id: str
-    status: str            # OPEN
+    status: str
 
 
 class DispositionRequest(BaseModel):
-    disposition: str       # CLEAR | CONFIRM | ESCALATE_SAR
+    disposition: Literal["CLEAR", "CONFIRM", "ESCALATE_SAR"]
     note: str

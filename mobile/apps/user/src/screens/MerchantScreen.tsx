@@ -13,6 +13,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import QRCode from "react-native-qrcode-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { HugeiconsIcon } from "@hugeicons/react-native";
@@ -195,8 +196,8 @@ export function MerchantScreen() {
 
         {/* Channel 1: Telebirr Direct Deposit */}
         <Pressable
-          style={({ pressed }) => [styles.channelCardTelebirr, pressed && styles.actionPressed]}
-          onPress={() => handleOpenChannel("telebirr")}
+          style={[styles.channelCardTelebirr, { opacity: 0.6 }]}
+          disabled={true}
         >
           <Image
             source={require("../../assets/images/mesob_safe.png")}
@@ -212,8 +213,8 @@ export function MerchantScreen() {
             <View style={styles.channelTextWrap}>
               <View style={styles.titleRow}>
                 <Text style={styles.telebirrTitle}>Telebirr Direct Deposit</Text>
-                <View style={styles.instantTag}>
-                  <Text style={styles.instantTagText}>INSTANT</Text>
+                <View style={[styles.instantTag, { backgroundColor: "#F3F4F6", borderColor: "#D1D5DB" }]}>
+                  <Text style={[styles.instantTagText, { color: "#6B7280" }]}>COMING SOON</Text>
                 </View>
               </View>
 
@@ -230,17 +231,13 @@ export function MerchantScreen() {
                 </View>
               </View>
             </View>
-
-            <View style={styles.telebirrArrowBtn}>
-              <HugeiconsIcon icon={ArrowRight01Icon} size={18} color="#0284C7" />
-            </View>
           </View>
         </Pressable>
 
         {/* Channel 2: CBE Bank Top Up */}
         <Pressable
-          style={({ pressed }) => [styles.channelCardCBE, pressed && styles.actionPressed]}
-          onPress={() => handleOpenChannel("cbe")}
+          style={[styles.channelCardCBE, { opacity: 0.6 }]}
+          disabled={true}
         >
           <Image
             source={require("../../assets/images/mesob_globe.png")}
@@ -256,8 +253,8 @@ export function MerchantScreen() {
             <View style={styles.channelTextWrap}>
               <View style={styles.titleRow}>
                 <Text style={styles.cbeTitle}>Commercial Bank of Ethiopia</Text>
-                <View style={styles.cbeTag}>
-                  <Text style={styles.cbeTagText}>CBE BANK</Text>
+                <View style={[styles.cbeTag, { backgroundColor: "#F3F4F6", borderColor: "#D1D5DB" }]}>
+                  <Text style={[styles.cbeTagText, { color: "#6B7280" }]}>COMING SOON</Text>
                 </View>
               </View>
 
@@ -273,10 +270,6 @@ export function MerchantScreen() {
                   <Text style={styles.featureBadgeTextCBE}>• NBE Verified</Text>
                 </View>
               </View>
-            </View>
-
-            <View style={styles.cbeArrowBtn}>
-              <HugeiconsIcon icon={ArrowRight01Icon} size={18} color="#7E22CE" />
             </View>
           </View>
         </Pressable>
@@ -315,6 +308,8 @@ export function MerchantScreen() {
             </View>
           </View>
         </Pressable>
+
+
       </ScrollView>
 
       {/* Deposit Form Modal */}
@@ -373,103 +368,118 @@ export function MerchantScreen() {
                     ? "Telebirr Deposit"
                     : channel === "cbe"
                     ? "CBE Bank Top Up"
-                    : "Agent / Merchant Deposit"}
+                    : "Visit an Agent"}
                 </Text>
                 <Text style={styles.modalSubtitle}>
                   {channel === "telebirr"
                     ? "Enter Telebirr phone number & amount"
                     : channel === "cbe"
                     ? "Enter CBE account number & amount"
-                    : "Enter Agent / Merchant Code & amount"}
+                    : "Show this QR code to the agent to add money"}
                 </Text>
               </View>
             </View>
 
             {/* Input Fields */}
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>
-                {channel === "telebirr"
-                  ? "TELEBIRR PHONE NUMBER"
-                  : channel === "cbe"
-                  ? "CBE ACCOUNT NUMBER"
-                  : "AGENT / MERCHANT CODE"}
-              </Text>
-              <TextInput
-                style={styles.input}
-                value={sourceNumber}
-                onChangeText={setSourceNumber}
-                placeholder={
-                  channel === "telebirr"
-                    ? "+251 911 223 344"
-                    : channel === "cbe"
-                    ? "1000 1234 56789"
-                    : "MERC-98765"
-                }
-                placeholderTextColor="#94A3B8"
-                keyboardType={channel === "agent" ? "default" : "phone-pad"}
-                autoFocus
-              />
-            </View>
+            {channel === "agent" ? (
+              <View style={{ alignItems: "center", paddingVertical: 24 }}>
+                <QRCode
+                  value={user?.msisdn || user?.walletAccountId || "unknown"}
+                  size={200}
+                  color="#111827"
+                  backgroundColor="#FFFFFF"
+                />
+                <Text style={{ marginTop: 24, fontSize: 16, color: "#64748B", fontWeight: "500" }}>
+                  Your Phone Number
+                </Text>
+                <Text style={{ marginTop: 4, fontSize: 24, color: "#111827", fontWeight: "700", letterSpacing: 1 }}>
+                  {user?.msisdn || "unknown"}
+                </Text>
+              </View>
+            ) : (
+              <>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>
+                    {channel === "telebirr"
+                      ? "TELEBIRR PHONE NUMBER"
+                      : "CBE ACCOUNT NUMBER"}
+                  </Text>
+                  <TextInput
+                    style={styles.input}
+                    value={sourceNumber}
+                    onChangeText={setSourceNumber}
+                    placeholder={
+                      channel === "telebirr"
+                        ? "+251 911 223 344"
+                        : "1000 1234 56789"
+                    }
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="phone-pad"
+                    autoFocus
+                  />
+                </View>
 
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>DEPOSIT AMOUNT (ETB)</Text>
-              <TextInput
-                style={styles.input}
-                value={amountETB}
-                onChangeText={setAmountETB}
-                placeholder="0.00"
-                placeholderTextColor="#94A3B8"
-                keyboardType="decimal-pad"
-              />
-            </View>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>DEPOSIT AMOUNT (ETB)</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={amountETB}
+                    onChangeText={setAmountETB}
+                    placeholder="0.00"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="decimal-pad"
+                  />
+                </View>
 
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>SECURITY PIN</Text>
-              <TextInput
-                style={styles.input}
-                value={pin}
-                onChangeText={setPin}
-                placeholder="••••"
-                placeholderTextColor="#94A3B8"
-                keyboardType="number-pad"
-                secureTextEntry
-                maxLength={6}
-              />
-            </View>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>SECURITY PIN</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={pin}
+                    onChangeText={setPin}
+                    placeholder="••••"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="number-pad"
+                    secureTextEntry
+                    maxLength={6}
+                  />
+                </View>
+              </>
+            )}
 
             {/* Modal Actions */}
             <View style={styles.modalActions}>
               <Pressable
-                style={({ pressed }) => [styles.modalCancelBtn, pressed && styles.actionPressed]}
+                style={({ pressed }) => [styles.modalCancelBtn, pressed && styles.actionPressed, { flex: channel === "agent" ? undefined : 1, width: channel === "agent" ? "100%" : undefined }]}
                 onPress={() => setChannel(null)}
                 disabled={loading}
               >
-                <Text style={styles.modalCancelText}>Cancel</Text>
+                <Text style={styles.modalCancelText}>{channel === "agent" ? "Done" : "Cancel"}</Text>
               </Pressable>
 
-              <Pressable
-                style={({ pressed }) => [
-                  styles.modalSubmitBtn,
-                  channel === "telebirr"
-                    ? styles.submitTelebirr
-                    : channel === "cbe"
-                    ? styles.submitCBE
-                    : styles.submitAgent,
-                  loading && styles.submitDisabled,
-                  pressed && !loading && styles.actionPressed,
-                ]}
-                onPress={handleDeposit}
-                disabled={loading}
-              >
-                {loading ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <>
-                    <HugeiconsIcon icon={Add01Icon} size={18} color="#FFFFFF" strokeWidth={2.5} />
-                    <Text style={styles.modalSubmitText}>Confirm Deposit</Text>
-                  </>
-                )}
-              </Pressable>
+              {channel !== "agent" && (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.modalSubmitBtn,
+                    channel === "telebirr"
+                      ? styles.submitTelebirr
+                      : styles.submitCBE,
+                    loading && styles.submitDisabled,
+                    pressed && !loading && styles.actionPressed,
+                  ]}
+                  onPress={handleDeposit}
+                  disabled={loading}
+                >
+                  {loading ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <>
+                      <HugeiconsIcon icon={Add01Icon} size={18} color="#FFFFFF" strokeWidth={2.5} />
+                      <Text style={styles.modalSubmitText}>Confirm Deposit</Text>
+                    </>
+                  )}
+                </Pressable>
+              )}
             </View>
           </View>
         </KeyboardAvoidingView>

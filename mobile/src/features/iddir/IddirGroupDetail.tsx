@@ -282,6 +282,7 @@ export function IddirGroupDetail({
   const { user } = useAuthStore();
   const isAgent = user?.role === "AGENT";
   const isMember = group.coverage_status && group.coverage_status !== "NONE";
+  const isLeader = group.leader_id === user?.userId;
 
   const [inviteModalVisible, setInviteModalVisible] = useState(false);
   const [invitePhone, setInvitePhone] = useState("");
@@ -301,7 +302,8 @@ export function IddirGroupDetail({
       ),
   });
 
-  const members = membersData?.data ?? [];
+  const rawMembers = (membersData as any)?.data?.members || (membersData as any)?.data || (membersData as any)?.members || membersData;
+  const members: MemberRow[] = Array.isArray(rawMembers) ? rawMembers : [];
 
   const addMemberMutation = useMutation({
     mutationFn: (userMsisdn: string) =>
@@ -634,13 +636,15 @@ export function IddirGroupDetail({
         {/* Agent Facilitator Control Hub                                    */}
         {/* ---------------------------------------------------------------- */}
 
-        {isAgent && (
+        {(isAgent || isLeader) && (
           <View style={styles.agentCard}>
             <View style={styles.agentCardHeaderRow}>
               <View style={styles.agentBadgeContainer}>
-                <Text style={styles.agentBadgeText}>FACILITATOR HUB</Text>
+                <Text style={styles.agentBadgeText}>
+                  {isAgent ? "FACILITATOR HUB" : "MANAGEMENT HUB"}
+                </Text>
               </View>
-              <Text style={styles.agentSubHeader}>Insurance Management</Text>
+              <Text style={styles.agentSubHeader}>Group Management</Text>
             </View>
 
             <View style={styles.agentCompactMetricsRow}>
@@ -763,7 +767,7 @@ export function IddirGroupDetail({
                 activeTab === "members" && styles.tabTextActive,
               ]}
             >
-              Members ({members.length || group.total_members || 1})
+              Members ({(members || []).length || group.total_members || 1})
             </Text>
           </Pressable>
         </View>
@@ -1269,7 +1273,7 @@ export function IddirGroupDetail({
                 <ActivityIndicator color={colors.primary} />
                 <Text style={styles.claimLoadingText}>Loading members...</Text>
               </View>
-            ) : members.length === 0 ? (
+            ) : (members || []).length === 0 ? (
               <View style={styles.emptyCard}>
                 <View style={styles.emptyIcon}>
                   <HugeiconsIcon icon={UserGroupIcon} size={27} color="#64748B" />
@@ -1278,7 +1282,7 @@ export function IddirGroupDetail({
                 <Text style={styles.emptyDescription}>
                   Invite members using the group code or add them directly.
                 </Text>
-                {isAgent && (
+                {(isAgent || isLeader) && (
                   <Pressable
                     style={styles.emptyAction}
                     onPress={() => setInviteModalVisible(true)}
@@ -1290,14 +1294,14 @@ export function IddirGroupDetail({
               </View>
             ) : (
               <View style={styles.claimsCard}>
-                {members.map((member, index) => {
+                {(Array.isArray(members) ? members : []).map((member, index) => {
                   const isMe = member.user_id === user?.userId;
                   return (
                     <View
                       key={member.user_id || index}
                       style={[
                         styles.claimRow,
-                        index === members.length - 1 && styles.claimRowLast,
+                        index === (members?.length || 0) - 1 && styles.claimRowLast,
                       ]}
                     >
                       <View style={[styles.claimIcon, { backgroundColor: "#EFF6FF" }]}>
@@ -1314,7 +1318,7 @@ export function IddirGroupDetail({
                         </Text>
                       </View>
 
-                      {isAgent && !isMe && (
+                      {isLeader && !isMe && (
                         <Pressable
                           style={styles.removeBtn}
                           onPress={() => handleRemoveMember(member.user_id, member.name || member.msisdn || `Member ${index + 1}`)}

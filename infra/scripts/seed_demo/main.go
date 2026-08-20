@@ -77,19 +77,20 @@ var users = []demoUser{
 type demoAgent struct {
 	agentID        string
 	userID         string
-	floatAccountID string
-	floatLimit     int64
-	regionID       string
-	status         string
-	floatBalance   int64
+	floatAccountID    string
+	earningsAccountID string
+	floatLimit        int64
+	regionID          string
+	status            string
+	floatBalance      int64
 }
 
 var agents = []demoAgent{
-	{agentID: "00000000-0000-7000-8000-300000000001", userID: "01000000-0000-7000-8000-000000000004", floatAccountID: "00000000-0000-7000-8000-100000000001", floatLimit: 100000000, regionID: "00000000-0000-7000-8000-000000000002", status: "ACTIVE", floatBalance: 50000000},
-	{agentID: "00000000-0000-7000-8000-300000000010", userID: "01000000-0000-7000-8000-000000000010", floatAccountID: "00000000-0000-7000-8000-100000000010", floatLimit: 50000000000, regionID: "00000000-0000-7000-8000-000000000001", status: "ACTIVE", floatBalance: 10000000000},
-	{agentID: "00000000-0000-7000-8000-300000000011", userID: "01000000-0000-7000-8000-000000000011", floatAccountID: "00000000-0000-7000-8000-100000000011", floatLimit: 1000000000, regionID: "00000000-0000-7000-8000-000000000002", status: "ACTIVE", floatBalance: 5000000},
-	{agentID: "00000000-0000-7000-8000-300000000012", userID: "01000000-0000-7000-8000-000000000012", floatAccountID: "00000000-0000-7000-8000-100000000012", floatLimit: 10000000000, regionID: "00000000-0000-7000-8000-000000000003", status: "ACTIVE", floatBalance: 9500000000},
-	{agentID: "00000000-0000-7000-8000-300000000013", userID: "01000000-0000-7000-8000-000000000013", floatAccountID: "00000000-0000-7000-8000-100000000013", floatLimit: 500000000, regionID: "00000000-0000-7000-8000-000000000004", status: "PENDING", floatBalance: 0},
+	{agentID: "00000000-0000-7000-8000-300000000001", userID: "01000000-0000-7000-8000-000000000004", floatAccountID: "00000000-0000-7000-8000-100000000001", earningsAccountID: "00000000-0000-7000-8000-200000000001", floatLimit: 100000000, regionID: "00000000-0000-7000-8000-000000000002", status: "ACTIVE", floatBalance: 50000000},
+	{agentID: "00000000-0000-7000-8000-300000000010", userID: "01000000-0000-7000-8000-000000000010", floatAccountID: "00000000-0000-7000-8000-100000000010", earningsAccountID: "00000000-0000-7000-8000-200000000010", floatLimit: 50000000000, regionID: "00000000-0000-7000-8000-000000000001", status: "ACTIVE", floatBalance: 10000000000},
+	{agentID: "00000000-0000-7000-8000-300000000011", userID: "01000000-0000-7000-8000-000000000011", floatAccountID: "00000000-0000-7000-8000-100000000011", earningsAccountID: "00000000-0000-7000-8000-200000000011", floatLimit: 1000000000, regionID: "00000000-0000-7000-8000-000000000002", status: "ACTIVE", floatBalance: 5000000},
+	{agentID: "00000000-0000-7000-8000-300000000012", userID: "01000000-0000-7000-8000-000000000012", floatAccountID: "00000000-0000-7000-8000-100000000012", earningsAccountID: "00000000-0000-7000-8000-200000000012", floatLimit: 10000000000, regionID: "00000000-0000-7000-8000-000000000003", status: "ACTIVE", floatBalance: 9500000000},
+	{agentID: "00000000-0000-7000-8000-300000000013", userID: "01000000-0000-7000-8000-000000000013", floatAccountID: "00000000-0000-7000-8000-100000000013", earningsAccountID: "00000000-0000-7000-8000-200000000013", floatLimit: 500000000, regionID: "00000000-0000-7000-8000-000000000004", status: "PENDING", floatBalance: 0},
 }
 
 func hashPIN(pin string) ([]byte, error) {
@@ -207,6 +208,18 @@ func main() {
 				VALUES ($1, $2)
 				ON CONFLICT (account_id) DO UPDATE SET balance_minor = EXCLUDED.balance_minor
 			`, a.floatAccountID, a.floatBalance)
+
+			_, _ = ledgerDB.ExecContext(ctx, `
+				INSERT INTO accounts (id, owner_type, owner_id, type, currency, status, allow_negative)
+				VALUES ($1, 'AGENT', $2, 'WALLET', 'ETB', $3, false)
+				ON CONFLICT (id) DO NOTHING
+			`, a.earningsAccountID, a.userID, a.status)
+
+			_, _ = ledgerDB.ExecContext(ctx, `
+				INSERT INTO account_balances (account_id, balance_minor)
+				VALUES ($1, $2)
+				ON CONFLICT (account_id) DO UPDATE SET balance_minor = EXCLUDED.balance_minor
+			`, a.earningsAccountID, 0)
 		}
 		// Seed user wallet accounts
 		for _, u := range users {
@@ -234,12 +247,13 @@ func main() {
 		defer agentDB.Close()
 		for _, a := range agents {
 			_, _ = agentDB.ExecContext(ctx, `
-				INSERT INTO agents (id, user_id, float_account_id, float_limit_minor, region_id, status)
-				VALUES ($1, $2, $3, $4, $5, $6)
+				INSERT INTO agents (id, user_id, float_account_id, earnings_account_id, float_limit_minor, region_id, status)
+				VALUES ($1, $2, $3, $4, $5, $6, $7)
 				ON CONFLICT (user_id) DO UPDATE SET
-					float_limit_minor = EXCLUDED.float_limit_minor,
-					status            = EXCLUDED.status
-			`, a.agentID, a.userID, a.floatAccountID, a.floatLimit, a.regionID, a.status)
+					float_limit_minor   = EXCLUDED.float_limit_minor,
+					earnings_account_id = EXCLUDED.earnings_account_id,
+					status              = EXCLUDED.status
+			`, a.agentID, a.userID, a.floatAccountID, a.earningsAccountID, a.floatLimit, a.regionID, a.status)
 		}
 		fmt.Println("✓ agent: seeded agents table")
 	}

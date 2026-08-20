@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useCallback } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
 import { HugeiconsIcon } from "@hugeicons/react-native";
@@ -61,6 +61,12 @@ export function IddirGroupList({
     queryKey: ["iddir-groups"],
     queryFn: fetchGroups,
   });
+
+  useFocusEffect(
+    useCallback(() => {
+      refetch();
+    }, [refetch])
+  );
 
   const groups = data?.data ?? [];
   const period = currentPeriod();

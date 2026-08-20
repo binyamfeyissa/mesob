@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mesob-wallet/agent/internal/app"
 	"github.com/mesob-wallet/agent/internal/domain"
 	kiterr "github.com/mesob-wallet/go-kit/errors"
@@ -38,6 +40,9 @@ type Handler struct {
 	Sync        *app.SyncUseCase
 	Agents      app.AgentRepository
 	Identity    IdentityService
+	Ledger      app.LedgerClient
+	Admin       app.AdminClient
+	Pool        *pgxpool.Pool
 	mu          sync.RWMutex
 	withdrawals []WithdrawalRecord
 }
@@ -49,6 +54,8 @@ func writeDomainError(w http.ResponseWriter, err error, r *http.Request) {
 			status = http.StatusNotFound
 		} else if de.Code == "AGENT_SUSPENDED" || de.Code == "FORBIDDEN" {
 			status = http.StatusForbidden
+		} else if de.Code == "MSISDN_TAKEN" {
+			status = http.StatusConflict
 		}
 		kitresp.Err(w, status, de.Code, de.Message, meta(r))
 		return
@@ -90,18 +97,42 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("GET /users/search", h.SearchUsers)
 }
 
-func (h *Handler) calcPendingSettlement() int64 {
+func (h *Handler) calcPendingSettlement(ctx context.Context, agent *domain.Agent) int64 {
 	h.mu.RLock()
-	defer h.mu.RUnlock()
-
 	var pendingSum int64
 	for _, w := range h.withdrawals {
 		if w.Status == "PENDING" {
 			pendingSum += w.AmountMinor
 		}
 	}
+	h.mu.RUnlock()
 
-	baseEarnings := int64(50000) // 500.00 ETB
+	baseEarnings := int64(50000) // Fallback 500.00 ETB
+	
+	if agent != nil && agent.EarningsAccountID != nil && h.Ledger != nil {
+		if bal, err := h.Ledger.GetBalance(ctx, agent.EarningsAccountID.String()); err == nil {
+			baseEarnings = bal
+		}
+	} else if agent != nil && agent.FloatAccountID != nil && h.Pool != nil {
+		// Fallback: subtract payouts from 5% of float
+		var floatBal int64
+		if h.Ledger != nil {
+			if bal, err := h.Ledger.GetBalance(ctx, agent.FloatAccountID.String()); err == nil {
+				floatBal = bal
+			}
+		}
+		
+		var payoutSum int64
+		_ = h.Pool.QueryRow(ctx, `SELECT COALESCE(SUM(amount_minor), 0) FROM settlements WHERE agent_id = $1`, agent.ID).Scan(&payoutSum)
+		
+		baseEarnings = int64(float64(floatBal) * 0.05)
+		if baseEarnings > payoutSum {
+			baseEarnings -= payoutSum
+		} else {
+			baseEarnings = 0
+		}
+	}
+
 	avail := baseEarnings - pendingSum
 	if avail < 0 {
 		return 0
@@ -301,7 +332,7 @@ func (h *Handler) GetFloat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	availSettlement := h.calcPendingSettlement()
+	availSettlement := h.calcPendingSettlement(r.Context(), agent)
 
 	if agent == nil {
 		kitresp.Success(w, http.StatusOK, map[string]any{
@@ -320,11 +351,14 @@ func (h *Handler) GetFloat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	floatMinor := int64(1500000)
+	floatMinor := int64(0)
 	if agent.FloatAccountID != nil && h.CashIn != nil && h.CashIn.Ledger != nil {
-		if bal, err := h.CashIn.Ledger.GetBalance(r.Context(), agent.FloatAccountID.String()); err == nil {
-			floatMinor = bal
+		bal, err := h.CashIn.Ledger.GetBalance(r.Context(), agent.FloatAccountID.String())
+		if err != nil {
+			kitresp.Err(w, http.StatusInternalServerError, "LEDGER_ERROR", "Failed to retrieve float balance from ledger", meta(r))
+			return
 		}
+		floatMinor = bal
 	}
 
 	kitresp.Success(w, http.StatusOK, map[string]any{
@@ -443,7 +477,13 @@ func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	availSettlement := h.calcPendingSettlement()
+	userID := subFromBearer(r)
+	var agent *domain.Agent
+	if userID != uuid.Nil {
+		agent, _ = h.Agents.FindByUserID(r.Context(), userID)
+	}
+
+	availSettlement := h.calcPendingSettlement(r.Context(), agent)
 	if req.AmountMinor > availSettlement {
 		kitresp.Err(w, http.StatusBadRequest, "INSUFFICIENT_EARNINGS", "Requested payout amount exceeds available service earnings balance", meta(r))
 		return
@@ -463,6 +503,43 @@ func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	h.withdrawals = append([]WithdrawalRecord{rec}, h.withdrawals...)
 	h.mu.Unlock()
+
+	if userID != uuid.Nil && agent != nil {
+		agentID := agent.ID
+		
+		// Deduct from Ledger
+		if h.Ledger != nil {
+			deductAccountID := ""
+			if agent.EarningsAccountID != nil {
+				deductAccountID = agent.EarningsAccountID.String()
+			} else if agent.FloatAccountID != nil {
+				deductAccountID = agent.FloatAccountID.String()
+			}
+			if deductAccountID != "" {
+				_, _ = h.Ledger.PostTransaction(r.Context(), "AGENT_PAYOUT", payoutID, userID.String(), "WEB", []app.LedgerEntry{
+					{AccountID: deductAccountID, Direction: "D", AmountMinor: req.AmountMinor},
+				})
+			}
+		}
+			
+			// Insert into settlements
+			if h.Pool != nil {
+				payoutUUID, _ := uuid.FromString(payoutID)
+				_, _ = h.Pool.Exec(r.Context(), `
+					INSERT INTO settlements (id, agent_id, amount_minor, authorised_by, created_at)
+					VALUES ($1, $2, $3, $4, NOW())
+				`, payoutUUID, agentID, req.AmountMinor, userID)
+			}
+			
+			// Record Audit Log
+			if h.Admin != nil {
+				ip := r.Header.Get("X-Forwarded-For")
+				if ip == "" {
+					ip = r.RemoteAddr
+				}
+				_ = h.Admin.AppendAudit(r.Context(), userID.String(), "AGENT", "AGENT_PAYOUT_REQUEST", "settlement:"+payoutID, "WEB", ip)
+			}
+		}
 
 	kitresp.Success(w, http.StatusCreated, map[string]any{
 		"payout_id":           rec.PayoutID,

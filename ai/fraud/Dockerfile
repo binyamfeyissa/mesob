@@ -5,8 +5,8 @@ WORKDIR /app
 COPY vendor/ /vendor/
 COPY fraud/pyproject.toml .
 
-RUN pip install --no-index --find-links /vendor \
-    fastapi "uvicorn[standard]" pydantic redis psycopg2-binary python-dotenv numpy
+RUN pip install --find-links /vendor \
+    fastapi "uvicorn[standard]" pydantic redis psycopg2-binary python-dotenv numpy kafka-python
 
 COPY fraud/ .
 

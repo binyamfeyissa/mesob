@@ -61,11 +61,12 @@ func (uc *CreateGroupUseCase) Execute(ctx context.Context, in CreateGroupInput) 
 		if !skipEnroll {
 			memberID, _ := uuid.NewV7()
 			leader := &domain.Membership{
-				ID:         memberID,
-				GroupID:    g.ID,
-				UserID:     in.LeaderID,
-				CycleState: domain.CycleStatePending,
-				JoinedAt:   time.Now().UTC(),
+				ID:          memberID,
+				GroupID:     g.ID,
+				UserID:      in.LeaderID,
+				PayoutOrder: 1,
+				CycleState:  domain.CycleStatePending,
+				JoinedAt:    time.Now().UTC(),
 			}
 			_ = uc.Memberships.Save(ctx, leader) // non-fatal
 		}

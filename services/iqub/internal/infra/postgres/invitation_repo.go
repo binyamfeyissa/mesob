@@ -19,7 +19,7 @@ func (r *InvitationRepo) Save(ctx context.Context, inv *domain.Invitation) error
 	_, err := r.DB.Exec(ctx, `
 		INSERT INTO iqub_group_invitations (id, group_id, inviter_id, invitee_id, status, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (group_id, invitee_id) WHERE status = 'PENDING'
+		ON CONFLICT (id)
 		DO UPDATE SET status = EXCLUDED.status, created_at = EXCLUDED.created_at
 	`, inv.ID, inv.GroupID, inv.InviterID, inv.InviteeID, string(inv.Status), inv.CreatedAt)
 	return err

@@ -40,3 +40,7 @@ type OTPStore interface {
 	SetOTP(ctx context.Context, msisdn, txnType, code string) error
 	VerifyAndClearOTP(ctx context.Context, msisdn, txnType, code string) bool
 }
+
+type AdminClient interface {
+	AppendAudit(ctx context.Context, actorID string, actorRole, action, target, channel, ip string) error
+}

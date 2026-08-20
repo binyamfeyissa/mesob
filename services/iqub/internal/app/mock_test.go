@@ -30,6 +30,10 @@ func (m *mockGroupRepo) ListByUserID(ctx context.Context, userID uuid.UUID) ([]G
 	return nil, nil
 }
 
+func (m *mockGroupRepo) FindByIDWithCycleInfo(ctx context.Context, id uuid.UUID) (*GroupWithCycleInfo, error) {
+	return nil, nil
+}
+
 type mockMembershipRepo struct {
 	memberships map[uuid.UUID]*domain.Membership
 }
@@ -52,6 +56,9 @@ func (m *mockMembershipRepo) ListByUser(ctx context.Context, userID uuid.UUID) (
 func (m *mockMembershipRepo) ListByGroup(ctx context.Context, groupID uuid.UUID) ([]domain.Membership, error) {
 	return nil, nil
 }
+func (m *mockMembershipRepo) Remove(ctx context.Context, groupID, userID uuid.UUID) error {
+	return nil
+}
 
 type mockLedger struct {
 	posted int
@@ -72,4 +79,16 @@ type mockEventPub struct {
 func (m *mockEventPub) Publish(ctx context.Context, eventType, aggregateID string, payload any) error {
 	m.published++
 	return nil
+}
+
+type mockIdentity struct {
+	walletAccountID string
+}
+
+func (m *mockIdentity) GetUserByMSISDN(ctx context.Context, msisdn string) (*UserInfo, error) {
+	return &UserInfo{AccountID: "acct-1", WalletAccountID: m.walletAccountID}, nil
+}
+
+func (m *mockIdentity) GetUserByID(ctx context.Context, userID string) (*UserInfo, error) {
+	return &UserInfo{AccountID: "acct-1", WalletAccountID: m.walletAccountID}, nil
 }

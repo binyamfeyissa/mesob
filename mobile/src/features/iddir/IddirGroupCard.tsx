@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import {
   Image,
   Pressable,
@@ -9,29 +9,45 @@ import {
 import { LinearGradient } from "expo-linear-gradient";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
-  Shield01Icon,
+  Calendar03Icon,
+  UserGroupIcon,
   ArrowRight01Icon,
-  Coins01Icon,
 } from "@hugeicons/core-free-icons";
 
 interface IddirGroupCardProps {
   item: any;
-  index?: number;
-  isLeader?: boolean;
+  index: number;
+  isLeader: boolean;
   onPress: () => void;
-  onPayPremium?: () => void;
-  onFileClaim?: () => void;
 }
 
 const formatETB = (minor: number) => {
-  const amount = (minor || 0) / 100;
+  const amount = minor / 100;
+
   return amount.toLocaleString("en-US", {
     maximumFractionDigits: 0,
   });
 };
 
+const formatDate = (value?: string) => {
+  if (!value) return "Waiting to start";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+};
+
 const getFrequency = (frequency?: string) => {
-  if (!frequency) return "Monthly";
+  if (!frequency) return "Regular";
+
   return (
     frequency.charAt(0).toUpperCase() +
     frequency.slice(1).toLowerCase()
@@ -42,12 +58,52 @@ export function IddirGroupCard({
   item,
   isLeader,
   onPress,
-  onPayPremium,
-  onFileClaim,
 }: IddirGroupCardProps) {
+  /* ---------------------------------------------------------------------- */
+  /* Pool                                                                   */
+  /* ---------------------------------------------------------------------- */
+
+  const totalPool = useMemo(() => {
+    const cycleMinor = Number(item?.cycle_minor) || 0;
+    const memberLimit = Number(item?.member_limit) || 0;
+
+    return cycleMinor * memberLimit;
+  }, [item?.cycle_minor, item?.member_limit]);
+
+  /* ---------------------------------------------------------------------- */
+  /* Group data                                                             */
+  /* ---------------------------------------------------------------------- */
+
+  const memberLimit = Number(item?.member_limit) || 0;
+
+  const memberCount =
+    Number(
+      item?.member_count ??
+      item?.members_count ??
+      item?.current_members ??
+      memberLimit
+    ) || memberLimit;
+
   const frequency = getFrequency(item?.frequency);
-  const isFacilitator = item?.coverage_status === "FACILITATOR";
-  const isActive = item?.coverage_status === "ACTIVE" || isFacilitator;
+  const nextCollection = item?.cycle?.due_date;
+
+  const position =
+    item?.position ??
+    item?.member_position ??
+    item?.your_position ??
+    item?.cycle?.position ??
+    item?.cycle?.member_position ??
+    item?.cycle?.number ??
+    null;
+
+  const hasPosition =
+    position !== null &&
+    position !== undefined &&
+    position !== "";
+
+  /* ---------------------------------------------------------------------- */
+  /* Render                                                                 */
+  /* ---------------------------------------------------------------------- */
 
   return (
     <Pressable
@@ -58,118 +114,112 @@ export function IddirGroupCard({
       ]}
     >
       <LinearGradient
-        colors={["#FDE68A", "#FEF3C7", "#FFFBEB"]}
+        colors={["#C7D2FE", "#E0E7FF", "#F5F8FF"]}
         start={{ x: 0, y: 0.5 }}
         end={{ x: 1, y: 0.5 }}
         style={styles.card}
       >
-        {/* Background Watermark Image */}
+        {/* -------------------------------------------------------------- */}
+        {/* Background Watermark Image (Behind all text)                    */}
+        {/* -------------------------------------------------------------- */}
+
         <Image
           source={require("../../assets/images/mesob icon for light background.png")}
           style={styles.cardWatermark}
           resizeMode="contain"
         />
 
-        {/* Top Section */}
+        {/* -------------------------------------------------------------- */}
+        {/* Top section                                                     */}
+        {/* -------------------------------------------------------------- */}
+
         <View style={styles.topSection}>
           <View style={styles.groupIcon}>
             <HugeiconsIcon
-              icon={Shield01Icon}
+              icon={UserGroupIcon}
               size={24}
-              color="#D97706"
+              color="#1D4ED8"
             />
           </View>
 
           <View style={styles.groupIdentity}>
-            <View style={styles.nameLine}>
-              <Text style={styles.groupName} numberOfLines={1}>
-                {item?.name || "Iddir Group"}
-              </Text>
-
-              <View style={styles.roleBadge}>
-                <Text style={styles.roleBadgeText}>
-                  {isLeader ? "Leader" : "Member"}
-                </Text>
-              </View>
-            </View>
+            <Text
+              style={styles.groupName}
+              numberOfLines={1}
+            >
+              {item?.name || "Iqub Group"}
+            </Text>
 
             <Text style={styles.groupMeta}>
-              ETB {formatETB(item?.premium_minor)} <Text style={styles.dot}>•</Text> {frequency}
+              {memberCount}{" "}
+              {memberCount === 1 ? "Member" : "Members"}{" "}
+              <Text style={styles.dot}>•</Text>{" "}
+              {frequency}
             </Text>
           </View>
 
-          <View style={styles.benefitPool}>
-            <Text style={styles.benefitLabel}>Max Benefit</Text>
-            <Text style={styles.benefitAmount}>
-              ETB {formatETB(item?.benefit_minor)}
+          <View style={styles.pool}>
+            <View style={[styles.roleBadge, isLeader ? styles.roleBadgeLeader : styles.roleBadgeMember]}>
+              <Text style={[styles.roleBadgeText, isLeader ? styles.roleBadgeTextLeader : styles.roleBadgeTextMember]}>
+                {isLeader ? "Leader" : "Member"}
+              </Text>
+            </View>
+            <Text style={styles.poolLabel}>Total Pool</Text>
+            <Text style={styles.poolAmount}>
+              ETB {formatETB(totalPool)}
             </Text>
           </View>
         </View>
 
-        {/* Divider */}
+        {/* -------------------------------------------------------------- */}
+        {/* Divider                                                         */}
+        {/* -------------------------------------------------------------- */}
+
         <View style={styles.divider} />
 
-        {/* Bottom Section */}
+        {/* -------------------------------------------------------------- */}
+        {/* Bottom information                                              */}
+        {/* -------------------------------------------------------------- */}
+
         <View style={styles.bottomSection}>
           <View style={styles.infoBlock}>
             <View style={styles.infoLabelRow}>
               <HugeiconsIcon
-                icon={Coins01Icon}
+                icon={Calendar03Icon}
                 size={14}
-                color="#78350F"
+                color="#475569"
               />
-              <Text style={styles.infoLabel}>Premium Rate</Text>
+
+              <Text style={styles.infoLabel}>Next Collection</Text>
             </View>
 
             <Text style={styles.infoValue}>
-              ETB {formatETB(item?.premium_minor)} / {frequency.toLowerCase()}
+              {formatDate(nextCollection)}
             </Text>
           </View>
 
-          <View style={[styles.infoBlock, styles.rightBlock]}>
-            <Text style={styles.infoLabel}>Coverage Status</Text>
-            <Text style={styles.coverageValue}>
-              {isFacilitator ? "Facilitator" : isActive ? "Fully Protected" : "Pending Payment"}
+          <View style={[styles.infoBlock, styles.positionBlock]}>
+            <Text style={styles.infoLabel}>Your Position</Text>
+
+            <Text style={styles.positionValue}>
+              {hasPosition
+                ? `${position} / ${memberLimit}`
+                : "—"}
             </Text>
           </View>
         </View>
 
-        {/* Optional Action Buttons */}
-        {(onPayPremium || onFileClaim) && (
-          <View style={styles.actionsRow}>
-            {onPayPremium && (
-              <Pressable
-                style={({ pressed }) => [
-                  styles.actionBtn,
-                  styles.payBtn,
-                  pressed && { opacity: 0.8 },
-                ]}
-                onPress={onPayPremium}
-              >
-                <Text style={styles.payBtnText}>Pay Premium</Text>
-              </Pressable>
-            )}
-            {onFileClaim && (
-              <Pressable
-                style={({ pressed }) => [
-                  styles.actionBtn,
-                  styles.claimBtn,
-                  pressed && { opacity: 0.8 },
-                ]}
-                onPress={onFileClaim}
-              >
-                <Text style={styles.claimBtnText}>File Claim</Text>
-              </Pressable>
-            )}
-          </View>
-        )}
 
-        {/* Navigation Arrow */}
+
+        {/* -------------------------------------------------------------- */}
+        {/* Small navigation affordance                                     */}
+        {/* -------------------------------------------------------------- */}
+
         <View style={styles.arrowButton}>
           <HugeiconsIcon
             icon={ArrowRight01Icon}
             size={16}
-            color="#D97706"
+            color="#1D4ED8"
           />
         </View>
       </LinearGradient>
@@ -205,6 +255,8 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.992 }],
   },
 
+  /* Top */
+
   topSection: {
     flexDirection: "row",
     alignItems: "center",
@@ -217,7 +269,7 @@ const styles = StyleSheet.create({
     borderRadius: 25,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#FEF3C7",
+    backgroundColor: "#EFF6FF",
     borderWidth: 3,
     borderColor: "#FFFFFF",
     marginRight: 12,
@@ -236,63 +288,93 @@ const styles = StyleSheet.create({
   },
 
   groupName: {
-    flexShrink: 1,
     fontSize: 16,
-    lineHeight: 20,
-    fontWeight: "700",
-    color: "#451A03",
+    lineHeight: 22,
+    fontWeight: "800",
+    color: "#0F172A",
+    marginBottom: 4,
+  },
+
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+
+  groupMeta: {
+    fontSize: 12,
+    color: "#475569",
+    fontWeight: "500",
   },
 
   roleBadge: {
-    flexShrink: 0,
-    marginLeft: 6,
     paddingHorizontal: 7,
-    paddingVertical: 3,
+    paddingVertical: 2,
     borderRadius: 6,
-    backgroundColor: "#D97706",
+    marginBottom: 4,
+  },
+
+  roleBadgeMember: {
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+  },
+
+  roleBadgeLeader: {
+    backgroundColor: "#FEF3C7",
+    borderWidth: 1,
+    borderColor: "#FDE68A",
   },
 
   roleBadgeText: {
-    color: "#FFFFFF",
     fontSize: 9,
     lineHeight: 12,
     fontWeight: "800",
   },
 
-  groupMeta: {
-    fontSize: 12,
-    color: "#78350F",
-    marginTop: 5,
+  roleBadgeTextMember: {
+    color: "#1D4ED8",
   },
 
-  dot: {
+  roleBadgeTextLeader: {
     color: "#B45309",
   },
 
-  benefitPool: {
+  dot: {
+    color: "#94A3B8",
+  },
+
+  /* Pool */
+
+  pool: {
     alignItems: "flex-end",
     minWidth: 82,
   },
 
-  benefitLabel: {
+  poolLabel: {
     fontSize: 11,
-    color: "#78350F",
+    color: "#475569",
     marginBottom: 3,
   },
 
-  benefitAmount: {
+  poolAmount: {
     fontSize: 16,
     fontWeight: "800",
-    color: "#451A03",
+    color: "#000000",
     letterSpacing: -0.2,
   },
 
+  /* Divider */
+
   divider: {
     height: 1,
-    backgroundColor: "rgba(180, 83, 9, 0.18)",
+    backgroundColor: "rgba(148, 163, 184, 0.22)",
     marginTop: 17,
     marginBottom: 14,
   },
+
+  /* Bottom */
 
   bottomSection: {
     flexDirection: "row",
@@ -306,7 +388,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
 
-  rightBlock: {
+  positionBlock: {
     alignItems: "flex-end",
   },
 
@@ -318,55 +400,24 @@ const styles = StyleSheet.create({
 
   infoLabel: {
     fontSize: 11,
-    color: "#78350F",
+    color: "#475569",
   },
 
   infoValue: {
     fontSize: 15,
     fontWeight: "700",
-    color: "#451A03",
+    color: "#0F172A",
     marginTop: 5,
   },
 
-  coverageValue: {
-    fontSize: 15,
+  positionValue: {
+    fontSize: 17,
     fontWeight: "800",
-    color: "#92400E",
+    color: "#000000",
     marginTop: 5,
   },
 
-  actionsRow: {
-    flexDirection: "row",
-    gap: 8,
-    marginTop: 12,
-    zIndex: 2,
-  },
-
-  actionBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-
-  payBtn: {
-    backgroundColor: "#D97706",
-  },
-
-  payBtnText: {
-    color: "#FFFFFF",
-    fontSize: 11,
-    fontWeight: "700",
-  },
-
-  claimBtn: {
-    backgroundColor: "#DC2626",
-  },
-
-  claimBtnText: {
-    color: "#FFFFFF",
-    fontSize: 11,
-    fontWeight: "700",
-  },
+  /* Arrow */
 
   arrowButton: {
     position: "absolute",
@@ -375,11 +426,11 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: "#FEF3C7",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: "#DBEAFE",
     zIndex: 2,
   },
 
@@ -389,7 +440,7 @@ const styles = StyleSheet.create({
     bottom: -50,
     width: 170,
     height: 170,
-    opacity: 0.25,
+    opacity: 0.32,
     zIndex: 0,
     pointerEvents: "none",
   },

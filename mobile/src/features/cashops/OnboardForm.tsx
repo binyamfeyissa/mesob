@@ -63,7 +63,16 @@ export function OnboardForm() {
       setCooldown(60);
       setStep(2);
     } catch (e: any) {
-      const msg = e?.message || "Failed to send OTP to customer.";
+      let msg = e?.message || "Failed to send OTP to customer.";
+      if (
+        msg.includes("422") || 
+        msg.includes("409") || 
+        msg.includes("MSISDN_TAKEN") || 
+        e?.status === 422 || 
+        e?.status === 409
+      ) {
+        msg = "This phone number is already registered.";
+      }
       setErrorMsg(msg);
     } finally {
       setSubmitting(false);

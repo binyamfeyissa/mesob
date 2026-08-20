@@ -42,15 +42,17 @@ export function NotificationsScreen() {
     } catch (err) {}
   }
 
-  const handleRespondInvitation = async (invitationId: string, accept: boolean) => {
+  const handleRespondInvitation = async (notificationId: string, invitationId: string, accept: boolean) => {
     try {
       setProcessing(invitationId);
-      await apiFetch(`/iqub/invitations/${invitationId}/respond`, {
+      await apiFetch(`/iqub/invitations/${invitationId}/${accept ? "accept" : "reject"}`, {
         method: "POST",
-        body: JSON.stringify({ accept }),
       });
+      await apiFetch(`/notify/in-app/${notificationId}/action-taken`, { method: "PUT" });
       queryClient.invalidateQueries({ queryKey: ["iqub-groups"] });
       queryClient.invalidateQueries({ queryKey: ["iqub-invitations"] });
+      refetch();
+      refetchUnread();
       Alert.alert("Success", `Invitation ${accept ? "accepted" : "declined"}.`);
     } catch (err: any) {
       Alert.alert("Error", err.message);
@@ -75,13 +77,13 @@ export function NotificationsScreen() {
             <View style={{ flex: 1, marginRight: 8 }}>
               <PrimaryButton 
                 label={processing === invId ? "Processing..." : "Accept"} 
-                onPress={() => handleRespondInvitation(invId, true)} 
+                onPress={() => handleRespondInvitation(item.id, invId, true)} 
                 disabled={processing === invId}
               />
             </View>
             <TouchableOpacity 
               style={styles.declineButton}
-              onPress={() => handleRespondInvitation(invId, false)}
+              onPress={() => handleRespondInvitation(item.id, invId, false)}
               disabled={processing === invId}
             >
               <Text style={styles.declineText}>Decline</Text>

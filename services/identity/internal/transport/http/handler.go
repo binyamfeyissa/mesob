@@ -70,16 +70,18 @@ func (h *Handler) VerifyOTP_(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Login_(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		MSISDN string `json:"msisdn"`
-		PIN    string `json:"pin"`
+		MSISDN       string `json:"msisdn"`
+		PIN          string `json:"pin"`
+		ExpectedRole string `json:"expected_role"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
 		return
 	}
 	out, err := h.Login.Execute(r.Context(), app.LoginInput{
-		MSISDN: req.MSISDN,
-		PIN:    req.PIN,
+		MSISDN:       req.MSISDN,
+		PIN:          req.PIN,
+		ExpectedRole: req.ExpectedRole,
 	})
 	if err != nil {
 		mapError(w, r, err)
@@ -334,11 +336,18 @@ func (h *Handler) GetUserByMSISDN(w http.ResponseWriter, r *http.Request) {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", "msisdn query param required", meta(r))
 		return
 	}
+	
+	normalized, ok := app.NormalizeMSISDN(msisdn)
+	if !ok {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_MSISDN", "invalid Ethiopian phone number", meta(r))
+		return
+	}
+
 	if h.Users == nil {
 		kitresp.Err(w, http.StatusServiceUnavailable, "NOT_READY", "user repo not wired", meta(r))
 		return
 	}
-	user, err := h.Users.FindByMSISDN(r.Context(), msisdn)
+	user, err := h.Users.FindByMSISDN(r.Context(), normalized)
 	if err != nil {
 		kitresp.Err(w, http.StatusNotFound, "NOT_FOUND", "user not found", meta(r))
 		return
@@ -372,12 +381,17 @@ func (h *Handler) GetUserByID(w http.ResponseWriter, r *http.Request) {
 		kitresp.Err(w, http.StatusNotFound, "NOT_FOUND", "user not found", meta(r))
 		return
 	}
+	walletAccountID := ""
+	if user.WalletAccountID != nil {
+		walletAccountID = user.WalletAccountID.String()
+	}
 	kitresp.Success(w, http.StatusOK, map[string]any{
 		"user_id":          user.ID.String(),
 		"msisdn":           user.MSISDN,
 		"preferred_lang":   user.PreferredLang,
 		"telegram_chat_id": int64(0), // populated when user links Telegram
 		"fcm_token":        "",       // populated when user grants push permission
+		"wallet_account_id": walletAccountID,
 	}, meta(r))
 }
 

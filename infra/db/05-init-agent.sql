@@ -3,14 +3,15 @@
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE TABLE agents (
-    id                UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id           UUID        NOT NULL UNIQUE,
-    float_account_id  UUID,
-    float_limit_minor BIGINT      NOT NULL DEFAULT 100000000,
-    region_id         UUID        NOT NULL,
-    status            VARCHAR(16) NOT NULL DEFAULT 'PENDING',
-    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    deleted_at        TIMESTAMPTZ
+    id                  UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id             UUID        NOT NULL UNIQUE,
+    float_account_id    UUID,
+    earnings_account_id UUID,
+    float_limit_minor   BIGINT      NOT NULL DEFAULT 100000000,
+    region_id           UUID        NOT NULL,
+    status              VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deleted_at          TIMESTAMPTZ
 );
 
 CREATE INDEX ix_agents_region ON agents(region_id);

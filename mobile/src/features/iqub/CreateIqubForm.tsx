@@ -23,7 +23,7 @@ const SCREEN_WIDTH = Dimensions.get("window").width;
 interface CreateIqubPayload {
   name: string;
   cycle_minor: number;
-  frequency: "WEEKLY" | "BIWEEKLY" | "MONTHLY";
+  frequency: "MINUTE" | "WEEKLY" | "BIWEEKLY" | "MONTHLY";
   member_limit: number;
   payout_order: "SEQUENTIAL" | "RANDOM";
   will_contribute?: boolean;
@@ -75,7 +75,7 @@ export function CreateIqubForm({ onDone }: Props) {
       const limit = parseInt(memberLimit, 10);
       if (isNaN(limit) || limit < 2) return Alert.alert("Required", "At least 2 members are required.");
     } else if (step === 3) {
-      const amount = parseFloat(amountETB);
+      const amount = parseFloat(amountETB.replace(/,/g, ""));
       if (isNaN(amount) || amount <= 0) return Alert.alert("Required", "Please enter a valid amount.");
     }
     
@@ -83,7 +83,7 @@ export function CreateIqubForm({ onDone }: Props) {
       setStep(step + 1);
     } else {
       // Submit
-      const amountCents = Math.round(parseFloat(amountETB) * 100);
+      const amountCents = Math.round(parseFloat(amountETB.replace(/,/g, "")) * 100);
       const members = parseInt(memberLimit, 10);
       mutate({ name: name.trim(), cycle_minor: amountCents, frequency, member_limit: members, payout_order: payoutOrder, will_contribute: willContribute });
     }
@@ -180,6 +180,7 @@ export function CreateIqubForm({ onDone }: Props) {
             
             <View style={styles.radioGroup}>
               {[
+                { key: "MINUTE", label: "1 Minute", desc: "For testing" },
                 { key: "WEEKLY", label: "Weekly", desc: "Every week" },
                 { key: "BIWEEKLY", label: "Bi-Weekly", desc: "Every 2 weeks" },
                 { key: "MONTHLY", label: "Monthly", desc: "Every month" },
@@ -255,8 +256,8 @@ export function CreateIqubForm({ onDone }: Props) {
           </View>
         );
       case reviewStepNum:
-        const pool = (parseFloat(amountETB || "0") * parseInt(memberLimit || "0", 10)).toLocaleString();
-        const amt = parseFloat(amountETB || "0").toLocaleString();
+        const pool = (parseFloat(amountETB.replace(/,/g, "") || "0") * parseInt(memberLimit || "0", 10)).toLocaleString();
+        const amt = parseFloat(amountETB.replace(/,/g, "") || "0").toLocaleString();
         
         return (
           <View style={styles.stepContainer}>

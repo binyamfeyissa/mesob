@@ -36,6 +36,15 @@ func (c *IdentityHTTPClient) RegisterCustomer(ctx context.Context, msisdn, lang 
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 300 {
+		var errBody struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&errBody); err == nil && errBody.Error.Code != "" {
+			return kiterr.New(errBody.Error.Code, errBody.Error.Message, false)
+		}
 		return fmt.Errorf("identity: register returned status %d", resp.StatusCode)
 	}
 	return nil

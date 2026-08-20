@@ -19,5 +19,6 @@ type Membership struct {
 	UserID      uuid.UUID
 	PayoutOrder int
 	CycleState  CycleState
+	DebtMinor   int64
 	JoinedAt    time.Time
 }

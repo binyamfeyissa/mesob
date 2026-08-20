@@ -11,6 +11,7 @@ type GroupRepository interface {
 	FindByID(ctx context.Context, id uuid.UUID) (*domain.Group, error)
 	FindByJoinCode(ctx context.Context, code string) (*domain.Group, error)
 	ListByUserID(ctx context.Context, userID uuid.UUID) ([]GroupWithCycleInfo, error)
+	FindByIDWithCycleInfo(ctx context.Context, id uuid.UUID) (*GroupWithCycleInfo, error)
 }
 
 type CycleInfo struct {
@@ -23,13 +24,17 @@ type CycleInfo struct {
 }
 
 type GroupWithCycleInfo struct {
-	GroupID     string     `json:"group_id"`
-	Name        string     `json:"name"`
-	CycleMinor  int64      `json:"cycle_minor"`
-	Frequency   string     `json:"frequency"`
-	MemberLimit int        `json:"member_limit"`
-	LeaderID    string     `json:"leader_id,omitempty"`
-	Cycle       *CycleInfo `json:"cycle,omitempty"`
+	GroupID        string     `json:"group_id"`
+	Name           string     `json:"name"`
+	CycleMinor     int64      `json:"cycle_minor"`
+	Frequency      string     `json:"frequency"`
+	MemberLimit    int        `json:"member_limit"`
+	LeaderID       string     `json:"leader_id,omitempty"`
+	Status         string     `json:"status"`
+	JoinCode       string     `json:"join_code"`
+	RotationNumber int        `json:"rotation_number"`
+	LastPayoutMember string     `json:"last_payout_member,omitempty"`
+	Cycle          *CycleInfo `json:"cycle,omitempty"`
 }
 
 type MembershipRepository interface {
@@ -38,6 +43,10 @@ type MembershipRepository interface {
 	ListByUser(ctx context.Context, userID uuid.UUID) ([]domain.Membership, error)
 	ListByGroup(ctx context.Context, groupID uuid.UUID) ([]domain.Membership, error)
 	Remove(ctx context.Context, groupID, userID uuid.UUID) error
+	MarkAsPaidIfPending(ctx context.Context, groupID, userID uuid.UUID) (bool, error)
+	RevertToPending(ctx context.Context, groupID, userID uuid.UUID) error
+	ClearDebtIfGreaterThanZero(ctx context.Context, groupID, userID uuid.UUID) (bool, error)
+	RestoreDebt(ctx context.Context, groupID, userID uuid.UUID, amount int64) error
 }
 
 type MemberListRow struct {
@@ -45,6 +54,7 @@ type MemberListRow struct {
 	UserID       string `json:"user_id"`
 	PayoutOrder  int    `json:"payout_order"`
 	CycleState   string `json:"cycle_state"`
+	DebtMinor    int64  `json:"debt_minor"`
 }
 
 type LedgerClient interface {
@@ -59,6 +69,7 @@ type LedgerEntry struct {
 }
 
 type CycleRepository interface {
+	Create(ctx context.Context, c *domain.Cycle) error
 	Close(ctx context.Context, id uuid.UUID) error
 }
 
@@ -68,11 +79,13 @@ type EventPublisher interface {
 
 type IdentityGateway interface {
 	GetUserByMSISDN(ctx context.Context, msisdn string) (*UserInfo, error)
+	GetUserByID(ctx context.Context, userID string) (*UserInfo, error)
 }
 
 type UserInfo struct {
-	UserID    string `json:"user_id"`
-	AccountID string `json:"account_id"`
+	UserID          string `json:"user_id"`
+	AccountID       string `json:"account_id"`
+	WalletAccountID string `json:"wallet_account_id"`
 }
 
 type InvitationRepository interface {

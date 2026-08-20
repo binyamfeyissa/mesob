@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useCallback } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
 import type { IqubGroupData } from "./IqubGroupDetail";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
@@ -41,7 +41,7 @@ export interface IqubGroup {
 }
 
 interface Invitation {
-  invitation_id: string;
+  id: string;
   group_id?: string;
   group_name?: string;
   inviter_name?: string;
@@ -86,9 +86,8 @@ export function IqubGroupList({
       id: string;
       accept: boolean;
     }) => {
-      await apiFetch(`/iqub/invitations/${id}/respond`, {
+      await apiFetch(`/iqub/invitations/${id}/${accept ? "accept" : "reject"}`, {
         method: "POST",
-        body: JSON.stringify({ accept }),
       });
     },
 
@@ -110,6 +109,7 @@ export function IqubGroupList({
   const {
     data,
     isLoading: groupsLoading,
+    isFetching: groupsFetching,
     isError,
     refetch,
   } = useQuery({
@@ -118,10 +118,16 @@ export function IqubGroupList({
       apiFetch<{ data: IqubGroupData[] }>("/iqub/groups"),
   });
 
+  useFocusEffect(
+    useCallback(() => {
+      refetch();
+    }, [refetch])
+  );
+
   const groups = data?.data ?? [];
 
   const isLoading =
-    invitationsLoading || groupsLoading;
+    invitationsLoading || groupsLoading || (groupsFetching && groups.length === 0);
 
   /* ---------------------------------------------------------------------- */
   /* Actions                                                                */
@@ -250,7 +256,7 @@ export function IqubGroupList({
 
             {invitations.map((invitation) => (
               <View
-                key={invitation.invitation_id}
+                key={invitation.id}
                 style={styles.invitationCard}
               >
                 <View style={styles.invitationInfo}>
@@ -274,7 +280,7 @@ export function IqubGroupList({
                     ]}
                     onPress={() =>
                       respondMutation.mutate({
-                        id: invitation.invitation_id,
+                        id: invitation.id,
                         accept: false,
                       })
                     }
@@ -298,7 +304,7 @@ export function IqubGroupList({
                     ]}
                     onPress={() =>
                       respondMutation.mutate({
-                        id: invitation.invitation_id,
+                        id: invitation.id,
                         accept: true,
                       })
                     }
@@ -457,7 +463,11 @@ export function IqubGroupList({
       }
     >
       <ListHeader />
-      {groups.length === 0 ? (
+      {isLoading ? (
+        <View style={{ padding: 40, alignItems: "center" }}>
+          <ActivityIndicator size="large" color="#1D4ED8" />
+        </View>
+      ) : groups.length === 0 ? (
         <EmptyState />
       ) : (
         groups.map((item: IqubGroupData, index: number) => (

@@ -8,67 +8,66 @@ import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Banknote, ArrowUpRight, ArrowDownRight, RefreshCcw, TrendingUp } from "lucide-react";
-
-interface Settlement {
+import { apiFetch } from "@/lib/api/client";
+interface Transaction {
   id: string;
-  agent_name: string;
+  type: string;
+  status: string;
   amount_minor: number;
-  type: "DEPOSIT" | "WITHDRAWAL";
-  status: "PENDING_TREASURY" | "COMPLETED" | "REJECTED";
+  fee_minor?: number;
   created_at: string;
 }
 
-const mockSettlements: Settlement[] = [
-  { id: "set_301", agent_name: "Addis Supermarket", amount_minor: 5000000, type: "DEPOSIT", status: "PENDING_TREASURY", created_at: "2026-08-06T09:12:00Z" },
-  { id: "set_302", agent_name: "Nile Electronics", amount_minor: 1200000, type: "WITHDRAWAL", status: "PENDING_TREASURY", created_at: "2026-08-06T10:45:00Z" },
-  { id: "set_303", agent_name: "Dire Coffee Shop", amount_minor: 750000, type: "DEPOSIT", status: "COMPLETED", created_at: "2026-08-05T16:20:00Z" },
-];
-
 export default function FinancePage() {
-  const { data: settlements, isLoading } = useQuery({
-    queryKey: ["admin-finance-settlements"],
+  const { data: overview, isLoading: isOverviewLoading } = useQuery({
+    queryKey: ["admin-finance-overview"],
     queryFn: async () => {
-      return new Promise<Settlement[]>((resolve) => setTimeout(() => resolve(mockSettlements), 900));
+      const data = await apiFetch("/admin/finance/overview");
+      return data.data;
     },
+    refetchInterval: 10000,
+  });
+
+  const { data: transactions, isLoading: isTransactionsLoading } = useQuery({
+    queryKey: ["admin-finance-transactions-all"],
+    queryFn: async () => {
+      const data = await apiFetch("/admin/finance/transactions/all");
+      return data.data as Transaction[];
+    },
+    refetchInterval: 10000,
   });
 
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "COMPLETED": return <Badge label="Completed" color="green" />;
-      case "PENDING_TREASURY": return <Badge label="Needs Approval" color="amber" />;
+      case "PENDING_TREASURY": return <Badge label="Needs Approval" color="yellow" />;
       case "REJECTED": return <Badge label="Rejected" color="red" />;
       default: return <Badge label={status} color="gray" />;
     }
   };
 
   const columns = [
-    { key: "agent", header: "Agent", render: (s: Settlement) => <span className="font-semibold text-slate-900">{s.agent_name}</span> },
+    { key: "id", header: "Transaction ID", render: (t: Transaction) => <span className="font-mono text-sm text-slate-500">{t.id}</span> },
     { 
       key: "type", 
       header: "Type", 
-      render: (s: Settlement) => (
-        <span className={`flex items-center gap-1 text-sm font-medium ${s.type === "DEPOSIT" ? "text-green-600" : "text-blue-600"}`}>
-          {s.type === "DEPOSIT" ? <ArrowDownRight className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
-          {s.type}
+      render: (t: Transaction) => (
+        <span className="font-medium text-slate-700">
+          {t.type}
         </span>
       ) 
     },
-    { key: "amount", header: "Amount", render: (s: Settlement) => <span className="font-mono font-medium text-slate-900">{(s.amount_minor / 100).toLocaleString("en-ET", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ETB</span> },
-    { key: "status", header: "Status", render: (s: Settlement) => getStatusBadge(s.status) },
-    { key: "date", header: "Date", render: (s: Settlement) => <span className="text-sm text-slate-600">{new Date(s.created_at).toLocaleString()}</span> },
-    { 
-      key: "actions", 
-      header: "", 
-      className: "text-right",
-      render: (s: Settlement) => (
-        s.status === "PENDING_TREASURY" ? (
-          <Button size="sm" className="bg-blue-600 hover:bg-blue-700">Approve</Button>
-        ) : (
-          <Button variant="secondary" size="sm">View</Button>
-        )
-      ) 
-    }
+    { key: "amount", header: "Amount", render: (t: Transaction) => <span className="font-mono font-medium text-slate-900">{formatCurrency(t.amount_minor)} ETB</span> },
+    { key: "company_lost", header: "Company Lost", render: (t: Transaction) => <span className="font-mono text-red-600">{t.fee_minor && t.fee_minor < 0 ? formatCurrency(Math.abs(t.fee_minor)) : "0.00"} ETB</span> },
+    { key: "company_gained", header: "Company Gained", render: (t: Transaction) => <span className="font-mono text-green-600">{t.fee_minor && t.fee_minor > 0 ? formatCurrency(t.fee_minor) : "0.00"} ETB</span> },
+    { key: "status", header: "Status", render: (t: Transaction) => getStatusBadge(t.status) },
+    { key: "date", header: "Date", render: (t: Transaction) => <span className="text-sm text-slate-600">{new Date(t.created_at).toLocaleString()}</span> },
   ];
+
+  const formatCurrency = (minor: number | undefined) => {
+    if (minor === undefined) return "0.00";
+    return (minor / 100).toLocaleString("en-ET", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
 
   return (
     <div className="p-8 max-w-7xl mx-auto space-y-8">
@@ -86,61 +85,74 @@ export default function FinancePage() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <Card className="border-slate-200 shadow-sm">
+          <CardContent className="p-6">
+            <p className="text-sm font-semibold text-slate-500 uppercase tracking-wide">User Wallet Balances</p>
+            {isOverviewLoading ? (
+              <Skeleton className="h-9 w-32 mt-2" />
+            ) : (
+              <h3 className="text-2xl font-bold text-slate-900 mt-2 font-mono">{formatCurrency(overview?.user_wallet_balances_minor)} ETB</h3>
+            )}
+            <p className="text-xs text-slate-500 mt-2">Total money belonging to users.</p>
+          </CardContent>
+        </Card>
+        <Card className="border-slate-200 shadow-sm bg-gradient-to-br from-green-50 to-white">
+          <CardContent className="p-6">
+            <p className="text-sm font-semibold text-green-800 uppercase tracking-wide">Company Profits</p>
+            {isOverviewLoading ? (
+               <Skeleton className="h-9 w-32 mt-2" />
+            ) : (
+              <h3 className="text-2xl font-bold text-slate-900 mt-2 font-mono">{formatCurrency(overview?.company_profits_minor)} ETB</h3>
+            )}
+            <p className="text-xs text-slate-500 mt-2">System fee pool total.</p>
+          </CardContent>
+        </Card>
+        <Card className="border-slate-200 shadow-sm">
+          <CardContent className="p-6">
+            <p className="text-sm font-semibold text-slate-500 uppercase tracking-wide">Agent Profits Owed</p>
+            {isOverviewLoading ? (
+               <Skeleton className="h-9 w-32 mt-2" />
+            ) : (
+              <h3 className="text-2xl font-bold text-slate-900 mt-2 font-mono">{formatCurrency(overview?.agent_profits_owed_minor)} ETB</h3>
+            )}
+            <p className="text-xs text-slate-500 mt-2">Money owed to agents.</p>
+          </CardContent>
+        </Card>
         <Card className="border-slate-200 shadow-sm bg-gradient-to-br from-blue-50 to-white">
           <CardContent className="p-6">
-            <p className="text-sm font-semibold text-blue-800 uppercase tracking-wide">Total System Float</p>
-            <h3 className="text-3xl font-bold text-slate-900 mt-2 font-mono">245,850,000.00 ETB</h3>
-            <div className="flex items-center gap-1 text-green-600 mt-2 text-sm font-medium">
-              <TrendingUp className="w-4 h-4" />
-              <span>+2.4% from yesterday</span>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-slate-200 shadow-sm">
-          <CardContent className="p-6">
-            <p className="text-sm font-semibold text-slate-500 uppercase tracking-wide">Pending Settlements</p>
-            <h3 className="text-3xl font-bold text-slate-900 mt-2 font-mono">6,200,000.00 ETB</h3>
-            <p className="text-amber-600 mt-2 text-sm font-medium flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-amber-500" />
-              12 approvals required
-            </p>
-          </CardContent>
-        </Card>
-        <Card className="border-slate-200 shadow-sm">
-          <CardContent className="p-6">
-            <p className="text-sm font-semibold text-slate-500 uppercase tracking-wide">Daily Revenue</p>
-            <h3 className="text-3xl font-bold text-slate-900 mt-2 font-mono">1,450,200.00 ETB</h3>
-            <div className="flex items-center gap-1 text-green-600 mt-2 text-sm font-medium">
-              <TrendingUp className="w-4 h-4" />
-              <span>Fees collected</span>
-            </div>
+            <p className="text-sm font-semibold text-blue-800 uppercase tracking-wide">Total System Money</p>
+            {isOverviewLoading ? (
+              <Skeleton className="h-9 w-32 mt-2" />
+            ) : (
+              <h3 className="text-2xl font-bold text-slate-900 mt-2 font-mono">{formatCurrency(overview?.total_money_minor)} ETB</h3>
+            )}
+            <p className="text-xs text-slate-500 mt-2">Balance of clearing account.</p>
           </CardContent>
         </Card>
       </div>
 
       <div className="space-y-4">
-        <h2 className="text-lg font-bold text-slate-900">Treasury Approval Queue</h2>
+        <h2 className="text-lg font-bold text-slate-900">Global System Transactions</h2>
         <Card>
           <CardContent className="p-0">
-            {isLoading ? (
+            {isTransactionsLoading ? (
               <div className="p-6 space-y-4">
                 <Skeleton className="h-12 w-full" />
                 <Skeleton className="h-16 w-full" />
                 <Skeleton className="h-16 w-full" />
               </div>
-            ) : settlements && settlements.length > 0 ? (
+            ) : transactions && transactions.length > 0 ? (
               <Table 
-                columns={columns} 
-                data={settlements} 
+                columns={columns as any} 
+                data={transactions as any} 
                 keyField="id" 
               />
             ) : (
               <div className="p-12">
                 <EmptyState 
-                  icon={Banknote}
-                  title="No Pending Settlements" 
-                  description="The treasury queue is clear."
+                  title="No Transactions" 
+                  description="The ledger is currently empty."
                 />
               </div>
             )}

@@ -36,6 +36,7 @@ func TestContribute_Success(t *testing.T) {
 		},
 		Ledger: &mockLedger{},
 		Events: &mockEventPub{},
+		Identity: &mockIdentity{walletAccountID: uuid.Must(uuid.NewV4()).String()},
 	}
 
 	in := ContributeInput{
@@ -72,6 +73,7 @@ func TestContribute_NotMember(t *testing.T) {
 		},
 		Ledger: &mockLedger{},
 		Events: &mockEventPub{},
+		Identity: &mockIdentity{walletAccountID: uuid.Must(uuid.NewV4()).String()},
 	}
 
 	in := ContributeInput{

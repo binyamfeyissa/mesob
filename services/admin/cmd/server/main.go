@@ -39,13 +39,45 @@ func main() {
 	ledgerPool, _ := pgxpool.New(ctx, cfg.LedgerDBURL)
 	if ledgerPool != nil { defer ledgerPool.Close() }
 
+	iqubPool, _ := pgxpool.New(ctx, cfg.IqubDBURL)
+	if iqubPool != nil { defer iqubPool.Close() }
+
+	iddirPool, _ := pgxpool.New(ctx, cfg.IddirDBURL)
+	if iddirPool != nil { defer iddirPool.Close() }
+
+	agentPool, _ := pgxpool.New(ctx, cfg.AgentDBURL)
+	if agentPool != nil { defer agentPool.Close() }
+
 	var configRepo app.ConfigRepository
 	var flagRepo app.FeatureFlagRepository
 	var auditRepo app.AuditRepository
+	var userRepo app.UserManagementRepository
+	var groupRepo app.GroupManagementRepository
+	var agentRepo app.AgentManagementRepository
 	if pool != nil {
 		configRepo = &postgres.ConfigRepo{DB: pool}
 		flagRepo = &postgres.FlagRepo{DB: pool}
 		auditRepo = &postgres.AuditRepo{DB: pool}
+	}
+	
+	userRepo = &postgres.UserManagementRepo{
+		IdentityDB: identityPool,
+		LedgerDB:   ledgerPool,
+		IqubDB:     iqubPool,
+		IddirDB:    iddirPool,
+	}
+	groupRepo = &postgres.GroupManagementRepo{
+		IqubDB:     iqubPool,
+		IddirDB:    iddirPool,
+		IdentityDB: identityPool,
+	}
+	agentRepo = &postgres.AgentManagementRepo{
+		AgentDB:    agentPool,
+		IdentityDB: identityPool,
+		LedgerDB:   ledgerPool,
+		IqubDB:     iqubPool,
+		IddirDB:    iddirPool,
+		AdminDB:    pool,
 	}
 
 	h := &adminhttp.Handler{
@@ -61,6 +93,84 @@ func main() {
 			IdentityDB: identityPool,
 			LedgerDB:   ledgerPool,
 		},
+		ListUsers: &app.ListUsersUseCase{
+			Users: userRepo,
+		},
+		GetUser: &app.GetUserDetailUseCase{
+			Users: userRepo,
+		},
+		UpdateStatus: &app.UpdateUserStatusUseCase{
+			Users: userRepo,
+			Audit: auditRepo,
+		},
+		ListAgents: &app.ListAgentsUseCase{
+			Agents: agentRepo,
+		},
+		GetAgentDetail: &app.GetAgentDetailUseCase{
+			Agents: agentRepo,
+		},
+		ApproveAgentKYC: &app.ApproveAgentKYCUseCase{
+			Agents: agentRepo,
+			Audit:  auditRepo,
+		},
+		UpdateAgentStatus: &app.UpdateAgentStatusUseCase{
+			Agents: agentRepo,
+			Audit:  auditRepo,
+		},
+		ProcessAgentPayout: &app.ProcessAgentPayoutUseCase{
+			Agents: agentRepo,
+			Audit:  auditRepo,
+		},
+		ListIqubGroups: &app.ListIqubGroupsUseCase{
+			Repo: groupRepo,
+		},
+		GetIqubGroup: &app.GetIqubGroupDetailUseCase{
+			Repo: groupRepo,
+		},
+		UpdateIqubGroupStatus: &app.UpdateIqubGroupStatusUseCase{
+			Repo:  groupRepo,
+			Audit: auditRepo,
+		},
+		UpdateIqubCycleStatus: &app.UpdateIqubCycleStatusUseCase{
+			Repo:  groupRepo,
+			Audit: auditRepo,
+		},
+		RemoveIqubGroupMember: &app.RemoveIqubGroupMemberUseCase{
+			Repo:  groupRepo,
+			Audit: auditRepo,
+		},
+		ReassignIqubGroupLeader: &app.ReassignIqubGroupLeaderUseCase{
+			Repo:  groupRepo,
+			Audit: auditRepo,
+		},
+		ListIddirGroups: &app.ListIddirGroupsUseCase{
+			Repo: groupRepo,
+		},
+		GetIddirGroup: &app.GetIddirGroupDetailUseCase{
+			Repo: groupRepo,
+		},
+		UpdateIddirGroupStatus: &app.UpdateIddirGroupStatusUseCase{
+			Repo:  groupRepo,
+			Audit: auditRepo,
+		},
+		UpdateIddirClaimStatus: &app.UpdateIddirClaimStatusUseCase{
+			Repo:  groupRepo,
+			Audit: auditRepo,
+		},
+		RemoveIddirGroupMember: &app.RemoveIddirGroupMemberUseCase{
+			Repo:  groupRepo,
+			Audit: auditRepo,
+		},
+		ReassignIddirGroupLeader: &app.ReassignIddirGroupLeaderUseCase{
+			Repo:  groupRepo,
+			Audit: auditRepo,
+		},
+		ListGroupAudit: &app.ListGroupAuditUseCase{
+			Repo: auditRepo,
+		},
+		GetGroupDisputes: app.NewGetGroupDisputesUseCase(),
+		AuditRepo: auditRepo,
+		AgentManagementRepo: agentRepo,
 	}
 
 	mux := http.NewServeMux()

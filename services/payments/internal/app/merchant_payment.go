@@ -50,7 +50,7 @@ func (uc *MerchantPaymentUseCase) Execute(ctx context.Context, in MerchantPaymen
 			{AccountID: merchant.AccountID, Direction: "C", AmountMinor: merchantNetMinor},
 		}
 		if commissionMinor > 0 {
-			entries = append(entries, LedgerEntry{AccountID: "mesob-fee-pool", Direction: "C", AmountMinor: commissionMinor})
+			entries = append(entries, LedgerEntry{AccountID: "00000000-0000-7000-8000-900000000002", Direction: "C", AmountMinor: commissionMinor})
 		}
 		txnID, err := uc.Ledger.PostTransaction(ctx, "MERCHANT_PAYMENT", in.IdempotencyKey, in.PayerID.String(), "APP", entries)
 		if err != nil {

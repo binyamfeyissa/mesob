@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { setAccessToken } from "../api/client";
+import { clearQueryCache } from "../api/queryClient";
+import { clearPin } from "../utils/pin";
 
 const GATEWAY = process.env.EXPO_PUBLIC_GATEWAY_URL ?? "http://localhost:8000";
 
@@ -15,8 +17,10 @@ export interface AuthUser {
 interface AuthStore {
   isReady: boolean;
   isAuthenticated: boolean;
+  isUnlocked: boolean;
   user: AuthUser | null;
   hydrate: () => Promise<void>;
+  setUnlocked: (val: boolean) => void;
   setSession: (data: {
     accessToken: string;
     refreshToken: string;
@@ -27,12 +31,16 @@ interface AuthStore {
     walletAccountId?: string;
   }) => void;
   logout: () => void;
+  lockOut: () => void;
 }
 
 export const useAuthStore = create<AuthStore>((set) => ({
   isReady: false,
   isAuthenticated: false,
+  isUnlocked: false,
   user: null,
+
+  setUnlocked: (val) => set({ isUnlocked: val }),
 
   hydrate: async () => {
     const rt = await AsyncStorage.getItem("refresh_token");
@@ -57,6 +65,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
         set({
           isReady: true,
           isAuthenticated: true,
+          isUnlocked: false,
           user: { userId: d.user_id, role: d.role, kycTier: d.kyc_tier, msisdn, walletAccountId: d.wallet_account_id ?? "" },
         });
         return;
@@ -65,20 +74,28 @@ export const useAuthStore = create<AuthStore>((set) => ({
       // network error — will remain unauthenticated
     }
     await AsyncStorage.removeItem("refresh_token");
-    set({ isReady: true, isAuthenticated: false, user: null });
+    set({ isReady: true, isAuthenticated: false, isUnlocked: false, user: null });
   },
 
   setSession: ({ accessToken, refreshToken, role, userId, kycTier, msisdn, walletAccountId = "" }) => {
     setAccessToken(accessToken);
     AsyncStorage.setItem("refresh_token", refreshToken);
     AsyncStorage.setItem("msisdn", msisdn);
-    set({ isAuthenticated: true, user: { userId, role, kycTier, msisdn, walletAccountId } });
+    set({ isAuthenticated: true, isUnlocked: true, user: { userId, role, kycTier, msisdn, walletAccountId } });
   },
 
   logout: () => {
-    AsyncStorage.removeItem("refresh_token");
-    AsyncStorage.removeItem("msisdn");
+    AsyncStorage.clear();
     setAccessToken("");
-    set({ isAuthenticated: false, user: null });
+    clearQueryCache();
+    clearPin().catch(console.error);
+    set({ isAuthenticated: false, isUnlocked: false, user: null });
+  },
+
+  lockOut: () => {
+    AsyncStorage.removeItem("refresh_token");
+    setAccessToken("");
+    clearQueryCache();
+    set({ isAuthenticated: false, isUnlocked: false, user: null });
   },
 }));

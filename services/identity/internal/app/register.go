@@ -11,17 +11,28 @@ import (
 // ethiopianLocal matches local Ethiopian format: 09XXXXXXXX or 07XXXXXXXX (10 digits total).
 var ethiopianLocal = regexp.MustCompile(`^0([79]\d{8})$`)
 
-// ethiopianE164 matches E.164 Ethiopian format: +2519XXXXXXXX or +2517XXXXXXXX.
-var ethiopianE164 = regexp.MustCompile(`^\+251([79]\d{8})$`)
+// ethiopianE164 matches E.164 Ethiopian format: +2519XXXXXXXX or +2517XXXXXXXX or 2519XXXXXXXX.
+var ethiopianE164 = regexp.MustCompile(`^\+?251([79]\d{8})$`)
 
-// normalizeMSISDN normalises an Ethiopian mobile number to E.164 (+251XXXXXXXXX).
+// ethiopianBare matches 9-digit local format: 9XXXXXXXX or 7XXXXXXXX.
+var ethiopianBare = regexp.MustCompile(`^([79]\d{8})$`)
+
+// NormalizeMSISDN normalises an Ethiopian mobile number to E.164 (+251XXXXXXXXX).
 // Returns ("", false) if the number is not a valid Ethiopian mobile number.
-func normalizeMSISDN(msisdn string) (string, bool) {
+func NormalizeMSISDN(msisdn string) (string, bool) {
 	msisdn = strings.TrimSpace(msisdn)
+	msisdn = strings.ReplaceAll(msisdn, " ", "")
+	msisdn = strings.ReplaceAll(msisdn, "-", "")
+	msisdn = strings.ReplaceAll(msisdn, "(", "")
+	msisdn = strings.ReplaceAll(msisdn, ")", "")
+
 	if m := ethiopianE164.FindStringSubmatch(msisdn); m != nil {
 		return "+251" + m[1], true
 	}
 	if m := ethiopianLocal.FindStringSubmatch(msisdn); m != nil {
+		return "+251" + m[1], true
+	}
+	if m := ethiopianBare.FindStringSubmatch(msisdn); m != nil {
 		return "+251" + m[1], true
 	}
 	return "", false
@@ -46,7 +57,7 @@ type RegisterUseCase struct {
 
 func (uc *RegisterUseCase) Execute(ctx context.Context, in RegisterInput) (*RegisterOutput, error) {
 	// 1. Validate and normalise Ethiopian MSISDN.
-	normalized, ok := normalizeMSISDN(in.MSISDN)
+	normalized, ok := NormalizeMSISDN(in.MSISDN)
 	if !ok {
 		return nil, &kiterr.DomainError{
 			Code:    "INVALID_MSISDN",

@@ -14,6 +14,7 @@ CREATE TABLE iqub_groups (
     agent_id        UUID,
     pool_account_id UUID,
     join_code       VARCHAR(16) NOT NULL,
+    rotation_number INTEGER     NOT NULL DEFAULT 1,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted_at      TIMESTAMPTZ
 );
@@ -38,6 +39,7 @@ CREATE TABLE iqub_cycles (
     status       VARCHAR(16) NOT NULL DEFAULT 'OPEN',
     recipient_id UUID,
     due_date     DATE        NOT NULL,
+    actual_payout_minor BIGINT,
     closed_at    TIMESTAMPTZ
 );
 

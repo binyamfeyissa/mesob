@@ -25,6 +25,9 @@ func (uc *CreateInvitationUseCase) Execute(ctx context.Context, inviterID uuid.U
 	if group.LeaderID != inviterID {
 		return &kiterr.DomainError{Code: "FORBIDDEN", Message: "Only the leader can invite members"}
 	}
+	if group.Status != domain.GroupForming {
+		return &kiterr.DomainError{Code: "INVALID_REQUEST", Message: "Can only invite members to a forming group"}
+	}
 
 	userInfo, err := uc.Identity.GetUserByMSISDN(ctx, phone)
 	if err != nil {
@@ -139,19 +142,27 @@ func (uc *RespondInvitationUseCase) Execute(ctx context.Context, inviteeID uuid.
 	if len(members) >= int(group.MemberLimit) {
 		return &kiterr.DomainError{Code: "LIMIT_EXCEEDED", Message: "Group is full"}
 	}
+	
+	for _, m := range members {
+		if m.UserID == inv.InviteeID {
+			return &kiterr.DomainError{Code: "ALREADY_MEMBER", Message: "You are already a member of this group"}
+		}
+	}
 
 	inv.Status = domain.InvitationStatusAccepted
 	if err := uc.Invitations.Save(ctx, inv); err != nil {
 		return err
 	}
 
+	payoutOrder := len(members) + 1
 	memberID, _ := uuid.NewV7()
 	mem := &domain.Membership{
-		ID:         memberID,
-		GroupID:    inv.GroupID,
-		UserID:     inv.InviteeID,
-		CycleState: domain.CycleStatePending,
-		JoinedAt:   time.Now().UTC(),
+		ID:          memberID,
+		GroupID:     inv.GroupID,
+		UserID:      inv.InviteeID,
+		PayoutOrder: payoutOrder,
+		CycleState:  domain.CycleStatePending,
+		JoinedAt:    time.Now().UTC(),
 	}
 	return uc.Memberships.Save(ctx, mem)
 }

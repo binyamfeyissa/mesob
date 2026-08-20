@@ -64,10 +64,36 @@ func (uc *CashOutUseCase) Execute(ctx context.Context, in CashOutInput) (*CashOu
 	if agent.FloatAccountID != nil {
 		floatAccountID = agent.FloatAccountID.String()
 	}
-	txnID, err := uc.Ledger.PostTransaction(ctx, "CASH_OUT", in.IdempotencyKey, in.AgentUserID.String(), "AGENT", []LedgerEntry{
-		{AccountID: userAccountID, Direction: "D", AmountMinor: in.AmountMinor},
+	
+	// User fee (2%)
+	userFeeMinor := int64(float64(in.AmountMinor) * 0.02)
+	totalDebitMinor := in.AmountMinor + userFeeMinor
+
+	entries := []LedgerEntry{
+		{AccountID: userAccountID, Direction: "D", AmountMinor: totalDebitMinor},
 		{AccountID: floatAccountID, Direction: "C", AmountMinor: in.AmountMinor},
-	})
+	}
+
+	if userFeeMinor > 0 {
+		entries = append(entries, LedgerEntry{
+			AccountID: "00000000-0000-7000-8000-900000000002",
+			Direction: "C",
+			AmountMinor: userFeeMinor,
+		})
+	}
+	
+	// Agent Commission (1%)
+	if agent.EarningsAccountID != nil {
+		commissionMinor := int64(float64(in.AmountMinor) * 0.01)
+		if commissionMinor > 0 {
+			entries = append(entries, 
+				LedgerEntry{AccountID: "00000000-0000-7000-8000-900000000002", Direction: "D", AmountMinor: commissionMinor},
+				LedgerEntry{AccountID: agent.EarningsAccountID.String(), Direction: "C", AmountMinor: commissionMinor},
+			)
+		}
+	}
+
+	txnID, err := uc.Ledger.PostTransaction(ctx, "CASH_OUT", in.IdempotencyKey, in.AgentUserID.String(), "AGENT", entries)
 	if err != nil {
 		return nil, err
 	}

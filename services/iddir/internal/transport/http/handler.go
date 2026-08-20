@@ -269,9 +269,7 @@ func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {
 			"joined_at": m.JoinedAt.Format(time.RFC3339),
 		})
 	}
-	kitresp.Success(w, http.StatusOK, map[string]any{
-		"data": rows,
-	}, meta(r))
+	kitresp.Success(w, http.StatusOK, rows, meta(r))
 }
 
 func (h *Handler) AgentAddMember(w http.ResponseWriter, r *http.Request) {
@@ -281,10 +279,7 @@ func (h *Handler) AgentAddMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	callerID, role := authFromBearer(r)
-	if role != "AGENT" {
-		kitresp.Err(w, http.StatusForbidden, "FORBIDDEN", "only agents can perform this action", meta(r))
-		return
-	}
+	// Allowed for both AGENT and USER roles, as long as they are the leader (checked below)
 	var req struct {
 		UserID string `json:"user_id"`
 		Msisdn string `json:"msisdn"`
@@ -345,10 +340,7 @@ func (h *Handler) AgentRemoveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	callerID, role := authFromBearer(r)
-	if role != "AGENT" {
-		kitresp.Err(w, http.StatusForbidden, "FORBIDDEN", "only agents can perform this action", meta(r))
-		return
-	}
+	// Allowed for both AGENT and USER roles, as long as they are the leader (checked below)
 	var req struct {
 		UserID string `json:"user_id"`
 	}

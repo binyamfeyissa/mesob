@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/mesob-wallet/iqub/internal/app"
+	kiterr "github.com/mesob-wallet/go-kit/errors"
 )
 
 type LedgerHTTPClient struct {
@@ -49,6 +50,15 @@ func (c *LedgerHTTPClient) PostTransaction(ctx context.Context, txnType, idemKey
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		var errResp struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&errResp); err == nil && errResp.Error.Message != "" {
+			return "", &kiterr.DomainError{Code: errResp.Error.Code, Message: errResp.Error.Message}
+		}
 		return "", fmt.Errorf("ledger returned %d", resp.StatusCode)
 	}
 	var result struct {
@@ -84,6 +94,15 @@ func (c *LedgerHTTPClient) CreateAccount(ctx context.Context, ownerType, ownerID
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		var errResp struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&errResp); err == nil && errResp.Error.Message != "" {
+			return "", &kiterr.DomainError{Code: errResp.Error.Code, Message: errResp.Error.Message}
+		}
 		return "", fmt.Errorf("ledger returned %d", resp.StatusCode)
 	}
 	var result struct {

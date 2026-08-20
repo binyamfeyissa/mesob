@@ -79,6 +79,11 @@ func main() {
 		OTPStore: otpStore,
 	}
 
+	adminClient := &httpinfra.AdminHTTPClient{
+		BaseURL:    getenv("MESOB_AGENT_ADMIN_URL", "http://admin:8000"),
+		HTTPClient: &http.Client{Timeout: 5 * time.Second},
+	}
+
 	h := &agenthttp.Handler{
 		CashIn:     cashIn,
 		CashOut:    cashOut,
@@ -90,6 +95,9 @@ func main() {
 		},
 		Agents:   agentRepo,
 		Identity: identityClient,
+		Ledger:   ledgerClient,
+		Admin:    adminClient,
+		Pool:     pool,
 	}
 
 	mux := http.NewServeMux()

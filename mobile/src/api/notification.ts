@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { apiFetch, getAccessToken, GATEWAY_URL } from "./client";
+import { useAuthStore } from "../lib/authStore";
 
 export interface Notification {
   id: string;
@@ -18,15 +19,15 @@ export function useNotifications() {
   return useQuery<{ data: Notification[] }>({
     queryKey: ["notifications"],
     queryFn: () => apiFetch("/notify/in-app"),
-    refetchInterval: 3000, // Poll every 3s for instant feel
   });
 }
 
 export function useUnreadNotificationsCount() {
+  const { isAuthenticated } = useAuthStore();
   return useQuery<{ data: { count: number } }>({
     queryKey: ["notifications", "unread-count"],
     queryFn: () => apiFetch("/notify/in-app/unread-count"),
-    refetchInterval: 3000,
+    enabled: isAuthenticated,
   });
 }
 
@@ -44,10 +45,11 @@ export function useMarkNotificationRead() {
 export function useNotificationWebSocket() {
   const queryClient = useQueryClient();
   const wsRef = useRef<WebSocket | null>(null);
+  const { isAuthenticated } = useAuthStore();
 
   useEffect(() => {
     const token = getAccessToken();
-    if (!token) return;
+    if (!token || !isAuthenticated) return;
 
     // Convert http:// to ws://
     const wsUrl = GATEWAY_URL.replace("http", "ws") + `/v1/notify/ws?token=${token}`;
@@ -61,6 +63,12 @@ export function useNotificationWebSocket() {
       ws.onmessage = (event) => {
         try {
           const payload = JSON.parse(event.data);
+          
+          // Ignore ping/pong heartbeats to prevent infinite refetching
+          if (payload && (payload.type === "ping" || payload.type === "pong" || payload.event === "ping")) {
+            return;
+          }
+
           // Invalidate data globally so Wallet, notifications, etc reflect updates instantly
           queryClient.invalidateQueries({ queryKey: ["notifications"] });
           queryClient.invalidateQueries({ queryKey: ["notifications", "unread-count"] });
@@ -86,5 +94,5 @@ export function useNotificationWebSocket() {
         wsRef.current.close();
       }
     };
-  }, [queryClient]);
+  }, [queryClient, isAuthenticated]);
 }

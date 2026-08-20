@@ -69,6 +69,14 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
       throw new ApiError("Session expired", 401, "UNAUTHORIZED");
     }
 
+    // Do not attempt refresh on login or register, as 401 means invalid credentials
+    if (path === "/identity/login" || path === "/agent/login" || path === "/identity/register") {
+      const body = await res.json().catch(() => ({}));
+      const msg = body?.error?.message || body?.message || "Invalid credentials";
+      const code = body?.error?.code || "UNAUTHORIZED";
+      throw new ApiError(msg, 401, code);
+    }
+
     if (isRefreshing) {
       // If already refreshing, wait for it to finish and retry
       try {

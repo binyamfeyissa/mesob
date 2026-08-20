@@ -23,7 +23,7 @@ class AnomalyDetector:
 
     def score(self, features: dict) -> Optional[float]:
         """Return anomaly score [0,1]. Higher = more anomalous. None if model not loaded."""
-        if self._model is None:
+        if self._model is None or not _NUMPY_AVAILABLE:
             return None
         try:
             X = np.array([[features.get(k, 0.0) for k in sorted(features.keys())]])

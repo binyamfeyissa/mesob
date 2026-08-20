@@ -1,19 +1,19 @@
-interface Column<T> {
+export interface Column<T = any> {
   key: keyof T | string;
   header: string;
-  render?: (row: T) => React.ReactNode;
+  render?: (row: any) => React.ReactNode;
   className?: string;
 }
 
-interface TableProps<T> {
-  columns: Column<T>[];
-  data: T[];
-  keyField: keyof T;
+export interface TableProps<T = any> {
+  columns: Column<any>[];
+  data: any[];
+  keyField: keyof any;
   emptyMessage?: string;
   loading?: boolean;
 }
 
-export function Table<T extends Record<string, unknown>>({
+export function Table<T = any>({
   columns,
   data,
   keyField,

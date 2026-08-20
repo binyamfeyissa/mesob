@@ -7,6 +7,7 @@ import { RecentAlerts } from "@/features/risk/RecentAlerts";
 import { VolumeChart } from "@/features/analytics/VolumeChart";
 import { SystemHealthOverview } from "@/features/analytics/SystemHealthOverview";
 import { AlertOctagon } from "lucide-react";
+import Link from "next/link";
 
 interface Summary {
   users_active: number;
@@ -15,6 +16,7 @@ interface Summary {
   loans_active: number;
   open_alerts: number;
   float_health: string;
+  company_balance_minor?: number;
 }
 
 export default function DashboardPage() {
@@ -78,6 +80,15 @@ export default function DashboardPage() {
           contextMessage="Compared to last month"
           isLoading={isLoading}
         />
+        <Link href="/finance/company-account" className="block transition-transform hover:scale-[1.02]">
+          <KPICard 
+            title="Company Balance" 
+            value={s?.company_balance_minor !== undefined ? (s.company_balance_minor / 100).toLocaleString("en-ET", { maximumFractionDigits: 2 }) : "—"}
+            suffix="ETB"
+            contextMessage="View all real transactions →"
+            isLoading={isLoading}
+          />
+        </Link>
       </div>
       
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">

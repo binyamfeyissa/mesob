@@ -438,35 +438,36 @@ export function CashOutForm() {
       {/* STEP 3: SUCCESS CONFIRMATION */}
       {step === 3 && disburseResult && (
         <View style={styles.successCard}>
-          <View style={styles.successIconBg}>
-            <HugeiconsIcon icon={CheckmarkCircle02Icon} size={42} color="#10B981" />
+          <View style={styles.successHeader}>
+            <View style={styles.successIconBg}>
+              <HugeiconsIcon icon={CheckmarkCircle02Icon} size={48} color="#059669" />
+            </View>
+            <Text style={styles.successAmount}>
+              {disburseResult.amountETB.toLocaleString("en-US", { minimumFractionDigits: 2 })}<Text style={styles.successCurrency}> ETB</Text>
+            </Text>
+            <Text style={styles.successTitle}>Cash Out Successful</Text>
+            <Text style={styles.successSubtitle}>
+              Physical cash has been securely disbursed to customer <Text style={{ fontWeight: "800", color: "#1E293B" }}>{disburseResult.fullMsisdn}</Text>.
+            </Text>
           </View>
-
-          <Text style={styles.successTitle}>Cash Out Disbursed!</Text>
-          <Text style={styles.successSubtitle}>
-            Physical cash of <Text style={{ fontWeight: "800", color: "#0F172A" }}>{disburseResult.amountETB.toLocaleString("en-US", { minimumFractionDigits: 2 })} ETB</Text> has been successfully verified and disbursed to customer <Text style={{ fontWeight: "800", color: "#173B8F" }}>{disburseResult.fullMsisdn}</Text>.
-          </Text>
 
           <View style={styles.detailsBox}>
             <View style={styles.detailRow}>
-              <Text style={styles.detailKey}>Transaction ID:</Text>
+              <Text style={styles.detailKey}>Transaction ID</Text>
               <Text style={styles.detailVal}>{disburseResult.txnId}</Text>
             </View>
 
+            <View style={styles.detailDivider} />
+
             <View style={styles.detailRow}>
-              <Text style={styles.detailKey}>Customer Phone:</Text>
+              <Text style={styles.detailKey}>Customer Phone</Text>
               <Text style={styles.detailVal}>{disburseResult.fullMsisdn}</Text>
             </View>
 
-            <View style={styles.detailRow}>
-              <Text style={styles.detailKey}>Disbursed Amount:</Text>
-              <Text style={styles.detailValHighlight}>
-                {disburseResult.amountETB.toLocaleString("en-US", { minimumFractionDigits: 2 })} ETB
-              </Text>
-            </View>
+            <View style={styles.detailDivider} />
 
             <View style={styles.detailRow}>
-              <Text style={styles.detailKey}>Status:</Text>
+              <Text style={styles.detailKey}>Status</Text>
               <View style={styles.statusBadge}>
                 <Text style={styles.statusBadgeText}>
                   {disburseResult.isOffline ? "SAVED OFFLINE" : "COMPLETED"}
@@ -476,11 +477,11 @@ export function CashOutForm() {
           </View>
 
           <TouchableOpacity
-            style={styles.primaryBtn}
+            style={styles.successBtn}
             onPress={handleReset}
             activeOpacity={0.85}
           >
-            <Text style={styles.primaryBtnText}>Execute Another Cash Out</Text>
+            <Text style={styles.successBtnText}>Done</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -855,86 +856,121 @@ const styles = StyleSheet.create({
 
   successCard: {
     backgroundColor: "#FFFFFF",
-    borderRadius: 22,
+    borderRadius: 24,
     padding: 24,
-    alignItems: "center",
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "#F1F5F9",
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.06,
+    shadowRadius: 24,
+    elevation: 8,
+  },
+
+  successHeader: {
+    alignItems: "center",
+    marginBottom: 24,
   },
 
   successIconBg: {
-    width: 64,
-    height: 64,
-    borderRadius: 22,
+    width: 80,
+    height: 80,
+    borderRadius: 40,
     backgroundColor: "#ECFDF5",
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 14,
+    marginBottom: 20,
+    borderWidth: 6,
+    borderColor: "#D1FAE5",
+  },
+
+  successAmount: {
+    fontSize: 36,
+    fontWeight: "900",
+    color: "#022c22",
+    marginBottom: 8,
+    letterSpacing: -1,
+  },
+
+  successCurrency: {
+    fontSize: 20,
+    fontWeight: "600",
+    color: "#059669",
   },
 
   successTitle: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "800",
     color: "#0F172A",
+    marginBottom: 6,
   },
 
   successSubtitle: {
-    fontSize: 12,
+    fontSize: 13,
     color: "#64748B",
     textAlign: "center",
-    marginTop: 6,
-    lineHeight: 18,
-    paddingHorizontal: 8,
+    lineHeight: 20,
+    paddingHorizontal: 12,
   },
 
   detailsBox: {
     backgroundColor: "#F8FAFC",
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    marginTop: 16,
-    marginBottom: 20,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 24,
     width: "100%",
-    gap: 8,
   },
 
   detailRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    paddingVertical: 4,
+  },
+
+  detailDivider: {
+    height: 1,
+    backgroundColor: "#E2E8F0",
+    marginVertical: 12,
   },
 
   detailKey: {
-    fontSize: 11,
+    fontSize: 12,
     color: "#64748B",
-    fontWeight: "600",
+    fontWeight: "500",
   },
 
   detailVal: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: "#0F172A",
-  },
-
-  detailValHighlight: {
     fontSize: 13,
-    fontWeight: "800",
-    color: "#C2410C",
+    fontWeight: "700",
+    color: "#0F172A",
   },
 
   statusBadge: {
     backgroundColor: "#ECFDF5",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: "#A7F3D0",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
   },
 
   statusBadgeText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: "800",
     color: "#059669",
+    letterSpacing: 0.5,
+  },
+
+  successBtn: {
+    backgroundColor: "#0F172A",
+    borderRadius: 14,
+    paddingVertical: 16,
+    alignItems: "center",
+    width: "100%",
+  },
+
+  successBtnText: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "700",
   },
 });

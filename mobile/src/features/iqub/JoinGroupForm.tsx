@@ -3,12 +3,15 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityInd
 import { apiFetch } from "../../api/client";
 import { colors, spacing, radius, shadow } from "../../theme/tokens";
 
+import { useQueryClient } from "@tanstack/react-query";
+
 interface JoinGroupFormProps {
   groupId?: string;
   onJoined: () => void;
 }
 
 export function JoinGroupForm({ groupId: initialGroupId = "", onJoined }: JoinGroupFormProps) {
+  const queryClient = useQueryClient();
   const [groupId, setGroupId] = useState(initialGroupId);
   const [joinCode, setJoinCode] = useState("");
   const [loading, setLoading] = useState(false);
@@ -17,14 +20,17 @@ export function JoinGroupForm({ groupId: initialGroupId = "", onJoined }: JoinGr
     // Check if the pasted text is a deep link (e.g. mesob-user://iqub/join?id=...&code=...)
     if (text.includes("mesob-user://iqub/join")) {
       try {
-        const urlMatch = text.match(/mesob-user:\/\/iqub\/join\?(.+)/);
+        const urlMatch = text.match(/(mesob-user:\/\/iqub\/join\?[^\s]+)/);
         if (urlMatch && urlMatch[1]) {
-          const queryParams = new URLSearchParams(urlMatch[1].replace(/\n/g, "&"));
-          const id = queryParams.get("id");
-          const code = queryParams.get("code");
-          if (id) setGroupId(id);
-          if (code) setJoinCode(code);
-          return;
+          const queryString = urlMatch[1].split("?")[1];
+          if (queryString) {
+            const queryParams = new URLSearchParams(queryString);
+            const id = queryParams.get("id");
+            const code = queryParams.get("code");
+            if (id) setGroupId(id);
+            if (code) setJoinCode(code);
+            return;
+          }
         }
       } catch (e) {
         // Fallback to standard change if parsing fails
@@ -44,6 +50,10 @@ export function JoinGroupForm({ groupId: initialGroupId = "", onJoined }: JoinGr
         method: "POST",
         body: JSON.stringify({ join_code: code }),
       });
+      // Invalidate the query to fetch the new group list
+      await queryClient.invalidateQueries({ queryKey: ["iqub-groups"] });
+      await queryClient.invalidateQueries({ queryKey: ["iddir-groups"] });
+      
       Alert.alert("Joined!", "You are now a member of this Iqub group.");
       onJoined();
     } catch (e: any) {

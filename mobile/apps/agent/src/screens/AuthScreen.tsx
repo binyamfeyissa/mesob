@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   View,
@@ -12,6 +12,7 @@ import {
   ScrollView,
   ActivityIndicator,
   Image,
+  BackHandler,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
@@ -29,10 +30,36 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
   const [pin, setPin] = useState("");
   const [loading, setLoading] = useState(false);
   const [pinVisible, setPinVisible] = useState(false);
+  const [step, setStep] = useState("login");
+  const [error, setError] = useState<string | null>(null);
+
+  const [storedMsisdn, setStoredMsisdn] = useState("");
+
+  useEffect(() => {
+    AsyncStorage.getItem("msisdn").then((val) => {
+      if (val) setStoredMsisdn(val);
+    });
+  }, []);
+
+  useEffect(() => {
+    const onBackPress = () => {
+      if (step === "otp" || step === "setpin") {
+        setStep("register");
+        return true;
+      } else if (step === "register") {
+        setStep("login");
+        return true;
+      }
+      return false;
+    };
+    const backHandler = BackHandler.addEventListener("hardwareBackPress", onBackPress);
+    return () => backHandler.remove();
+  }, [step]);
 
   const doLogin = async (m: string, p: string) => {
     setLoading(true);
-    const fullMsisdn = toFullMsisdn(m);
+    setError(null);
+    const fullMsisdn = m.startsWith("+251") ? m : toFullMsisdn(m);
     try {
       const res = await apiFetch<{
         data: {
@@ -46,11 +73,12 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
         };
       }>("/identity/login", {
         method: "POST",
-        body: JSON.stringify({ msisdn: fullMsisdn, pin: p }),
+        body: JSON.stringify({ msisdn: fullMsisdn, pin: p, expected_role: "AGENT" }),
       });
 
       if (res.data.role !== "AGENT") {
-        Alert.alert("Access Denied", "This app is for agents only.");
+        setError("Access Denied: This app is for agents only.");
+        setLoading(false);
         return;
       }
 
@@ -75,7 +103,7 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
 
       onAuthenticated();
     } catch (e: unknown) {
-      Alert.alert("Login failed", e instanceof Error ? e.message : "Try again");
+      setError(e instanceof Error ? e.message : "Try again");
     } finally {
       setLoading(false);
     }
@@ -102,27 +130,36 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
 
           {/* Form Fields */}
           <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>PHONE NUMBER</Text>
-            <View style={styles.inputWrapper}>
-              <View style={styles.countryCode}>
-                <Text style={styles.flagEmoji}>🇪🇹</Text>
-                <Text style={styles.countryCodeText}>+251</Text>
+            {storedMsisdn ? (
+              <View style={{ marginBottom: 24, alignItems: "center" }}>
+                <Text style={styles.fieldLabel}>WELCOME BACK</Text>
+                <Text style={{ fontSize: 18, fontWeight: "700", color: "#111827", marginTop: 4 }}>{storedMsisdn}</Text>
               </View>
-              <View style={styles.divider} />
-              <TextInput
-                style={styles.input}
-                value={msisdn}
-                onChangeText={(val) => setMsisdn(sanitizeEthiopianPhone(val))}
-                keyboardType="phone-pad"
-                placeholder="911 223 344"
-                placeholderTextColor="#9CA3AF"
-                autoComplete="tel"
-                maxLength={11}
-                accessibilityLabel="Phone number"
-              />
-            </View>
+            ) : (
+              <>
+                <Text style={styles.fieldLabel}>PHONE NUMBER</Text>
+                <View style={styles.inputWrapper}>
+                  <View style={styles.countryCode}>
+                    <Text style={styles.flagEmoji}>🇪🇹</Text>
+                    <Text style={styles.countryCodeText}>+251</Text>
+                  </View>
+                  <View style={styles.divider} />
+                  <TextInput
+                    style={styles.input}
+                    value={msisdn}
+                    onChangeText={(val) => setMsisdn(sanitizeEthiopianPhone(val))}
+                    keyboardType="phone-pad"
+                    placeholder="911 223 344"
+                    placeholderTextColor="#9CA3AF"
+                    autoComplete="tel"
+                    maxLength={11}
+                    accessibilityLabel="Phone number"
+                  />
+                </View>
+              </>
+            )}
 
-            <Text style={[styles.fieldLabel, { marginTop: 16 }]}>SECURITY PIN</Text>
+            <Text style={[styles.fieldLabel, { marginTop: storedMsisdn ? 0 : 16 }]}>SECURITY PIN</Text>
             <View style={styles.inputWrapper}>
               <HugeiconsIcon icon={LockIcon} size={18} color="#6B7280" strokeWidth={1.8} style={styles.inputIcon} />
               <TextInput
@@ -147,11 +184,31 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
             </View>
           </View>
 
+          {error && (
+            <View style={styles.errorContainer}>
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          )}
+
+          {storedMsisdn && (
+            <TouchableOpacity 
+              style={{ alignItems: "center", marginBottom: 24 }}
+              onPress={() => {
+                AsyncStorage.clear();
+                setStoredMsisdn("");
+                setMsisdn("");
+              }}
+            >
+              <Text style={{ color: "#EF4444", fontWeight: "700", fontSize: 14 }}>Not you? Log in as another agent</Text>
+            </TouchableOpacity>
+          )}
+
           <TouchableOpacity
             style={[styles.btn, loading && styles.btnDisabled]}
             onPress={() => {
-              if (!msisdn || !pin) { Alert.alert("Enter phone and PIN"); return; }
-              doLogin(msisdn, pin);
+              const targetMsisdn = storedMsisdn || msisdn;
+              if (!targetMsisdn || !pin) { setError("Enter phone and PIN"); return; }
+              doLogin(targetMsisdn, pin);
             }}
             disabled={loading}
             accessibilityRole="button"
@@ -181,6 +238,18 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#FFFFFF" },
   flex: { flex: 1 },
   container: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 20, paddingBottom: 40 },
+  errorContainer: {
+    backgroundColor: "#FEF2F2",
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 24,
+    alignItems: "center",
+  },
+  errorText: {
+    color: "#EF4444",
+    fontSize: 14,
+    fontWeight: "500",
+  },
   
   logoContainer: {
     alignItems: "center",

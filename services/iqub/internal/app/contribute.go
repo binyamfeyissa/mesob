@@ -26,6 +26,7 @@ type ContributeUseCase struct {
 	Memberships MembershipRepository
 	Ledger      LedgerClient
 	Events      EventPublisher
+	Identity    IdentityGateway
 }
 
 func (uc *ContributeUseCase) Execute(ctx context.Context, in ContributeInput) (*ContributeOutput, error) {
@@ -36,14 +37,56 @@ func (uc *ContributeUseCase) Execute(ctx context.Context, in ContributeInput) (*
 	if err != nil {
 		return nil, &kiterr.DomainError{Code: "GROUP_NOT_FOUND", Message: "group not found"}
 	}
-	if group.Status != domain.GroupActive && group.Status != domain.GroupForming {
+	if group.Status != domain.GroupActive {
 		return nil, &kiterr.DomainError{Code: "GROUP_INACTIVE", Message: "group is not active"}
 	}
 
+	var m *domain.Membership
 	if uc.Memberships != nil {
-		_, err = uc.Memberships.FindByGroupAndUser(ctx, in.GroupID, in.UserID)
+		m, err = uc.Memberships.FindByGroupAndUser(ctx, in.GroupID, in.UserID)
 		if err != nil {
 			return nil, &kiterr.DomainError{Code: "NOT_MEMBER", Message: "user is not a member of this group"}
+		}
+		if m.CycleState == domain.CycleStatePaid && m.DebtMinor <= 0 {
+			return nil, &kiterr.DomainError{Code: "ALREADY_CONTRIBUTED", Message: "user has already contributed to this cycle"}
+		}
+	}
+
+	userWalletID := ""
+	if uc.Identity != nil {
+		userInfo, err := uc.Identity.GetUserByID(ctx, in.UserID.String())
+		if err != nil {
+			return nil, err
+		}
+		userWalletID = userInfo.WalletAccountID
+	}
+	if userWalletID == "" {
+		return nil, &kiterr.DomainError{Code: "NO_WALLET", Message: "user wallet account not found"}
+	}
+
+	// Determine if this is a debt payment or regular contribution
+	isDebtPayment := false
+	amountToCharge := group.CycleMinor
+	if m != nil && m.DebtMinor > 0 {
+		isDebtPayment = true
+		amountToCharge = m.DebtMinor
+		
+		// Atomic lock for debt payment
+		cleared, err := uc.Memberships.ClearDebtIfGreaterThanZero(ctx, in.GroupID, in.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if !cleared {
+			return nil, &kiterr.DomainError{Code: "NO_DEBT", Message: "user has no debt to pay"}
+		}
+	} else if m != nil {
+		// Atomic lock for regular contribution
+		updated, err := uc.Memberships.MarkAsPaidIfPending(ctx, in.GroupID, in.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if !updated {
+			return nil, &kiterr.DomainError{Code: "ALREADY_CONTRIBUTED", Message: "user has already contributed to this cycle"}
 		}
 	}
 
@@ -56,10 +99,16 @@ func (uc *ContributeUseCase) Execute(ctx context.Context, in ContributeInput) (*
 	var txnID string
 	if uc.Ledger != nil && poolAccountID != "" {
 		txnID, err = uc.Ledger.PostTransaction(ctx, "IQUB_CONTRIBUTION", in.IdempotencyKey, in.UserID.String(), "APP", []LedgerEntry{
-			{AccountID: in.UserID.String() + "-wallet", Direction: "D", AmountMinor: group.CycleMinor},
-			{AccountID: poolAccountID, Direction: "C", AmountMinor: group.CycleMinor},
+			{AccountID: userWalletID, Direction: "D", AmountMinor: amountToCharge},
+			{AccountID: poolAccountID, Direction: "C", AmountMinor: amountToCharge},
 		})
 		if err != nil {
+			// Revert state if ledger fails
+			if isDebtPayment {
+				uc.Memberships.RestoreDebt(ctx, in.GroupID, in.UserID, amountToCharge)
+			} else if m != nil {
+				uc.Memberships.RevertToPending(ctx, in.GroupID, in.UserID)
+			}
 			return nil, err
 		}
 	} else {
@@ -67,20 +116,12 @@ func (uc *ContributeUseCase) Execute(ctx context.Context, in ContributeInput) (*
 		txnID = id.String()
 	}
 
-	// Update membership cycle state
-	if uc.Memberships != nil {
-		m, memberErr := uc.Memberships.FindByGroupAndUser(ctx, in.GroupID, in.UserID)
-		if memberErr == nil {
-			m.CycleState = domain.CycleStatePaid
-			uc.Memberships.Save(ctx, m)
-		}
-	}
-
 	if uc.Events != nil {
 		uc.Events.Publish(ctx, "IqubContributionRecorded", txnID, map[string]any{
 			"group_id":    in.GroupID.String(),
 			"user_id":     in.UserID.String(),
-			"cycle_minor": group.CycleMinor,
+			"cycle_minor": amountToCharge,
+			"is_debt":     isDebtPayment,
 		})
 	}
 

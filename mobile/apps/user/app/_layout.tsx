@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ActivityIndicator, View, StyleSheet } from "react-native";
+import { ActivityIndicator, View, StyleSheet, Alert } from "react-native";
 import { Slot, useRouter, useSegments, useRootNavigationState } from "expo-router";
 import { useFonts } from "expo-font";
 import { Text, TextInput } from "react-native";
@@ -9,9 +9,7 @@ import { useAuthStore } from "../../../src/lib/authStore";
 import { useOnboardingStore } from "../../../src/lib/onboardingStore";
 import { useNotificationWebSocket } from "../../../src/api/notification";
 
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
-});
+import { queryClient } from "../../../src/api/queryClient";
 
 // Global Font Override for React Native
 interface TextWithDefaultProps extends Text {
@@ -46,7 +44,7 @@ export default function RootLayout() {
 }
 
 function AuthGuard() {
-  const { isReady: isAuthReady, isAuthenticated, hydrate: hydrateAuth } = useAuthStore();
+  const { isReady: isAuthReady, isAuthenticated, hydrate: hydrateAuth, user, logout } = useAuthStore();
   const { isReady: isOnboardingReady, hasOnboarded, hydrate: hydrateOnboarding } = useOnboardingStore();
   const router = useRouter();
   const segments = useSegments();
@@ -70,12 +68,19 @@ function AuthGuard() {
     }
 
     const inTabsGroup = segments[0] === "(tabs)";
+
+    if (isAuthenticated && user?.role === "AGENT") {
+      logout();
+      Alert.alert("Role Mismatch", "Agents cannot log in to the User App. Please use the Agent App.");
+      return;
+    }
+
     if (!isAuthenticated && inTabsGroup) {
       router.replace("/login");
     } else if (isAuthenticated && !inTabsGroup && segments[0] !== undefined) {
       router.replace("/(tabs)");
     }
-  }, [isAuthenticated, isAuthReady, hasOnboarded, isOnboardingReady, segments, rootNavigationState?.key]);
+  }, [isAuthenticated, isAuthReady, hasOnboarded, isOnboardingReady, segments, rootNavigationState?.key, user, logout]);
 
   const isReady = isAuthReady && isOnboardingReady;
 

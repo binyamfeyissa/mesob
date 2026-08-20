@@ -28,7 +28,7 @@ paths:
               properties:
                 name: {type: string}
                 cycle_minor: {type: integer, format: int64}
-                frequency: {type: string, enum: [WEEKLY, BIWEEKLY, MONTHLY]}
+                frequency: {type: string, enum: [MINUTE, WEEKLY, BIWEEKLY, MONTHLY]}
                 member_limit: {type: integer, default: 20}
                 payout_order: {type: string, enum: [RANDOM, SEQUENTIAL], default: RANDOM}
       responses:
@@ -92,6 +92,19 @@ paths:
       responses:
         "201":
           description: Contribution recorded
+  /iqub/groups/{id}/restart:
+    post:
+      summary: Restart a completed group
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "201":
+          description: Group restarted
   /iqub/cycles/{id}/close:
     post:
       summary: Close a savings cycle and disburse payout

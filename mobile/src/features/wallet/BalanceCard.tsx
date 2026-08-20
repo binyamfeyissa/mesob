@@ -1,257 +1,443 @@
 import React, { useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Image, Pressable } from "react-native";
+import {
+  Image,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
   Add01Icon,
+  ArrowRight01Icon,
   EyeIcon,
   EyeOffIcon,
   SentIcon,
-  Wallet02Icon,
 } from "@hugeicons/core-free-icons";
 import { useQuery } from "@tanstack/react-query";
+
 import { apiFetch } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
-import { colors, shadow } from "../../theme/tokens";
 
 interface BalanceResponse {
-  data: { account_id: string; balance_minor: number; currency: string; as_of: string };
+  data: {
+    account_id: string;
+    balance_minor: number;
+    currency: string;
+    as_of: string;
+  };
 }
 
 interface BalanceCardProps {
   onAddMoney?: () => void;
   onWithdrawMoney?: () => void;
+  compact?: boolean;
 }
 
-export function BalanceCard({ onAddMoney, onWithdrawMoney }: BalanceCardProps) {
+export function BalanceCard({
+  onAddMoney,
+  onWithdrawMoney,
+  compact = false,
+}: BalanceCardProps) {
   const { user } = useAuthStore();
-  const [balanceVisible, setBalanceVisible] = useState(true);
 
-  const { data } = useQuery<BalanceResponse>({
-    queryKey: ["balance", user?.walletAccountId],
-    queryFn: () => apiFetch(`/ledger/accounts/${user?.walletAccountId}/balance`),
-    enabled: !!user?.walletAccountId,
-    refetchInterval: 60_000,
-  });
+  const [balanceVisible, setBalanceVisible] =
+    useState(true);
 
-  const balance = data?.data?.balance_minor ?? 0;
-  const formatted = (balance / 100).toLocaleString("en-ET", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  const [whole, decimal] = formatted.split(".");
+  const { data } =
+    useQuery<BalanceResponse>({
+      queryKey: [
+        "balance",
+        user?.walletAccountId,
+      ],
+
+      queryFn: () =>
+        apiFetch(
+          `/ledger/accounts/${user?.walletAccountId}/balance`
+        ),
+
+      enabled: !!user?.walletAccountId,
+
+      refetchInterval: 60_000,
+    });
+
+  const balance =
+    data?.data?.balance_minor ?? 0;
+
+  const formatted =
+    (balance / 100).toLocaleString(
+      "en-ET",
+      {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }
+    );
+
+  const [whole, decimal] =
+    formatted.split(".");
 
   return (
-    <View style={styles.card}>
-      {/* Background Watermark Illustration */}
+    <LinearGradient
+      colors={[
+        "#1B80F5",
+        "#1264D9",
+        "#0A4DBA",
+      ]}
+      start={{
+        x: 0,
+        y: 0,
+      }}
+      end={{
+        x: 1,
+        y: 1,
+      }}
+      style={[
+        styles.card,
+        compact && styles.cardCompact,
+      ]}
+    >
+      {/* ==========================================================
+          WATERMARK
+          ========================================================== */}
+
       <Image
         source={require("../../assets/images/girl white.png")}
-        style={styles.illustrationWatermark}
         resizeMode="contain"
+        style={[
+          styles.watermark,
+          compact &&
+          styles.watermarkCompact,
+        ]}
       />
 
-      {/* Top Header Row */}
-      <View style={styles.headerRow}>
-        <View style={styles.badgeWrap}>
-          <View style={styles.activeDot} />
-          <Text style={styles.badgeText}>TOTAL WALLET BALANCE</Text>
-        </View>
+      {/* ==========================================================
+          HEADER
+          ========================================================== */}
+
+      <View style={styles.topRow}>
+        <Text
+          style={[
+            styles.balanceLabel,
+            compact &&
+            styles.balanceLabelCompact,
+          ]}
+        >
+          TOTAL WALLET BALANCE
+        </Text>
 
         <TouchableOpacity
-          style={styles.eyeToggleBtn}
-          onPress={() => setBalanceVisible(!balanceVisible)}
           activeOpacity={0.7}
-          accessibilityRole="button"
+          onPress={() =>
+            setBalanceVisible(
+              (value) => !value
+            )
+          }
+          style={styles.eyeButton}
         >
           <HugeiconsIcon
-            icon={balanceVisible ? EyeIcon : EyeOffIcon}
-            size={18}
+            icon={
+              balanceVisible
+                ? EyeIcon
+                : EyeOffIcon
+            }
+            size={22}
             color="#FFFFFF"
-            strokeWidth={2}
+            strokeWidth={1.8}
           />
         </TouchableOpacity>
       </View>
 
-      {/* Main Balance Display */}
-      <View style={styles.amountContainer}>
-        <Text style={styles.currency}>ETB</Text>
-        <Text style={styles.amountWhole}>
-          {balanceVisible ? whole : "••••••"}
+      {/* ==========================================================
+          BALANCE
+          ========================================================== */}
+
+      <View style={styles.amountRow}>
+        <Text
+          style={[
+            styles.currency,
+            compact &&
+            styles.currencyCompact,
+          ]}
+        >
+          ETB
         </Text>
-        {balanceVisible && <Text style={styles.amountDecimal}>.{decimal}</Text>}
+
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.65}
+          style={[
+            styles.amountWhole,
+            compact &&
+            styles.amountWholeCompact,
+          ]}
+        >
+          {balanceVisible
+            ? whole
+            : "••••••"}
+        </Text>
+
+        {balanceVisible && (
+          <Text
+            style={[
+              styles.amountDecimal,
+              compact &&
+              styles.amountDecimalCompact,
+            ]}
+          >
+            .{decimal}
+          </Text>
+        )}
       </View>
 
-      {/* Bottom Footer Actions */}
-      <View style={styles.footerRow}>
+      {/* ==========================================================
+          ACTIONS
+          ========================================================== */}
+
+      <View
+        style={[
+          styles.actions,
+          compact && styles.actionsCompact,
+        ]}
+      >
         <TouchableOpacity
-          style={styles.addMoneyBtn}
+          activeOpacity={0.86}
           onPress={onAddMoney}
-          activeOpacity={0.8}
+          style={[
+            styles.primaryAction,
+            compact &&
+            styles.primaryActionCompact,
+          ]}
         >
-          <HugeiconsIcon icon={Add01Icon} size={16} color={colors.primary} strokeWidth={2.5} />
-          <Text style={styles.addMoneyText}>Add Money</Text>
+          <HugeiconsIcon
+            icon={Add01Icon}
+            size={22}
+            color="#1252B7"
+            strokeWidth={2.1}
+          />
+
+          <Text
+            style={[
+              styles.primaryActionText,
+              compact &&
+              styles.actionTextCompact,
+            ]}
+          >
+            Add Money
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.withdrawBtn}
+          activeOpacity={0.75}
           onPress={onWithdrawMoney}
-          activeOpacity={0.8}
+          style={[
+            styles.secondaryAction,
+            compact &&
+            styles.secondaryActionCompact,
+          ]}
         >
-          <HugeiconsIcon icon={SentIcon} size={16} color="#FFFFFF" strokeWidth={2.2} />
-          <Text style={styles.withdrawText}>Withdraw</Text>
+          <HugeiconsIcon
+            icon={SentIcon}
+            size={21}
+            color="#FFFFFF"
+            strokeWidth={1.8}
+          />
+
+          <Text
+            style={[
+              styles.secondaryActionText,
+              compact &&
+              styles.actionTextCompact,
+            ]}
+          >
+            Withdraw
+          </Text>
+
+          <HugeiconsIcon
+            icon={ArrowRight01Icon}
+            size={17}
+            color="#FFFFFF"
+            strokeWidth={1.8}
+          />
         </TouchableOpacity>
       </View>
-    </View>
+    </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.primary,
-    borderRadius: 26,
-    padding: 22,
+    height: 192,
+    borderRadius: 30,
+    paddingHorizontal: 26,
+    paddingTop: 22,
+    paddingBottom: 18,
     overflow: "hidden",
-    position: "relative",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.18)",
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
+
+    shadowColor: "#145ED0",
+    shadowOffset: {
+      width: 0,
+      height: 12,
+    },
+    shadowOpacity: 0.22,
     shadowRadius: 20,
     elevation: 8,
   },
 
-  illustrationWatermark: {
-    position: "absolute",
-    right: -14,
-    bottom: -14,
-    width: 175,
-    height: 175,
-    opacity: 0.22,
-    zIndex: 0,
-    pointerEvents: "none",
+  cardCompact: {
+    height: 168,
+    borderRadius: 26,
+    paddingHorizontal: 22,
+    paddingTop: 18,
+    paddingBottom: 14,
   },
 
-  headerRow: {
+  watermark: {
+    position: "absolute",
+    width: 210,
+    height: 210,
+    right: -28,
+    bottom: -46,
+    opacity: 0.13,
+  },
+
+  watermarkCompact: {
+    width: 175,
+    height: 175,
+    right: -30,
+    bottom: -42,
+  },
+
+  topRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 16,
-    zIndex: 1,
+    zIndex: 2,
   },
 
-  badgeWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.12)",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.15)",
+  balanceLabel: {
+    color: "rgba(255,255,255,0.92)",
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 1.5,
   },
 
-  activeDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "#10B981",
-    marginRight: 6,
+  balanceLabelCompact: {
+    fontSize: 10,
+    letterSpacing: 1.2,
   },
 
-  badgeText: {
-    fontSize: 9,
-    fontWeight: "800",
-    color: "#FFFFFF",
-    letterSpacing: 0.8,
-  },
-
-  eyeToggleBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "rgba(255,255,255,0.14)",
+  eyeButton: {
+    width: 32,
+    height: 32,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.15)",
   },
 
-  amountContainer: {
+  amountRow: {
     flexDirection: "row",
     alignItems: "baseline",
-    marginBottom: 24,
-    zIndex: 1,
+    marginTop: 10,
+    zIndex: 2,
+    flex: 1,
   },
 
   currency: {
-    fontSize: 18,
+    color: "#FFFFFF",
+    fontSize: 19,
+    lineHeight: 28,
     fontWeight: "800",
-    color: "rgba(255,255,255,0.85)",
-    marginRight: 8,
+    marginRight: 13,
+  },
+
+  currencyCompact: {
+    fontSize: 16,
+    marginRight: 9,
   },
 
   amountWhole: {
-    fontSize: 34,
-    fontWeight: "800",
     color: "#FFFFFF",
-    letterSpacing: -0.5,
+    fontSize: 47,
+    lineHeight: 55,
+    fontWeight: "900",
+    letterSpacing: -1.8,
+    flexShrink: 1,
+  },
+
+  amountWholeCompact: {
+    fontSize: 39,
+    lineHeight: 46,
   },
 
   amountDecimal: {
+    color: "rgba(255,255,255,0.9)",
+    fontSize: 24,
+    lineHeight: 29,
+    fontWeight: "600",
+  },
+
+  amountDecimalCompact: {
     fontSize: 20,
-    fontWeight: "700",
-    color: "rgba(255,255,255,0.75)",
   },
 
-  footerRow: {
+  actions: {
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-    zIndex: 1,
-    paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(255,255,255,0.14)",
+    gap: 12,
+    zIndex: 2,
   },
 
-  addMoneyBtn: {
+  actionsCompact: {
+    gap: 9,
+  },
+
+  primaryAction: {
     flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
+    height: 52,
+    borderRadius: 17,
     backgroundColor: "#FFFFFF",
-    paddingVertical: 10,
-    borderRadius: 16,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-
-  addMoneyText: {
-    color: colors.primary,
-    fontWeight: "800",
-    fontSize: 13,
-  },
-
-  withdrawBtn: {
-    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
-    backgroundColor: "rgba(255,255,255,0.18)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.3)",
-    paddingVertical: 10,
-    borderRadius: 16,
+    gap: 9,
   },
 
-  withdrawText: {
-    color: "#FFFFFF",
+  primaryActionCompact: {
+    height: 45,
+    borderRadius: 15,
+  },
+
+  secondaryAction: {
+    flex: 1,
+    height: 52,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.34)",
+    backgroundColor: "rgba(255,255,255,0.07)",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+
+  secondaryActionCompact: {
+    height: 45,
+    borderRadius: 15,
+  },
+
+  primaryActionText: {
+    color: "#1252B7",
+    fontSize: 16,
     fontWeight: "800",
-    fontSize: 13,
+  },
+
+  secondaryActionText: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "700",
+  },
+
+  actionTextCompact: {
+    fontSize: 14,
   },
 });

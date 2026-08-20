@@ -44,8 +44,12 @@ func (uc *SetPINUseCase) Execute(ctx context.Context, in SetPINInput) (*SetPINOu
 		}
 	}
 
-	// 2. Create user domain object and activate it immediately.
-	user, err := domain.NewUser(in.MSISDN, in.RegionID, in.Lang)
+	// 2. Normalize MSISDN and create user domain object.
+	normalized, ok := NormalizeMSISDN(in.MSISDN)
+	if !ok {
+		return nil, &kiterr.DomainError{Code: "INVALID_MSISDN", Message: "invalid Ethiopian phone number"}
+	}
+	user, err := domain.NewUser(normalized, in.RegionID, in.Lang)
 	if err != nil {
 		return nil, err
 	}

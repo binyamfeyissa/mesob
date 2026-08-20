@@ -68,6 +68,7 @@ func main() {
 			Memberships: membershipRepo,
 			Ledger:      ledgerClient,
 			Events:      publisher,
+			Identity:    identityGateway,
 		},
 		CreateInvitation: &app.CreateInvitationUseCase{
 			Groups:      groupRepo,
@@ -84,6 +85,23 @@ func main() {
 			Invitations: invitationRepo,
 			Groups:      groupRepo,
 			Memberships: membershipRepo,
+		},
+		StartGroupUC: &app.StartGroupUseCase{
+			Groups:      groupRepo,
+			Cycles:      cycleRepo,
+			Memberships: membershipRepo,
+		},
+		RestartGroupUC: &app.RestartGroupUseCase{
+			Groups:      groupRepo,
+			Memberships: membershipRepo,
+			Ledger:      ledgerClient,
+			Events:      publisher,
+		},
+		CancelGroupUC: &app.CancelGroupUseCase{
+			Groups:      groupRepo,
+			Memberships: membershipRepo,
+			Ledger:      ledgerClient,
+			Identity:    identityGateway,
 		},
 	}
 

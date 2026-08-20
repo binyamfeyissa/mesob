@@ -31,7 +31,7 @@ export function UserHeader() {
     if (!isReady || !isAuthenticated) return;
     apiFetch<{ data: UserProfile }>("/identity/me")
       .then((res) => setProfile(res.data))
-      .catch(() => {});
+      .catch(() => { });
   }, [isReady, isAuthenticated]);
 
   const getPageTitle = (path: string) => {
@@ -57,11 +57,11 @@ export function UserHeader() {
       {/* Left section: Title & Environment */}
       <div className="flex items-center gap-6 flex-1">
         <h1 className="text-xl font-bold text-slate-900 tracking-tight">{title}</h1>
-        
+
         {user?.role === "SUPER_ADMIN" && (
           <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200/50">
             <Shield className="w-3.5 h-3.5 text-blue-600" />
-            <span className="text-[10px] font-bold text-blue-700 uppercase tracking-widest">Production</span>
+            <span className="text-[10px] font-bold text-blue-700 uppercase tracking-widest">Super Admin</span>
           </div>
         )}
       </div>

@@ -1,10 +1,13 @@
 from fastapi import APIRouter, HTTPException, Header
+import logging
 from typing import Optional
 
 from app.api.models import ScreenRequest, ScreenResponse, AlertRecord, DispositionRequest
 from app.domain.rules import RulesContext
 from app.domain.screener import screen
 from app.infra import db, redis_store
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -22,7 +25,7 @@ def screen_transaction(req: ScreenRequest) -> ScreenResponse:
         user_id=req.user_id,
         txn_type=req.type,
         amount_minor=req.amount_minor,
-        counterparty_id=req.counterparty,
+        counterparty_id="UNKNOWN",  # req.counterparty carries txn_id on this path, which breaks fan-out rules
         channel=req.channel,
         count_1h=velocity["count_1h"],
         volume_1h_minor=velocity["volume_1h_minor"],
@@ -43,6 +46,7 @@ def screen_transaction(req: ScreenRequest) -> ScreenResponse:
                 decision=result.decision,
             )
         except Exception:
+            logger.exception("Failed to persist fraud alert. Alert may be lost.")
             pass  # alert persistence must not fail the payment path
 
     return ScreenResponse(

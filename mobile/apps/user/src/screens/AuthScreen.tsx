@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { View, StyleSheet } from "react-native";
+import { useState, useEffect } from "react";
+import { View, StyleSheet, BackHandler } from "react-native";
 import { LoginScreen } from "../../../../src/features/auth/LoginScreen";
 import { RegisterScreen } from "../../../../src/features/auth/RegisterScreen";
 import { OTPScreen } from "../../../../src/features/auth/OTPScreen";
@@ -9,9 +9,10 @@ type Step = "login" | "register" | "otp" | "setpin";
 
 interface AuthScreenProps {
   onAuthenticated: () => void;
+  expectedRole?: string;
 }
 
-export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
+export function AuthScreen({ onAuthenticated, expectedRole }: AuthScreenProps) {
   const [step, setStep] = useState<Step>("login");
   const [registrationId, setRegistrationId] = useState("");
   const [challengeToken, setChallengeToken] = useState("");
@@ -19,10 +20,25 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   const [regionId, setRegionId] = useState("");
   const [lang, setLang] = useState("am");
 
+  useEffect(() => {
+    const onBackPress = () => {
+      if (step === "otp" || step === "setpin") {
+        setStep("register");
+        return true;
+      } else if (step === "register") {
+        setStep("login");
+        return true;
+      }
+      return false;
+    };
+    const backHandler = BackHandler.addEventListener("hardwareBackPress", onBackPress);
+    return () => backHandler.remove();
+  }, [step]);
+
   return (
     <View style={styles.container}>
       {step === "login" && (
-        <LoginScreen onSuccess={onAuthenticated} onRegister={() => setStep("register")} />
+        <LoginScreen onSuccess={onAuthenticated} onRegister={() => setStep("register")} expectedRole={expectedRole} />
       )}
       {step === "register" && (
         <RegisterScreen 
@@ -37,7 +53,11 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
         />
       )}
       {step === "otp" && (
-        <OTPScreen registrationId={registrationId} onSuccess={(ct) => { setChallengeToken(ct); setStep("setpin"); }} />
+        <OTPScreen 
+          registrationId={registrationId} 
+          onSuccess={(ct) => { setChallengeToken(ct); setStep("setpin"); }} 
+          onBack={() => setStep("register")}
+        />
       )}
       {step === "setpin" && (
         <SetPINScreen 

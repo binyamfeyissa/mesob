@@ -8,8 +8,9 @@ import (
 )
 
 type LoginInput struct {
-	MSISDN string
-	PIN    string
+	MSISDN       string
+	PIN          string
+	ExpectedRole string
 }
 
 type LoginOutput struct {
@@ -29,12 +30,19 @@ type LoginUseCase struct {
 }
 
 func (uc *LoginUseCase) Execute(ctx context.Context, in LoginInput) (*LoginOutput, error) {
-	user, err := uc.Users.FindByMSISDN(ctx, in.MSISDN)
+	normalized, ok := NormalizeMSISDN(in.MSISDN)
+	if !ok {
+		return nil, &kiterr.DomainError{Code: "INVALID_MSISDN", Message: "invalid Ethiopian phone number"}
+	}
+	user, err := uc.Users.FindByMSISDN(ctx, normalized)
 	if err != nil {
 		return nil, &kiterr.DomainError{Code: "NOT_FOUND", Message: "user not found"}
 	}
 	if !user.IsActive() {
 		return nil, &kiterr.DomainError{Code: "ACCOUNT_SUSPENDED", Message: "account is not active"}
+	}
+	if in.ExpectedRole != "" && user.Role != in.ExpectedRole {
+		return nil, &kiterr.DomainError{Code: "INVALID_ROLE", Message: "unauthorized role for this application"}
 	}
 
 	cred, err := uc.Creds.FindByUserID(ctx, user.ID)

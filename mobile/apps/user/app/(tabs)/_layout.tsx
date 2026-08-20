@@ -1,75 +1,62 @@
-import { Platform, View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { Tabs } from "expo-router";
-import { BlurView } from "expo-blur";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import type { IconSvgElement } from "@hugeicons/react-native";
 import {
   Home01Icon,
-  Cash01Icon,
   UserGroupIcon,
-  UserIcon,
+  Wallet01Icon,
+  UserCircleIcon,
 } from "@hugeicons/core-free-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors, shadow, radius, typography } from "../../../../src/theme/tokens";
-
-const iosVersion = Platform.OS === "ios" ? parseFloat(Platform.Version as string) : 0;
-const useNativeGlass = iosVersion >= 26;
+import { colors } from "../../../../src/theme/tokens";
 
 const TABS: { name: string; label: string; icon: IconSvgElement }[] = [
-  { name: "index",     label: "Home",      icon: Home01Icon },
-  { name: "community", label: "Community", icon: UserGroupIcon },
-  { name: "loans",     label: "Loans",     icon: Cash01Icon },
-  { name: "profile",   label: "Profile",   icon: UserIcon },
+  { name: "index",     label: "Home",   icon: Home01Icon },
+  { name: "community", label: "Groups", icon: UserGroupIcon },
+  { name: "loans",     label: "Loan",   icon: Wallet01Icon },
+  { name: "profile",   label: "Profile",icon: UserCircleIcon },
 ];
 
-function LiquidTabBar({ state, navigation }: any) {
+function CustomTabBar({ state, navigation }: any) {
   const insets = useSafeAreaInsets();
-  const bottom = Math.max(insets.bottom, 16) + 12;
-
-  const inner = (
-    <View style={[styles.inner, useNativeGlass && styles.innerNative]}>
-      {state.routes.map((route: any, index: number) => {
-        const isActive = state.index === index;
-        const meta = TABS.find((t) => t.name === route.name);
-        if (!meta) return null; // Hide routes not in TABS array (e.g. analytics)
-        return (
-          <TouchableOpacity
-            key={route.key}
-            style={styles.tab}
-            onPress={() => navigation.navigate(route.name)}
-            accessibilityRole="tab"
-            accessibilityLabel={meta.label}
-            accessibilityState={{ selected: isActive }}
-          >
-            {isActive ? (
-              <View style={styles.activeIconContainer}>
-                <HugeiconsIcon icon={meta.icon} size={24} color="#FFF" strokeWidth={2.5} />
-              </View>
-            ) : (
-              <HugeiconsIcon icon={meta.icon} size={24} color={colors.textSecondary} strokeWidth={1.5} />
-            )}
-            <Text style={[styles.label, isActive && styles.labelActive]}>{meta.label}</Text>
-          </TouchableOpacity>
-        );
-      })}
-    </View>
-  );
-
-  const wrapperStyle = [styles.wrapper, { paddingBottom: Math.max(insets.bottom, 8) }];
-
-  if (useNativeGlass) {
-    return <View style={[...wrapperStyle, styles.wrapperNative]}>{inner}</View>;
-  }
+  const bottomPadding = Math.max(insets.bottom, 8);
 
   return (
-    <View style={wrapperStyle}>
-      <BlurView
-        intensity={Platform.OS === "ios" ? 80 : 100}
-        tint="systemThickMaterialLight"
-        style={styles.blur}
-      >
-        {inner}
-      </BlurView>
+    <View style={[styles.container, { paddingBottom: bottomPadding }]}>
+      <View style={styles.tabRow}>
+        {state.routes.map((route: any, index: number) => {
+          const isActive = state.index === index;
+          const meta = TABS.find((t) => t.name === route.name);
+          if (!meta) return null; // Hide routes not in TABS array (e.g. analytics)
+
+          const activeColor = colors.primary;
+          const inactiveColor = "#6B7280";
+          const color = isActive ? activeColor : inactiveColor;
+
+          return (
+            <TouchableOpacity
+              key={route.key}
+              style={styles.tab}
+              onPress={() => navigation.navigate(route.name)}
+              activeOpacity={0.7}
+              accessibilityRole="tab"
+              accessibilityLabel={meta.label}
+              accessibilityState={{ selected: isActive }}
+            >
+              <HugeiconsIcon
+                icon={meta.icon}
+                size={25}
+                color={color}
+                strokeWidth={isActive ? 1.9 : 1.5}
+              />
+              <Text style={[styles.label, { color }, isActive && styles.labelActive]}>
+                {meta.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
     </View>
   );
 }
@@ -77,7 +64,7 @@ function LiquidTabBar({ state, navigation }: any) {
 export default function TabLayout() {
   return (
     <Tabs
-      tabBar={(props) => <LiquidTabBar {...props} />}
+      tabBar={(props) => <CustomTabBar {...props} />}
       screenOptions={{ headerShown: false }}
     >
       <Tabs.Screen name="index" />
@@ -90,41 +77,34 @@ export default function TabLayout() {
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
+  container: {
+    backgroundColor: "#FFFFFF",
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(0,0,0,0.1)",
-    backgroundColor: "white",
+    borderColor: "#E5E7EB",
+    paddingTop: 8,
+    elevation: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
   },
-  wrapperNative: {
-    backgroundColor: "rgba(242,243,247,0.9)",
-  },
-  blur: {},
-  inner: {
+  tabRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: Platform.OS === "android" ? "rgba(242,243,247,0.95)" : "transparent",
   },
-  innerNative: { backgroundColor: "transparent" },
   tab: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+    paddingVertical: 3,
   },
-  activeIconContainer: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.primary,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 2,
+  label: {
+    fontSize: 12,
+    fontWeight: "500",
+    marginTop: 4,
+    textAlign: "center",
   },
-  label: { 
-    ...typography.micro, 
-    color: colors.textSecondary,
-    display: "none" // Hide label by default, rely on strong active shape
+  labelActive: {
+    fontWeight: "600",
   },
-  labelActive: { color: colors.primary },
 });

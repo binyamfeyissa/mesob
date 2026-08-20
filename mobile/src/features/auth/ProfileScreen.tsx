@@ -230,11 +230,17 @@ export function ProfileScreen() {
         method: "POST",
         body: JSON.stringify({ old_pin: oldPin, new_pin: newPin }),
       });
-      Alert.alert("PIN Updated", "Your security PIN has been updated successfully.");
+      Alert.alert("PIN Updated", "Your security PIN has been updated successfully. Please log in again.", [
+        {
+          text: "OK",
+          onPress: () => {
+            useAuthStore.getState().logout();
+          }
+        }
+      ]);
       setOldPin("");
       setNewPin("");
       setConfirmPin("");
-      setSubView("main");
     } catch (e: unknown) {
       Alert.alert(
         "PIN Change Failed",

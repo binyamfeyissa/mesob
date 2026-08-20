@@ -137,3 +137,12 @@ CREATE CONSTRAINT TRIGGER trg_assert_balanced
 AFTER INSERT ON ledger_entries
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION assert_balanced();
+
+-- Seed COMPANY_REVENUE account
+INSERT INTO accounts (id, owner_type, owner_id, type, currency, status, allow_negative) 
+VALUES ('00000000-0000-0000-0000-000000000001', 'SYSTEM', '00000000-0000-0000-0000-000000000000', 'COMPANY_REVENUE', 'ETB', 'ACTIVE', false) 
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO account_balances (account_id, balance_minor) 
+VALUES ('00000000-0000-0000-0000-000000000001', 0) 
+ON CONFLICT (account_id) DO NOTHING;

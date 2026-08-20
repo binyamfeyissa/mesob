@@ -169,12 +169,31 @@ services:
       MESOB_IQUB_KAFKA_BROKERS: "kafka:9092"
       MESOB_IQUB_REDIS_URL: "redis:6379"
       MESOB_IQUB_LEDGER_GRPC: "ledger:9102"
+      MESOB_IQUB_IDENTITY_URL: "http://identity:8001"
+      MESOB_IQUB_IDENTITY_GRPC: "identity:9101"
       MESOB_CORS_ORIGIN: "*"
     volumes:
       - ./shared:/workspace/shared:ro
       - ./services:/workspace/services
       - ./go.work.dev:/workspace/go.work:ro
       - ./.air.toml:/workspace/services/iqub/.air.toml:ro
+      - go_pkg_mod:/go/pkg/mod
+
+  iqub-worker:
+    <<: *go-dev
+    working_dir: /workspace/services/iqub
+    command: air -c .air.worker.toml
+    environment:
+      MESOB_IQUB_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_iqub?sslmode=disable"
+      MESOB_IDENTITY_URL: "http://identity:8001"
+      MESOB_IQUB_KAFKA_BROKERS: "kafka:9092"
+      MESOB_IQUB_LEDGER_URL: "http://ledger:8002"
+      MESOB_NOTIFICATION_URL: "http://notification:8011"
+    volumes:
+      - ./shared:/workspace/shared:ro
+      - ./services:/workspace/services
+      - ./go.work.dev:/workspace/go.work:ro
+      - ./.air.worker.toml:/workspace/services/iqub/.air.worker.toml:ro
       - go_pkg_mod:/go/pkg/mod
 
   iddir:
@@ -298,6 +317,11 @@ services:
       MESOB_ADMIN_HTTP_PORT: "8009"
       MESOB_ADMIN_GRPC_PORT: "9109"
       MESOB_ADMIN_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_admin?sslmode=disable"
+      MESOB_IDENTITY_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_identity?sslmode=disable"
+      MESOB_LEDGER_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_ledger?sslmode=disable"
+      MESOB_IQUB_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_iqub?sslmode=disable"
+      MESOB_IDDIR_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_iddir?sslmode=disable"
+      MESOB_AGENT_DB_URL: "postgres://mesob:mesob@postgres:5432/mesob_agent?sslmode=disable"
       MESOB_ADMIN_KAFKA_BROKERS: "kafka:9092"
       MESOB_ADMIN_REDIS_URL: "redis:6379"
       MESOB_CORS_ORIGIN: "*"
