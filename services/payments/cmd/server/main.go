@@ -50,11 +50,6 @@ func main() {
 	}
 
 	h := &paymentshttp.Handler{
-		P2P: &app.P2PUseCase{
-			Fraud:    fraudClient,
-			Identity: identityClient,
-			Ledger:   ledgerClient,
-		},
 		MerchantPayment: &app.MerchantPaymentUseCase{
 			Merchants: merchantRepo,
 			Ledger:    ledgerClient,

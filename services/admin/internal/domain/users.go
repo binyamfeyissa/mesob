@@ -14,6 +14,7 @@ type AdminUser struct {
 	Role          string    `json:"role"`
 	Status        string    `json:"status"`
 	PreferredLang string    `json:"preferred_lang"`
+	CreditScore   *float64  `json:"credit_score"`
 	CreatedAt     time.Time `json:"created_at"`
 	LastLogin     time.Time `json:"last_login"`
 }

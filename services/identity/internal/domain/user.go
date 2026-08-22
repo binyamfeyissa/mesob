@@ -27,6 +27,7 @@ type User struct {
 	Status           UserStatus
 	PreferredLang    string
 	WalletAccountID  *uuid.UUID
+	CreditScore      *float64
 	Version          int
 	CreatedAt        time.Time
 	UpdatedAt        time.Time

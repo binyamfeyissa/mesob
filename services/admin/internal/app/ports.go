@@ -40,6 +40,7 @@ type UserManagementRepository interface {
 	GetUserIqub(ctx context.Context, id uuid.UUID) ([]domain.UserIqub, error)
 	GetUserIddir(ctx context.Context, id uuid.UUID) ([]domain.UserIddir, error)
 	UpdateUserStatus(ctx context.Context, id uuid.UUID, status string) error
+	UpdateUserScore(ctx context.Context, id uuid.UUID, score float64) error
 }
 
 type GroupManagementRepository interface {
@@ -86,4 +87,15 @@ type AuditEntry struct {
 	Target    string `json:"target"`
 	IP        string `json:"ip"`
 	CreatedAt string `json:"created_at"`
+}
+
+type FraudClient interface {
+	GetOpenAlerts(ctx context.Context, limit int, cursor string) ([]domain.FraudAlert, error)
+	DispositionAlert(ctx context.Context, alertID, disposition, note, actorID string) (map[string]any, error)
+}
+
+type ScoringClient interface {
+	ScoreUser(ctx context.Context, userID string, forceRecompute bool) (map[string]any, error)
+	ListModels(ctx context.Context) ([]domain.ModelInfo, error)
+	PromoteModel(ctx context.Context, version string, canaryPct int, secondAuthoriserID string) (map[string]any, error)
 }

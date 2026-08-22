@@ -74,7 +74,7 @@ func (r *UserManagementRepo) ListUsers(ctx context.Context, limit, offset int, s
 	}
 
 	query := fmt.Sprintf(`
-		SELECT id, msisdn, full_name_enc, kyc_tier, role, status, preferred_lang, created_at, updated_at
+		SELECT id, msisdn, full_name_enc, kyc_tier, role, status, preferred_lang, credit_score, created_at, updated_at
 		FROM users
 		WHERE %s
 		ORDER BY %s %s
@@ -95,7 +95,7 @@ func (r *UserManagementRepo) ListUsers(ctx context.Context, limit, offset int, s
 		var nameBytes []byte
 		var updatedAt interface{}
 		if err := rows.Scan(
-			&u.ID, &u.MSISDN, &nameBytes, &u.KYCTier, &u.Role, &u.Status, &u.PreferredLang, &u.CreatedAt, &updatedAt,
+			&u.ID, &u.MSISDN, &nameBytes, &u.KYCTier, &u.Role, &u.Status, &u.PreferredLang, &u.CreditScore, &u.CreatedAt, &updatedAt,
 		); err != nil {
 			return nil, 0, err
 		}
@@ -118,10 +118,10 @@ func (r *UserManagementRepo) GetUserProfile(ctx context.Context, id uuid.UUID) (
 	var nameBytes []byte
 	var updatedAt interface{}
 	err := r.IdentityDB.QueryRow(ctx, `
-		SELECT id, msisdn, full_name_enc, kyc_tier, role, status, preferred_lang, created_at, updated_at
+		SELECT id, msisdn, full_name_enc, kyc_tier, role, status, preferred_lang, credit_score, created_at, updated_at
 		FROM users WHERE id = $1
 	`, id).Scan(
-		&u.ID, &u.MSISDN, &nameBytes, &u.KYCTier, &u.Role, &u.Status, &u.PreferredLang, &u.CreatedAt, &updatedAt,
+		&u.ID, &u.MSISDN, &nameBytes, &u.KYCTier, &u.Role, &u.Status, &u.PreferredLang, &u.CreditScore, &u.CreatedAt, &updatedAt,
 	)
 	if err != nil {
 		if err == pgx.ErrNoRows {
@@ -268,3 +268,13 @@ func (r *UserManagementRepo) UpdateUserStatus(ctx context.Context, id uuid.UUID,
 	_, err := r.IdentityDB.Exec(ctx, `UPDATE users SET status = $1, updated_at = NOW() WHERE id = $2`, status, id)
 	return err
 }
+
+func (r *UserManagementRepo) UpdateUserScore(ctx context.Context, id uuid.UUID, score float64) error {
+	if r.IdentityDB == nil {
+		return fmt.Errorf("IdentityDB is not configured")
+	}
+
+	_, err := r.IdentityDB.Exec(ctx, `UPDATE users SET credit_score = $1, updated_at = NOW() WHERE id = $2`, score, id)
+	return err
+}
+

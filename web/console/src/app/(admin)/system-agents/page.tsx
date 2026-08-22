@@ -58,7 +58,7 @@ export default function AgentsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-agents"] });
       setIsCreateModalOpen(false);
-      setNewBusinessName("");
+      setNewNationalID("");
       setNewTIN("");
       setNewOwnerName("");
       setNewPhone("");

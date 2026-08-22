@@ -19,6 +19,7 @@ CREATE TABLE users (
     status            VARCHAR(16)  NOT NULL DEFAULT 'PENDING',
     preferred_lang    VARCHAR(8)   NOT NULL DEFAULT 'am',
     wallet_account_id UUID,
+    credit_score      DOUBLE PRECISION,
     version           INT          NOT NULL DEFAULT 1,
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),

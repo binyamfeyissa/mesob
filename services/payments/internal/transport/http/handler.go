@@ -13,42 +13,14 @@ import (
 )
 
 type Handler struct {
-	P2P             *app.P2PUseCase
 	MerchantPayment *app.MerchantPaymentUseCase
 	BillPayment     *app.BillPaymentUseCase
 }
 
 func RegisterRoutes(mux *http.ServeMux, h *Handler) {
-	mux.HandleFunc("POST /payments/p2p",           h.P2P_)
 	mux.HandleFunc("POST /payments/merchant",      h.Merchant_)
 	mux.HandleFunc("POST /payments/bill",          h.Bill)
 	mux.HandleFunc("GET /payments/merchants/{id}", h.GetMerchant)
-}
-
-func (h *Handler) P2P_(w http.ResponseWriter, r *http.Request) {
-	idemKey := r.Header.Get("Idempotency-Key")
-	if idemKey == "" {
-		kitresp.Err(w, http.StatusBadRequest, "MISSING_IDEMPOTENCY_KEY", "Idempotency-Key required", meta(r))
-		return
-	}
-	var req struct {
-		ToMSISDN    string `json:"to_msisdn"`
-		AmountMinor int64  `json:"amount_minor"`
-		Note        string `json:"note"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
-		return
-	}
-	out, err := h.P2P.Execute(r.Context(), app.P2PInput{
-		ToMSISDN: req.ToMSISDN, AmountMinor: req.AmountMinor,
-		Note: req.Note, IdempotencyKey: idemKey,
-	})
-	if err != nil {
-		mapError(w, r, err)
-		return
-	}
-	kitresp.Success(w, http.StatusCreated, out, meta(r))
 }
 
 func (h *Handler) Merchant_(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +34,10 @@ func (h *Handler) Merchant_(w http.ResponseWriter, r *http.Request) {
 		AmountMinor int64  `json:"amount_minor"`
 		Ref         string `json:"ref"`
 	}
-	json.NewDecoder(r.Body).Decode(&req)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
+		return
+	}
 	merchantID, err := uuid.FromString(req.MerchantID)
 	if err != nil {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid merchant id", meta(r))

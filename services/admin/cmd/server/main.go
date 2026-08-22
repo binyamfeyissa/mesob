@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mesob-wallet/admin/internal/app"
 	"github.com/mesob-wallet/admin/internal/infra/config"
+	httpinfra "github.com/mesob-wallet/admin/internal/infra/http"
 	"github.com/mesob-wallet/admin/internal/infra/postgres"
 	adminhttp "github.com/mesob-wallet/admin/internal/transport/http"
 	kitlogging "github.com/mesob-wallet/go-kit/logging"
@@ -80,6 +81,15 @@ func main() {
 		AdminDB:    pool,
 	}
 
+	fraudClient := &httpinfra.FraudHTTPClient{
+		BaseURL:    cfg.FraudServiceURL,
+		HTTPClient: &http.Client{Timeout: 5 * time.Second},
+	}
+	scoringClient := &httpinfra.ScoringHTTPClient{
+		BaseURL:    cfg.ScoringServiceURL,
+		HTTPClient: &http.Client{Timeout: 5 * time.Second},
+	}
+
 	h := &adminhttp.Handler{
 		UpdateConfig: &app.UpdateConfigUseCase{
 			Config: configRepo,
@@ -103,6 +113,7 @@ func main() {
 			Users: userRepo,
 			Audit: auditRepo,
 		},
+		Users: userRepo,
 		ListAgents: &app.ListAgentsUseCase{
 			Agents: agentRepo,
 		},
@@ -177,6 +188,10 @@ func main() {
 		AuditRepo:           auditRepo,
 		FlagRepo:            flagRepo,
 		AgentManagementRepo: agentRepo,
+		AI: &app.AIUseCase{
+			FraudClient:   fraudClient,
+			ScoringClient: scoringClient,
+		},
 	}
 
 	mux := http.NewServeMux()

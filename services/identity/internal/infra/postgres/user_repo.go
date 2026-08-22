@@ -26,7 +26,7 @@ func (r *UserRepo) FindByMSISDN(ctx context.Context, msisdn string) (*domain.Use
 		SELECT id, msisdn, kyc_tier, region_id, status, preferred_lang, version,
 		       created_at, updated_at,
 		       COALESCE(role, 'USER') AS role,
-		       wallet_account_id
+		       wallet_account_id, credit_score
 		FROM users
 		WHERE (msisdn = $1 OR msisdn = $2 OR msisdn = $3) AND deleted_at IS NULL
 		LIMIT 1
@@ -39,7 +39,7 @@ func (r *UserRepo) FindByID(ctx context.Context, id uuid.UUID) (*domain.User, er
 		SELECT id, msisdn, kyc_tier, region_id, status, preferred_lang, version,
 		       created_at, updated_at,
 		       COALESCE(role, 'USER') AS role,
-		       wallet_account_id
+		       wallet_account_id, credit_score
 		FROM users
 		WHERE id = $1 AND deleted_at IS NULL
 	`, id)
@@ -48,8 +48,8 @@ func (r *UserRepo) FindByID(ctx context.Context, id uuid.UUID) (*domain.User, er
 
 func (r *UserRepo) Save(ctx context.Context, u *domain.User) error {
 	_, err := r.DB.Exec(ctx, `
-		INSERT INTO users (id, msisdn, kyc_tier, region_id, status, preferred_lang, version, role, wallet_account_id, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+		INSERT INTO users (id, msisdn, kyc_tier, region_id, status, preferred_lang, version, role, wallet_account_id, credit_score, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 		ON CONFLICT (id) DO UPDATE SET
 			kyc_tier         = EXCLUDED.kyc_tier,
 			status           = EXCLUDED.status,
@@ -57,8 +57,9 @@ func (r *UserRepo) Save(ctx context.Context, u *domain.User) error {
 			version          = EXCLUDED.version,
 			role             = EXCLUDED.role,
 			wallet_account_id = COALESCE(EXCLUDED.wallet_account_id, users.wallet_account_id),
+			credit_score     = COALESCE(EXCLUDED.credit_score, users.credit_score),
 			updated_at       = EXCLUDED.updated_at
-	`, u.ID, u.MSISDN, u.KYCTier, u.RegionID, string(u.Status), u.PreferredLang, u.Version, u.Role, u.WalletAccountID, u.CreatedAt, u.UpdatedAt)
+	`, u.ID, u.MSISDN, u.KYCTier, u.RegionID, string(u.Status), u.PreferredLang, u.Version, u.Role, u.WalletAccountID, u.CreditScore, u.CreatedAt, u.UpdatedAt)
 	return err
 }
 
@@ -93,7 +94,7 @@ func scanUser(row pgx.Row) (*domain.User, error) {
 		&u.ID, &u.MSISDN, &u.KYCTier, &u.RegionID,
 		&status, &u.PreferredLang, &u.Version,
 		&u.CreatedAt, &u.UpdatedAt, &u.Role,
-		&u.WalletAccountID,
+		&u.WalletAccountID, &u.CreditScore,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofrs/uuid"
 	"github.com/mesob-wallet/admin/internal/app"
+	"github.com/mesob-wallet/admin/internal/domain"
 	"github.com/mesob-wallet/admin/internal/infra/postgres"
 	kiterr "github.com/mesob-wallet/go-kit/errors"
 	kitresp "github.com/mesob-wallet/go-kit/response"
@@ -22,6 +23,7 @@ type Handler struct {
 	ListUsers    *app.ListUsersUseCase
 	GetUser      *app.GetUserDetailUseCase
 	UpdateStatus *app.UpdateUserStatusUseCase
+	Users        app.UserManagementRepository
 	ListAgents      *app.ListAgentsUseCase
 	GetAgentDetail  *app.GetAgentDetailUseCase
 	ApproveAgentKYC *app.ApproveAgentKYCUseCase
@@ -45,6 +47,7 @@ type Handler struct {
 	AuditRepo      app.AuditRepository
 	FlagRepo       app.FeatureFlagRepository
 	AgentManagementRepo app.AgentManagementRepository
+	AI             *app.AIUseCase
 }
 
 func RegisterRoutes(mux *http.ServeMux, h *Handler) {
@@ -92,6 +95,12 @@ func RegisterRoutes(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("POST /admin/groups/iddir/claims/{id}/status", h.UpdateIddirClaimStatus_)
 	mux.HandleFunc("POST /admin/groups/iddir/{id}/members/{userId}/remove", h.RemoveIddirGroupMember_)
 	mux.HandleFunc("POST /admin/groups/iddir/{id}/leader", h.ReassignIddirGroupLeader_)
+
+	mux.HandleFunc("GET /admin/ai/fraud/alerts", h.GetFraudAlerts)
+	mux.HandleFunc("POST /admin/ai/fraud/alerts/{id}/disposition", h.DispositionFraudAlert)
+	mux.HandleFunc("GET /admin/ai/scoring/models", h.ListScoringModels)
+	mux.HandleFunc("POST /admin/ai/scoring/models/{version}/promote", h.PromoteScoringModel)
+	mux.HandleFunc("POST /admin/ai/scoring/users/{id}/score", h.ScoreUser)
 }
 
 func (h *Handler) DashboardSummary(w http.ResponseWriter, r *http.Request) {
@@ -1038,4 +1047,119 @@ func (h *Handler) ProcessAgentPayout_(w http.ResponseWriter, r *http.Request) {
 	}
 
 	kitresp.Success(w, http.StatusOK, map[string]string{"status": "ok"}, meta(r))
+}
+
+func (h *Handler) GetFraudAlerts(w http.ResponseWriter, r *http.Request) {
+	limit := 50
+	if l := r.URL.Query().Get("limit"); l != "" {
+		fmt.Sscanf(l, "%d", &limit)
+	}
+	cursor := r.URL.Query().Get("cursor")
+
+	alerts, err := h.AI.GetOpenFraudAlerts(r.Context(), limit, cursor)
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
+	}
+	if alerts == nil {
+		alerts = []domain.FraudAlert{}
+	}
+	kitresp.Success(w, http.StatusOK, alerts, meta(r))
+}
+
+func (h *Handler) DispositionFraudAlert(w http.ResponseWriter, r *http.Request) {
+	alertID := r.PathValue("id")
+	if alertID == "" {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid alert id", meta(r))
+		return
+	}
+
+	var req struct {
+		Disposition string `json:"disposition"`
+		Note        string `json:"note"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
+		return
+	}
+
+	actorID := subFromBearer(r).String()
+	res, err := h.AI.DispositionFraudAlert(r.Context(), alertID, req.Disposition, req.Note, actorID)
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
+	}
+	kitresp.Success(w, http.StatusOK, res, meta(r))
+}
+
+func (h *Handler) ListScoringModels(w http.ResponseWriter, r *http.Request) {
+	models, err := h.AI.ListScoringModels(r.Context())
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
+	}
+	if models == nil {
+		models = []domain.ModelInfo{}
+	}
+	kitresp.Success(w, http.StatusOK, models, meta(r))
+}
+
+func (h *Handler) PromoteScoringModel(w http.ResponseWriter, r *http.Request) {
+	version := r.PathValue("version")
+	if version == "" {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_VERSION", "invalid model version", meta(r))
+		return
+	}
+
+	var req struct {
+		CanaryPct          int    `json:"canary_pct"`
+		SecondAuthoriserID string `json:"second_authoriser_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), meta(r))
+		return
+	}
+
+	res, err := h.AI.PromoteScoringModel(r.Context(), version, req.CanaryPct, req.SecondAuthoriserID)
+	if err != nil {
+		kitresp.Err(w, http.StatusInternalServerError, "INTERNAL", err.Error(), meta(r))
+		return
+	}
+	kitresp.Success(w, http.StatusOK, res, meta(r))
+}
+
+func (h *Handler) ScoreUser(w http.ResponseWriter, r *http.Request) {
+	userID := r.PathValue("id")
+	if userID == "" {
+		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid user id", meta(r))
+		return
+	}
+
+	var req struct {
+		ForceRecompute bool `json:"force_recompute"`
+	}
+	// Decode may fail if body is empty, which is fine, force_recompute will be false
+	json.NewDecoder(r.Body).Decode(&req)
+
+	res, err := h.AI.ScoreUser(r.Context(), userID, req.ForceRecompute)
+	if err != nil {
+		code := "INTERNAL"
+		if strings.Contains(err.Error(), "INSUFFICIENT_HISTORY") {
+			code = "INSUFFICIENT_HISTORY"
+		}
+		kitresp.Err(w, http.StatusInternalServerError, code, err.Error(), meta(r))
+		return
+	}
+
+	if scoreVal, ok := res["score"].(float64); ok {
+		// Persist the score to the database asynchronously or synchronously
+		// Note: We ignore errors from UpdateUserScore to ensure the client still gets the response,
+		// or we could log it.
+		uuidVal, err := uuid.FromString(userID)
+		if err == nil {
+			_ = h.Users.UpdateUserScore(r.Context(), uuidVal, scoreVal)
+		}
+	}
+
+	kitresp.Success(w, http.StatusOK, res, meta(r))
 }

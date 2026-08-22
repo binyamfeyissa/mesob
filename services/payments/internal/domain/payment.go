@@ -7,7 +7,6 @@ import (
 
 type PaymentType string
 const (
-	PaymentP2P      PaymentType = "P2P"
 	PaymentMerchant PaymentType = "MERCHANT"
 	PaymentBill     PaymentType = "BILL"
 )

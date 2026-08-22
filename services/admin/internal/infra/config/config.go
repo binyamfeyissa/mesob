@@ -13,6 +13,8 @@ type Config struct {
 	AgentDBURL    string
 	KafkaBrokers string
 	RedisURL     string
+	FraudServiceURL string
+	ScoringServiceURL string
 }
 
 func Load() Config {
@@ -27,6 +29,8 @@ func Load() Config {
 		AgentDBURL:    getenv("MESOB_AGENT_DB_URL", "postgres://mesob:mesob@localhost:5432/mesob_agent?sslmode=disable"),
 		KafkaBrokers: getenv("MESOB_ADMIN_KAFKA_BROKERS", "localhost:9092"),
 		RedisURL:     getenv("MESOB_ADMIN_REDIS_URL", "localhost:6379"),
+		FraudServiceURL: getenv("MESOB_FRAUD_SERVICE_URL", "http://localhost:9002"),
+		ScoringServiceURL: getenv("MESOB_SCORING_SERVICE_URL", "http://localhost:9001"),
 	}
 }
 

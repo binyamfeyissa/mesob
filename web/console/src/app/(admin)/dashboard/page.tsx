@@ -196,7 +196,7 @@ export default function DashboardPage() {
               <Table
                 columns={txnColumns}
                 data={transactions}
-                keyExtractor={(t) => t.id}
+                keyField="id"
                 emptyMessage="No recent transactions found."
               />
             )}

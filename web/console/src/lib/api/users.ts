@@ -8,6 +8,7 @@ export interface User {
   role: string;
   status: string;
   preferred_lang: string;
+  credit_score?: number | null;
   created_at: string;
   last_login: string;
 }
