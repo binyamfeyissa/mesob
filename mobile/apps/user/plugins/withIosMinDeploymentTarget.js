@@ -2,7 +2,7 @@
 // 15.0 (e.g. RNSVG 12.4, AsyncStorage resources 13.4), failing the build
 // before compilation. Bump every pod target to the React Native 0.81
 // minimum (15.5) in the Podfile post_install hook.
-const { withDangerousMod } = require('@expo/config-plugins');
+const { withDangerousMod, withXcodeProject } = require('@expo/config-plugins');
 const fs = require('fs');
 const path = require('path');
 
@@ -30,6 +30,21 @@ function patchPodfile(contents) {
 }
 
 function withIosMinDeploymentTarget(config) {
+  // App target itself must also be >= 15.5: Expo's Swift module is built
+  // with a 15.5 minimum, so an app target at the prebuild default 15.1
+  // fails with "compiling for iOS 15.1, but module 'Expo' has a minimum
+  // deployment target of iOS 15.5".
+  config = withXcodeProject(config, (cfg) => {
+    const project = cfg.modResults;
+    const configs = project.pbxXCBuildConfigurationSection();
+    for (const key of Object.keys(configs)) {
+      const settings = configs[key] && configs[key].buildSettings;
+      if (settings && settings.IPHONEOS_DEPLOYMENT_TARGET !== undefined) {
+        settings.IPHONEOS_DEPLOYMENT_TARGET = '15.5';
+      }
+    }
+    return cfg;
+  });
   return withDangerousMod(config, [
     'ios',
     async (cfg) => {
