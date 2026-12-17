@@ -29,7 +29,7 @@ import { CopyChip } from "../../../../src/components/kinetik/copy-chip";
 import { Skeleton, SkeletonGroup } from "../../../../src/components/kinetik/skeleton-sweep";
 import {
   Avatar, Card, Header, LanguagePicker, MesobRow, Screen, SectionTitle,
-  StatusPill, ThemeRow, formatETB, useToast,
+  ServerUrlSetting, StatusPill, ThemeRow, formatETB, useToast,
 } from "../../../../src/components/mesob";
 import { useT } from "../../../../src/i18n";
 
@@ -293,6 +293,7 @@ export function ProfileScreen() {
       <View style={styles.rows}>
         <ThemeRow />
         <LanguagePicker />
+        <ServerUrlSetting />
         <StatusButton
           status={syncStatus}
           onPress={handleSync}

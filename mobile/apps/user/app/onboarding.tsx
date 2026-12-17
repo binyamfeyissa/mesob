@@ -15,7 +15,7 @@ import {
 import { useOnboardingStore } from "../../../src/lib/onboardingStore";
 import { useKinetikTheme } from "../../../src/lib/kinetik/tokens/theme";
 import { LANGUAGES, useLanguageStore, useT, type Lang } from "../../../src/i18n";
-import { Card, IconButton } from "../../../src/components/mesob";
+import { Card, IconButton, ServerUrlLink } from "../../../src/components/mesob";
 import { GlideRadio } from "../../../src/components/kinetik/glide-radio";
 import { LetterMorph } from "../../../src/components/kinetik/letter-morph";
 import { PageDots } from "../../../src/components/kinetik/page-dots";
@@ -114,6 +114,7 @@ export default function OnboardingScreen() {
         ) : (
           <View style={styles.spacer} />
         )}
+        <ServerUrlLink />
         <Pressable onPress={handleComplete} accessibilityRole="button" hitSlop={8} style={styles.skip}>
           <Text style={[styles.skipText, { color: colors.textMuted }]}>{t("auth.skip")}</Text>
         </Pressable>

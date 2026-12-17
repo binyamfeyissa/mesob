@@ -2,9 +2,9 @@
  * Mesob component layer on Kinetik tokens — shared by user + agent apps.
  * Hugeicons only. No hard-coded colours: everything reads useKinetikTheme().
  */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
-  Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
   type RefreshControlProps, type StyleProp, type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -14,6 +14,10 @@ import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { ThemeSwitch } from "../kinetik/theme-switch";
 import { useMesobScheme } from "../../theme/mesob";
 import { LANGUAGES, useLanguageStore, useT, type Lang } from "../../i18n";
+import {
+  normalizeGatewayUrl, setGatewayUrl, testGatewayConnection, useGatewayUrl,
+} from "../../lib/gateway";
+import { useToast } from "../kinetik/toast-stack";
 
 export { ToastProvider, useToast } from "../kinetik/toast-stack";
 export { PinPad, PinDots, isWeakPin } from "./pin-pad";
@@ -262,6 +266,152 @@ export function LanguagePicker() {
   );
 }
 
+/** Runtime gateway URL: point the app at the Mac Docker gateway over LAN. */
+export function ServerUrlSetting() {
+  const t = useT();
+  const toast = useToast();
+  const { colors } = useKinetikTheme();
+  const current = useGatewayUrl();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"save" | "test" | null>(null);
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const value = draft ?? current;
+
+  const save = async () => {
+    const normalized = normalizeGatewayUrl(value);
+    if (!normalized) {
+      setStatus({ ok: false, text: t("settings.serverInvalid") });
+      return;
+    }
+    setBusy("save");
+    try {
+      await setGatewayUrl(normalized);
+      setDraft(null);
+      setStatus(null);
+      toast.show({ title: t("settings.serverSaved"), description: normalized, tone: "success" });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const test = async () => {
+    setBusy("test");
+    setStatus(null);
+    try {
+      const result = await testGatewayConnection(value);
+      setStatus({
+        ok: result.ok,
+        text: result.ok
+          ? `${t("settings.serverOk")} (${result.status})`
+          : `${t("settings.serverFail")}${result.error ? `: ${result.error}` : result.status ? ` (${result.status})` : ""}`,
+      });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const reset = async () => {
+    await setGatewayUrl(null);
+    setDraft(null);
+    setStatus(null);
+    toast.show({ title: t("settings.serverSaved"), tone: "neutral" });
+  };
+
+  const btn = (label: string, onPress: () => void, primary = false, disabled = false) => (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={[styles.serverBtn, {
+        backgroundColor: primary ? colors.ember : colors.surfaceSunken,
+        borderColor: primary ? colors.ember : colors.border,
+        opacity: disabled ? 0.55 : 1,
+      }]}
+    >
+      <Text style={[styles.serverBtnText, { color: primary ? colors.onEmber : colors.text }]}>{label}</Text>
+    </Pressable>
+  );
+
+  return (
+    <View style={[styles.langCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <View style={styles.langHead}>
+        <HugeiconsIcon icon={GlobeIcon} size={19} color={colors.azure} strokeWidth={1.8} />
+        <Text style={[styles.rowTitle, { color: colors.text }]}>{t("settings.serverUrl")}</Text>
+      </View>
+      <Text style={[styles.serverHint, { color: colors.textMuted }]}>{t("settings.serverUrlHint")}</Text>
+      <Text style={[styles.serverCurrent, { color: colors.textMuted }]}>
+        {t("settings.serverCurrent")}: {current}
+      </Text>
+      <TextInput
+        value={value}
+        onChangeText={setDraft}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+        placeholder="http://192.168.1.10:8000"
+        placeholderTextColor={colors.textSubtle}
+        accessibilityLabel={t("settings.serverUrl")}
+        style={[styles.serverInput, {
+          backgroundColor: colors.surfaceSunken, borderColor: colors.border, color: colors.text,
+        }]}
+      />
+      {status ? (
+        <Text style={[styles.serverStatus, { color: status.ok ? colors.success : colors.danger }]}>
+          {status.text}
+        </Text>
+      ) : null}
+      <View style={styles.serverBtnRow}>
+        {btn(t("settings.serverSave"), save, true, busy != null)}
+        {btn(busy === "test" ? t("common.loading") : t("settings.serverTest"), test, false, busy != null)}
+        {btn(t("settings.serverReset"), reset, false, busy != null)}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Pre-login entry to the Server URL setting: small link showing the current
+ * host, opens a sheet with the full setting. Used on login/register/
+ * onboarding so the gateway can be set before any auth call.
+ */
+export function ServerUrlLink() {
+  const t = useT();
+  const { colors } = useKinetikTheme();
+  const current = useGatewayUrl();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Pressable
+        onPress={() => setOpen(true)}
+        accessibilityRole="button"
+        accessibilityLabel={t("settings.serverUrl")}
+        hitSlop={8}
+        style={styles.serverLink}
+      >
+        <HugeiconsIcon icon={GlobeIcon} size={16} color={colors.azure} strokeWidth={1.8} />
+        <Text style={[styles.serverLinkText, { color: colors.azure }]} numberOfLines={1}>
+          {t("settings.serverUrl")}: {current.replace(/^https?:\/\//, "")}
+        </Text>
+      </Pressable>
+      <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
+        <Pressable style={styles.sheetBackdrop} onPress={() => setOpen(false)} accessibilityLabel={t("common.done")} />
+        <View style={[styles.sheet, { backgroundColor: colors.background, borderColor: colors.border }]}>
+          <ServerUrlSetting />
+          <Pressable
+            onPress={() => setOpen(false)}
+            accessibilityRole="button"
+            accessibilityLabel={t("common.done")}
+            style={[styles.sheetDone, { backgroundColor: colors.ember }]}
+          >
+            <Text style={[styles.serverBtnText, { color: colors.onEmber }]}>{t("common.done")}</Text>
+          </Pressable>
+        </View>
+      </Modal>
+    </>
+  );
+}
+
 export function formatETB(minor: number, decimals = 2): string {
   return (Number(minor || 0) / 100).toLocaleString("en-US", {
     minimumFractionDigits: decimals, maximumFractionDigits: decimals,
@@ -304,4 +454,25 @@ const styles = StyleSheet.create({
   langRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   langChip: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 9 },
   langChipText: { fontSize: 13.5, fontWeight: "700" },
+  serverHint: { fontSize: 12.5, lineHeight: 17 },
+  serverCurrent: { fontSize: 12.5, fontWeight: "600" },
+  serverInput: {
+    borderRadius: 14, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 12,
+    fontSize: 15, fontWeight: "600",
+  },
+  serverStatus: { fontSize: 13, fontWeight: "700" },
+  serverBtnRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  serverBtn: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 9 },
+  serverBtnText: { fontSize: 13.5, fontWeight: "700" },
+  serverLink: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center",
+    gap: 6, paddingVertical: 10,
+  },
+  serverLinkText: { fontSize: 13.5, fontWeight: "700", flexShrink: 1 },
+  sheetBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)" },
+  sheet: {
+    borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1,
+    padding: 20, paddingBottom: 36, gap: 14,
+  },
+  sheetDone: { borderRadius: 999, paddingVertical: 13, alignItems: "center" },
 });

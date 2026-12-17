@@ -1,6 +1,6 @@
 import { operationQueue, QueuedOperation } from "./queue";
+import { ensureGatewayLoaded, getGatewayUrl } from "../lib/gateway";
 
-const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL ?? "http://localhost:8000";
 
 export interface SyncResult {
   appliedCount: number;
@@ -18,10 +18,11 @@ export async function syncPendingOperations(
   authToken: string,
   onItemDone?: OnItemDone
 ): Promise<SyncResult> {
+  await ensureGatewayLoaded();
   const pending = operationQueue.getPending();
   if (pending.length === 0) return { appliedCount: 0, rejectedCount: 0, skippedCount: 0 };
 
-  const response = await fetch(`${GATEWAY_URL}/v1/agent/sync`, {
+  const response = await fetch(`${getGatewayUrl()}/v1/agent/sync`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

@@ -5,8 +5,11 @@
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useAuthStore } from "../lib/authStore";
+import { ensureGatewayLoaded, getGatewayUrl } from "../lib/gateway";
 
-export const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL ?? "http://localhost:8000";
+export { getGatewayUrl };
+/** Build-time snapshot for compatibility; requests use getGatewayUrl() per call. */
+export const GATEWAY_URL = getGatewayUrl();
 
 let _accessToken: string | null = null;
 let isRefreshing = false;
@@ -48,6 +51,7 @@ export class ApiError extends Error {
 }
 
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  await ensureGatewayLoaded();
   let headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(options.headers as Record<string, string>),
@@ -57,7 +61,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
 
   let res: Response;
   try {
-    res = await fetch(`${GATEWAY_URL}/v1${path}`, { ...options, headers });
+    res = await fetch(`${getGatewayUrl()}/v1${path}`, { ...options, headers });
   } catch (err: any) {
     throw new ApiError(err?.message || "Network request failed. Couldn't reach server.", 0, "NETWORK_ERROR");
   }
@@ -84,7 +88,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
           failedQueue.push({ resolve, reject });
         });
         headers.Authorization = `Bearer ${newToken}`;
-        const retryRes = await fetch(`${GATEWAY_URL}/v1${path}`, { ...options, headers });
+        const retryRes = await fetch(`${getGatewayUrl()}/v1${path}`, { ...options, headers });
         if (!retryRes.ok) throw new ApiError("Retry failed", retryRes.status);
         if (retryRes.status === 204 || retryRes.headers.get("content-length") === "0") return {} as T;
         return retryRes.json();
@@ -99,7 +103,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
       const rt = await AsyncStorage.getItem("refresh_token");
       if (!rt) throw new Error("No refresh token");
 
-      const refreshRes = await fetch(`${GATEWAY_URL}/v1/identity/token/refresh`, {
+      const refreshRes = await fetch(`${getGatewayUrl()}/v1/identity/token/refresh`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -121,7 +125,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
 
       // Retry original request
       headers.Authorization = `Bearer ${d.access_token}`;
-      const retryRes = await fetch(`${GATEWAY_URL}/v1${path}`, { ...options, headers });
+      const retryRes = await fetch(`${getGatewayUrl()}/v1${path}`, { ...options, headers });
       if (!retryRes.ok) throw new ApiError("Retry failed after refresh", retryRes.status);
       if (retryRes.status === 204 || retryRes.headers.get("content-length") === "0") return {} as T;
       return retryRes.json();

@@ -4,7 +4,7 @@ import { apiFetch } from "../../api/client";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { useLanguageStore, useT } from "../../i18n";
 import {
-  IconButton, LanguagePicker, PhoneField, Screen,
+  IconButton, LanguagePicker, PhoneField, Screen, ServerUrlLink,
   isValidEthiopianMobile, toMsisdn, useToast,
 } from "../../components/mesob";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
@@ -117,6 +117,7 @@ export function RegisterScreen({ onSuccess, onBack, onLogin }: RegisterScreenPro
 
         <View style={styles.language}>
           <LanguagePicker />
+          <ServerUrlLink />
         </View>
 
         <Text style={[styles.terms, { color: colors.textSubtle }]}>{t("auth.termsLine")}</Text>

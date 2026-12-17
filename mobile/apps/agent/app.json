@@ -14,7 +14,12 @@
     },
     "ios": {
       "bundleIdentifier": "com.mesobwallet.agent",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
     },
     "plugins": [
       [

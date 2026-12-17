@@ -3,8 +3,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { setAccessToken } from "../api/client";
 import { clearQueryCache } from "../api/queryClient";
 import { clearPin } from "../utils/pin";
+import { ensureGatewayLoaded, getGatewayUrl } from "./gateway";
 
-const GATEWAY = process.env.EXPO_PUBLIC_GATEWAY_URL ?? "http://localhost:8000";
 
 export interface AuthUser {
   userId: string;
@@ -43,13 +43,14 @@ export const useAuthStore = create<AuthStore>((set) => ({
   setUnlocked: (val) => set({ isUnlocked: val }),
 
   hydrate: async () => {
+    await ensureGatewayLoaded();
     const rt = await AsyncStorage.getItem("refresh_token");
     if (!rt) {
       set({ isReady: true });
       return;
     }
     try {
-      const res = await fetch(`${GATEWAY}/v1/identity/token/refresh`, {
+      const res = await fetch(`${getGatewayUrl()}/v1/identity/token/refresh`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

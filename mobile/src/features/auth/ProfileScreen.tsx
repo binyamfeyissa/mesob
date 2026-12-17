@@ -21,7 +21,7 @@ import { NoticeBar } from "../../components/kinetik/notice-bar";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
 import {
   Avatar, Header, LanguagePicker, MesobRow, PinDots, PinPad, Screen,
-  SectionTitle, StatusPill, ThemeRow, isWeakPin, useToast,
+  SectionTitle, ServerUrlSetting, StatusPill, ThemeRow, isWeakPin, useToast,
 } from "../../components/mesob";
 import { EntriesSkeleton } from "../wallet/TransactionList";
 import { PrimaryButton, TextField } from "../payments/PaymentFlow";
@@ -162,6 +162,7 @@ export function ProfileScreen() {
         <View style={{ gap: 10 }}>
           <ThemeRow />
           <LanguagePicker />
+          <ServerUrlSetting />
           <Text style={[styles.hint, { color: colors.textMuted }]}>{t("profile.languageSub")}</Text>
         </View>
 

@@ -17,7 +17,7 @@ import { useKinetikTheme } from "../../../../src/lib/kinetik/tokens/theme";
 import { StatusButton, type ButtonStatus } from "../../../../src/components/kinetik/status-button";
 import { NoticeBar } from "../../../../src/components/kinetik/notice-bar";
 import {
-  LanguagePicker, PhoneField, PinDots, PinPad,
+  LanguagePicker, PhoneField, PinDots, PinPad, ServerUrlLink,
   isValidEthiopianMobile, toMsisdn, useToast,
 } from "../../../../src/components/mesob";
 import { useT } from "../../../../src/i18n";
@@ -269,6 +269,7 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
           </View>
 
           <LanguagePicker />
+          <ServerUrlLink />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

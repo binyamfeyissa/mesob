@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { apiFetch, getAccessToken, GATEWAY_URL } from "./client";
+import { apiFetch, getAccessToken } from "./client";
+import { useGatewayUrl } from "../lib/gateway";
 import { useAuthStore } from "../lib/authStore";
 
 export interface Notification {
@@ -46,13 +47,14 @@ export function useNotificationWebSocket() {
   const queryClient = useQueryClient();
   const wsRef = useRef<WebSocket | null>(null);
   const { isAuthenticated } = useAuthStore();
+  const gatewayUrl = useGatewayUrl();
 
   useEffect(() => {
     const token = getAccessToken();
     if (!token || !isAuthenticated) return;
 
     // Convert http:// to ws://
-    const wsUrl = GATEWAY_URL.replace("http", "ws") + `/v1/notify/ws?token=${token}`;
+    const wsUrl = gatewayUrl.replace("http", "ws") + `/v1/notify/ws?token=${token}`;
     
     let reconnectTimer: NodeJS.Timeout;
     
@@ -94,5 +96,5 @@ export function useNotificationWebSocket() {
         wsRef.current.close();
       }
     };
-  }, [queryClient, isAuthenticated]);
+  }, [queryClient, isAuthenticated, gatewayUrl]);
 }

@@ -8,7 +8,7 @@ import * as LocalAuthentication from "expo-local-authentication";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { useT } from "../../i18n";
 import {
-  IconButton, LanguagePicker, PhoneField, PinDots, PinPad, Screen,
+  IconButton, LanguagePicker, PhoneField, PinDots, PinPad, Screen, ServerUrlLink,
   isValidEthiopianMobile, toMsisdn, useToast,
 } from "../../components/mesob";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
@@ -248,6 +248,7 @@ export function LoginScreen({ onSuccess, onRegister, expectedRole }: LoginScreen
 
           <View style={styles.language}>
             <LanguagePicker />
+            <ServerUrlLink />
           </View>
         </KeyboardAvoidingView>
       </Screen>
