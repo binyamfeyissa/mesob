@@ -4,6 +4,12 @@ name: iOS unsigned IPA (sideload)
 # Install on iPhone with SideStore / Sideloadly using a free Apple ID
 # (free-account signing expires after 7 days; refresh to keep using).
 # No Apple Developer account or certificates are used here.
+#
+# Phone -> Docker: the app talks to the gateway (Docker port 8000 on the Mac).
+# On iPhone "localhost" is the phone itself, so either pass gateway_url below
+# (Mac LAN IP, e.g. http://192.168.1.10:8000, same Wi-Fi) so it is embedded
+# in the JS bundle, or set it at runtime in Profile -> Server URL. Push
+# builds embed no URL and use the runtime setting / localhost default.
 
 on:
   workflow_dispatch:
@@ -16,6 +22,11 @@ on:
           - user
           - agent
         default: both
+      gateway_url:
+        description: "Gateway URL embedded in the app, e.g. http://192.168.1.10:8000 (optional)"
+        type: string
+        required: false
+        default: ""
   push:
     branches:
       - redesign-kinetik-ui
@@ -35,21 +46,18 @@ jobs:
     name: ${{ matrix.label }} unsigned IPA
     runs-on: macos-15
     timeout-minutes: 60
-    # On manual runs, honour the app input; pushes build both.
-    if: github.event_name == 'push' || inputs.app == 'both' || inputs.app == matrix.app
     concurrency:
       group: ios-unsigned-ipa-${{ github.ref }}-${{ matrix.app }}
       cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - app: user
-            label: Mesob Wallet
-            ipa: MesobWallet-unsigned.ipa
-          - app: agent
-            label: Mesob Agent
-            ipa: MesobAgent-unsigned.ipa
+        include: >-
+          ${{ fromJSON(
+            inputs.app == 'user' && '[{"app":"user","label":"Mesob Wallet","ipa":"MesobWallet-unsigned.ipa"}]'
+            || inputs.app == 'agent' && '[{"app":"agent","label":"Mesob Agent","ipa":"MesobAgent-unsigned.ipa"}]'
+            || '[{"app":"user","label":"Mesob Wallet","ipa":"MesobWallet-unsigned.ipa"},{"app":"agent","label":"Mesob Agent","ipa":"MesobAgent-unsigned.ipa"}]'
+          ) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -75,6 +83,8 @@ jobs:
 
       - name: Expo prebuild (iOS)
         working-directory: mobile/apps/${{ matrix.app }}
+        env:
+          EXPO_PUBLIC_GATEWAY_URL: ${{ inputs.gateway_url }}
         run: npx expo prebuild --platform ios --clean --no-install
 
       - name: Point Xcode JS bundling at this Node
@@ -90,6 +100,10 @@ jobs:
 
       - name: Build unsigned Release app
         working-directory: mobile/apps/${{ matrix.app }}
+        env:
+          # Embedded into the JS bundle by Metro during the Xcode build.
+          # Empty on push builds: app falls back to runtime Server URL setting.
+          EXPO_PUBLIC_GATEWAY_URL: ${{ inputs.gateway_url }}
         run: |
           set -euo pipefail
           WORKSPACE=$(ls -d ios/*.xcworkspace | head -n 1)
