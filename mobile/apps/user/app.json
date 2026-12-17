@@ -26,7 +26,8 @@
         }
       ],
       "expo-secure-store",
-      "expo-font"
+      "expo-font",
+      "./plugins/withIosMinDeploymentTarget"
     ],
     "web": {
       "bundler": "metro"

@@ -28,7 +28,8 @@
           "root": "app"
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "./plugins/withIosMinDeploymentTarget"
     ],
     "web": {
       "bundler": "metro"
