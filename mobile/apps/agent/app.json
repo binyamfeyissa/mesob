@@ -4,7 +4,7 @@
     "slug": "mesob-agent",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "scheme": "mesob-agent",
     "android": {
       "adaptiveIcon": {
@@ -17,11 +17,17 @@
       "supportsTablet": false
     },
     "plugins": [
-      ["expo-router", { "root": "app" }],
+      [
+        "expo-router",
+        {
+          "root": "app"
+        }
+      ],
       "expo-secure-store"
     ],
     "web": {
       "bundler": "metro"
-    }
+    },
+    "newArchEnabled": true
   }
 }

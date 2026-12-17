@@ -8,22 +8,36 @@ import { operationQueue } from "../../../src/sync/queue";
 import { useNotificationWebSocket } from "../../../src/api/notification";
 
 import { queryClient } from "../../../src/api/queryClient";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { MesobThemeProvider, useThemeStore } from "../../../src/theme/mesob";
+import { useLanguageStore } from "../../../src/i18n";
+import { ToastProvider } from "../../../src/components/mesob";
+import { useKinetikTheme } from "../../../src/lib/kinetik/tokens/theme";
 
 export default function RootLayout() {
   useEffect(() => {
     operationQueue.hydrate();
+    useThemeStore.getState().hydrate();
+    useLanguageStore.getState().hydrate();
   }, []);
 
   return (
-    <SafeAreaProvider>
-      <QueryClientProvider client={queryClient}>
-        <AuthGuard />
-      </QueryClientProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <MesobThemeProvider variant="agent">
+        <SafeAreaProvider>
+          <QueryClientProvider client={queryClient}>
+            <ToastProvider>
+              <AuthGuard />
+            </ToastProvider>
+          </QueryClientProvider>
+        </SafeAreaProvider>
+      </MesobThemeProvider>
+    </GestureHandlerRootView>
   );
 }
 
 function AuthGuard() {
+  const { colors } = useKinetikTheme();
   const { isReady, isAuthenticated, hydrate, user, logout } = useAuthStore();
   const router = useRouter();
   const segments = useSegments();
@@ -53,7 +67,7 @@ function AuthGuard() {
     <View style={{ flex: 1 }}>
       <Slot />
       {!isReady && (
-        <View style={[StyleSheet.absoluteFill, styles.splash]}>
+        <View style={[StyleSheet.absoluteFill, styles.splash, { backgroundColor: colors.background }]}>
           <ActivityIndicator color="#2563EB" size="large" />
         </View>
       )}

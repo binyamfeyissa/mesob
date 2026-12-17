@@ -1,0 +1,109 @@
+/**
+ * Mesob theme on Kinetik tokens.
+ * User app: blue accent, gold secondary. Agent app: gold-led, blue secondary.
+ * Light + dark, persisted choice, system by default.
+ */
+import { create } from "zustand";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useColorScheme } from "react-native";
+import type { ReactNode } from "react";
+import { KinetikProvider } from "../lib/kinetik/tokens/theme";
+import type { Palette } from "../lib/kinetik/tokens/tokens";
+
+export type ThemeMode = "system" | "light" | "dark";
+export type MesobVariant = "user" | "agent";
+
+const STORAGE_KEY = "mesob.themeMode";
+
+interface ThemeStore {
+  mode: ThemeMode;
+  hydrated: boolean;
+  hydrate: () => Promise<void>;
+  setMode: (mode: ThemeMode) => void;
+}
+
+export const useThemeStore = create<ThemeStore>((set) => ({
+  mode: "system",
+  hydrated: false,
+  hydrate: async () => {
+    try {
+      const raw = await AsyncStorage.getItem(STORAGE_KEY);
+      if (raw === "light" || raw === "dark" || raw === "system") set({ mode: raw });
+    } catch { /* keep system */ }
+    set({ hydrated: true });
+  },
+  setMode: (mode) => {
+    set({ mode });
+    AsyncStorage.setItem(STORAGE_KEY, mode).catch(() => {});
+  },
+}));
+
+const BLUE = "#1267E8";
+const BLUE_DARK = "#4D8DFF";
+const GOLD = "#E0A721";
+const GOLD_DARK = "#F2BE4A";
+
+function palette(variant: MesobVariant, scheme: "light" | "dark"): Partial<Palette> {
+  const dark = scheme === "dark";
+  const ground: Partial<Palette> = dark
+    ? {
+        background: "#060F24", surface: "#0C1A38", surfaceRaised: "#13264D",
+        surfaceSunken: "#040B1C", border: "rgba(148,184,255,0.14)",
+        borderStrong: "rgba(148,184,255,0.28)", text: "#F2F6FF",
+        textMuted: "#A9BBDD", textSubtle: "#7288AD",
+        track: "rgba(148,184,255,0.14)", skeleton: "#10203F",
+        skeletonHighlight: "#1A3060", scrim: "rgba(2,6,18,0.66)",
+      }
+    : {
+        background: "#F5F8FD", surface: "#FFFFFF", surfaceRaised: "#FFFFFF",
+        surfaceSunken: "#EAF1FB", border: "rgba(10,45,110,0.10)",
+        borderStrong: "rgba(10,45,110,0.22)", text: "#0B1738",
+        textMuted: "#5B6B8C", textSubtle: "#8A97B5",
+        track: "rgba(10,45,110,0.08)", skeleton: "#E4ECF8",
+        skeletonHighlight: "#F4F8FE", scrim: "rgba(6,18,48,0.40)",
+      };
+  const blue = dark ? BLUE_DARK : BLUE;
+  const gold = dark ? GOLD_DARK : GOLD;
+  if (variant === "agent") {
+    return {
+      ...ground,
+      ember: gold, emberSoft: dark ? "rgba(242,190,74,0.16)" : "rgba(224,167,33,0.16)",
+      onEmber: "#2A1D00",
+      ice: blue, iceSoft: dark ? "rgba(77,141,255,0.16)" : "rgba(18,103,232,0.10)",
+      onIce: "#FFFFFF",
+      azure: blue, azureSoft: dark ? "rgba(77,141,255,0.16)" : "rgba(18,103,232,0.10)",
+      onAzure: "#FFFFFF", sky: dark ? "#8FBBFF" : "#4D8DFF",
+      warning: gold,
+    };
+  }
+  return {
+    ...ground,
+    ember: blue, emberSoft: dark ? "rgba(77,141,255,0.16)" : "rgba(18,103,232,0.10)",
+    onEmber: "#FFFFFF",
+    ice: gold, iceSoft: dark ? "rgba(242,190,74,0.16)" : "rgba(224,167,33,0.16)",
+    onIce: "#2A1D00",
+    azure: blue, azureSoft: dark ? "rgba(77,141,255,0.16)" : "rgba(18,103,232,0.10)",
+    onAzure: "#FFFFFF", sky: dark ? "#8FBBFF" : "#4D8DFF",
+    warning: dark ? GOLD_DARK : "#B97A00",
+  };
+}
+
+export function MesobThemeProvider({ variant, children }: { variant: MesobVariant; children: ReactNode }) {
+  const mode = useThemeStore((s) => s.mode);
+  const system = useColorScheme();
+  const scheme = mode === "system" ? (system === "dark" ? "dark" : "light") : mode;
+  return (
+    <KinetikProvider scheme={scheme} colors={palette(variant, scheme)}>
+      {children}
+    </KinetikProvider>
+  );
+}
+
+/** Resolved scheme + toggle for Theme Switch wiring. */
+export function useMesobScheme() {
+  const mode = useThemeStore((s) => s.mode);
+  const setMode = useThemeStore((s) => s.setMode);
+  const system = useColorScheme();
+  const scheme: "light" | "dark" = mode === "system" ? (system === "dark" ? "dark" : "light") : mode;
+  return { mode, scheme, setMode, setScheme: (s: "light" | "dark") => setMode(s) };
+}

@@ -1,110 +1,65 @@
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, StyleSheet } from "react-native";
 import { Tabs } from "expo-router";
-import { HugeiconsIcon } from "@hugeicons/react-native";
-import type { IconSvgElement } from "@hugeicons/react-native";
-import {
-  Home01Icon,
-  UserGroupIcon,
-  Wallet01Icon,
-  UserCircleIcon,
-} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
+import { Home01Icon, UserGroupIcon, Wallet01Icon, UserCircleIcon } from "@hugeicons/core-free-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors } from "../../../../src/theme/tokens";
+import { LiquidTabs } from "../../../../src/components/kinetik/liquid-tabs";
+import { useKinetikTheme } from "../../../../src/lib/kinetik/tokens/theme";
+import { useT, type TranslationKey } from "../../../../src/i18n";
 
-const TABS: { name: string; label: string; icon: IconSvgElement }[] = [
-  { name: "index",     label: "Home",   icon: Home01Icon },
-  { name: "community", label: "Groups", icon: UserGroupIcon },
-  { name: "loans",     label: "Loan",   icon: Wallet01Icon },
-  { name: "profile",   label: "Profile",icon: UserCircleIcon },
+const TABS: { name: string; labelKey: TranslationKey; icon: IconSvgElement }[] = [
+  { name: "index", labelKey: "tab.home", icon: Home01Icon },
+  { name: "community", labelKey: "tab.groups", icon: UserGroupIcon },
+  { name: "loans", labelKey: "tab.loan", icon: Wallet01Icon },
+  { name: "profile", labelKey: "tab.profile", icon: UserCircleIcon },
 ];
 
-function CustomTabBar({ state, navigation }: any) {
+function TabBar({ state, navigation }: any) {
   const insets = useSafeAreaInsets();
-  const bottomPadding = Math.max(insets.bottom, 8);
-
+  const { colors } = useKinetikTheme();
+  const t = useT();
+  const visible = TABS.filter((tab) => state.routes.some((r: any) => r.name === tab.name));
+  const activeRoute = state.routes[state.index]?.name;
+  const value = visible.some((tab) => tab.name === activeRoute) ? activeRoute : visible[0]?.name;
   return (
-    <View style={[styles.container, { paddingBottom: bottomPadding }]}>
-      <View style={styles.tabRow}>
-        {state.routes.map((route: any, index: number) => {
-          const isActive = state.index === index;
-          const meta = TABS.find((t) => t.name === route.name);
-          if (!meta) return null; // Hide routes not in TABS array (e.g. analytics)
-
-          const activeColor = colors.primary;
-          const inactiveColor = "#6B7280";
-          const color = isActive ? activeColor : inactiveColor;
-
-          return (
-            <TouchableOpacity
-              key={route.key}
-              style={styles.tab}
-              onPress={() => navigation.navigate(route.name)}
-              activeOpacity={0.7}
-              accessibilityRole="tab"
-              accessibilityLabel={meta.label}
-              accessibilityState={{ selected: isActive }}
-            >
-              <HugeiconsIcon
-                icon={meta.icon}
-                size={25}
-                color={color}
-                strokeWidth={isActive ? 1.9 : 1.5}
-              />
-              <Text style={[styles.label, { color }, isActive && styles.labelActive]}>
-                {meta.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+    <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 12) }]} pointerEvents="box-none">
+      <LiquidTabs
+        accessibilityLabel="Mesob"
+        value={value}
+        onChange={(key) => navigation.navigate(key)}
+        color={colors.ember}
+        activeTextColor={colors.onEmber}
+        style={[styles.bar, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        tabs={visible.map((tab) => ({
+          key: tab.name,
+          label: t(tab.labelKey),
+          icon: (color: string, selected: boolean) => (
+            <HugeiconsIcon icon={tab.icon} size={22} color={color} strokeWidth={selected ? 2.1 : 1.6} />
+          ),
+        }))}
+      />
     </View>
   );
 }
 
 export default function TabLayout() {
   return (
-    <Tabs
-      tabBar={(props) => <CustomTabBar {...props} />}
-      screenOptions={{ headerShown: false }}
-    >
+    <Tabs tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false }}>
       <Tabs.Screen name="index" />
       <Tabs.Screen name="community" />
       <Tabs.Screen name="loans" />
       <Tabs.Screen name="profile" />
       <Tabs.Screen name="analytics" options={{ href: null }} />
+      <Tabs.Screen name="transactions" options={{ href: null }} />
     </Tabs>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    backgroundColor: "#FFFFFF",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E5E7EB",
-    paddingTop: 8,
-    elevation: 8,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-  },
-  tabRow: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  tab: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 3,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: "500",
-    marginTop: 4,
-    textAlign: "center",
-  },
-  labelActive: {
-    fontWeight: "600",
+  wrap: { position: "absolute", left: 16, right: 16, bottom: 0 },
+  bar: {
+    borderWidth: 1, borderRadius: 999,
+    shadowColor: "#04122E", shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.14, shadowRadius: 24, elevation: 10,
   },
 });

@@ -4,7 +4,7 @@
     "slug": "mesob-user",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "scheme": "mesob-user",
     "android": {
       "package": "com.mesobwallet.user"
@@ -25,6 +25,7 @@
     ],
     "web": {
       "bundler": "metro"
-    }
+    },
+    "newArchEnabled": true
   }
 }

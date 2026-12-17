@@ -1,0 +1,6 @@
+{
+  "registry": "https://kinetik-ui.dev/r",
+  "componentsDir": "src/components/kinetik",
+  "libDir": "src/lib/kinetik",
+  "note": "Shared by apps/user and apps/agent. Installed 2026-12-17 Phase 1 core set; see src/components/kinetik/README.md for local adaptations."
+}

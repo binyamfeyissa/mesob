@@ -41,6 +41,7 @@ import {
 
 import { apiFetch, clearAccessToken } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
+import { LanguagePicker, ThemeRow } from "../../components/mesob";
 
 /* ========================================================================== */
 /* Types                                                                      */
@@ -638,6 +639,12 @@ export function ProfileScreen() {
         <View style={styles.mainHeader}>
           <Text style={styles.mainHeaderTitle}>Profile & Settings</Text>
           <Text style={styles.mainHeaderSubtitle}>Manage your account details and security</Text>
+        </View>
+
+        {/* Kinetik Phase 1: theme + language */}
+        <View style={{ gap: 10, marginBottom: 16 }}>
+          <ThemeRow />
+          <LanguagePicker />
         </View>
 
         {/* Hero Profile Identity Card */}

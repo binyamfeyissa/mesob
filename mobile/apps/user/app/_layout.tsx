@@ -10,6 +10,11 @@ import { useOnboardingStore } from "../../../src/lib/onboardingStore";
 import { useNotificationWebSocket } from "../../../src/api/notification";
 
 import { queryClient } from "../../../src/api/queryClient";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { MesobThemeProvider, useThemeStore } from "../../../src/theme/mesob";
+import { useLanguageStore } from "../../../src/i18n";
+import { ToastProvider } from "../../../src/components/mesob";
+import { useKinetikTheme } from "../../../src/lib/kinetik/tokens/theme";
 
 // Global Font Override for React Native
 interface TextWithDefaultProps extends Text {
@@ -35,15 +40,23 @@ export default function RootLayout() {
   }
 
   return (
-    <SafeAreaProvider>
-      <QueryClientProvider client={queryClient}>
-        <AuthGuard />
-      </QueryClientProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <MesobThemeProvider variant="user">
+        <SafeAreaProvider>
+          <QueryClientProvider client={queryClient}>
+            <ToastProvider>
+              <AuthGuard />
+            </ToastProvider>
+          </QueryClientProvider>
+        </SafeAreaProvider>
+      </MesobThemeProvider>
+    </GestureHandlerRootView>
   );
 }
 
 function AuthGuard() {
+  const { colors } = useKinetikTheme();
+  useEffect(() => { useThemeStore.getState().hydrate(); useLanguageStore.getState().hydrate(); }, []);
   const { isReady: isAuthReady, isAuthenticated, hydrate: hydrateAuth, user, logout } = useAuthStore();
   const { isReady: isOnboardingReady, hasOnboarded, hydrate: hydrateOnboarding } = useOnboardingStore();
   const router = useRouter();
@@ -88,7 +101,7 @@ function AuthGuard() {
     <View style={{ flex: 1 }}>
       <Slot />
       {!isReady && (
-        <View style={[StyleSheet.absoluteFill, styles.splash]}>
+        <View style={[StyleSheet.absoluteFill, styles.splash, { backgroundColor: colors.background }]}>
           <ActivityIndicator color="#1B4FDE" size="large" />
         </View>
       )}
@@ -97,5 +110,5 @@ function AuthGuard() {
 }
 
 const styles = StyleSheet.create({
-  splash: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#F5F6FA" },
+  splash: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#F5F8FD" },
 });

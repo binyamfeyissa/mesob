@@ -1,0 +1,296 @@
+/**
+ * Mesob component layer on Kinetik tokens — shared by user + agent apps.
+ * Hugeicons only. No hard-coded colours: everything reads useKinetikTheme().
+ */
+import type { ReactNode } from "react";
+import {
+  Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  type RefreshControlProps, type StyleProp, type ViewStyle,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
+import { ArrowLeft01Icon, ArrowRight01Icon, GlobeIcon } from "@hugeicons/core-free-icons";
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { ThemeSwitch } from "../kinetik/theme-switch";
+import { useMesobScheme } from "../../theme/mesob";
+import { LANGUAGES, useLanguageStore, useT, type Lang } from "../../i18n";
+
+export { ToastProvider, useToast } from "../kinetik/toast-stack";
+
+/** Bottom padding so floating Liquid Tabs never cover content. */
+export const TAB_BAR_CLEARANCE = 104;
+
+export function Screen({
+  children, scroll = true, refreshControl, style, contentStyle, topInset = true,
+}: {
+  children: ReactNode;
+  scroll?: boolean;
+  refreshControl?: React.ReactElement<RefreshControlProps>;
+  style?: StyleProp<ViewStyle>;
+  contentStyle?: StyleProp<ViewStyle>;
+  topInset?: boolean;
+}) {
+  const { colors } = useKinetikTheme();
+  const insets = useSafeAreaInsets();
+  const padTop = topInset ? insets.top + 12 : 12;
+  if (!scroll) {
+    return (
+      <View style={[{ flex: 1, backgroundColor: colors.background, paddingTop: padTop, paddingHorizontal: 20 }, style]}>
+        {children}
+      </View>
+    );
+  }
+  return (
+    <ScrollView
+      style={[{ flex: 1, backgroundColor: colors.background }, style]}
+      contentContainerStyle={[
+        { paddingTop: padTop, paddingHorizontal: 20, paddingBottom: insets.bottom + TAB_BAR_CLEARANCE },
+        contentStyle,
+      ]}
+      showsVerticalScrollIndicator={false}
+      refreshControl={refreshControl}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
+export function Header({
+  title, subtitle, onBack, right,
+}: {
+  title: string; subtitle?: string; onBack?: () => void; right?: ReactNode;
+}) {
+  const { colors } = useKinetikTheme();
+  return (
+    <View style={styles.header}>
+      {onBack ? (
+        <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back"
+          style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
+        </Pressable>
+      ) : null}
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>{title}</Text>
+        {subtitle ? <Text style={[styles.headerSub, { color: colors.textMuted }]} numberOfLines={1}>{subtitle}</Text> : null}
+      </View>
+      {right}
+    </View>
+  );
+}
+
+export function IconButton({
+  icon, onPress, label, badge,
+}: {
+  icon: IconSvgElement; onPress: () => void; label: string; badge?: ReactNode;
+}) {
+  const { colors } = useKinetikTheme();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
+      style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <HugeiconsIcon icon={icon} size={21} color={colors.text} strokeWidth={1.7} />
+      {badge}
+    </Pressable>
+  );
+}
+
+export function SectionTitle({
+  title, actionLabel, onAction,
+}: {
+  title: string; actionLabel?: string; onAction?: () => void;
+}) {
+  const { colors } = useKinetikTheme();
+  return (
+    <View style={styles.sectionRow}>
+      <Text style={[styles.sectionTitle, { color: colors.text }]}>{title}</Text>
+      {actionLabel && onAction ? (
+        <Pressable onPress={onAction} accessibilityRole="button" style={styles.sectionAction}>
+          <Text style={[styles.sectionActionText, { color: colors.azure }]}>{actionLabel}</Text>
+          <HugeiconsIcon icon={ArrowRight01Icon} size={14} color={colors.azure} strokeWidth={2.2} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+export function Avatar({ name, size = 44 }: { name: string; size?: number }) {
+  const { colors } = useKinetikTheme();
+  const initials = name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase() || "M";
+  return (
+    <View style={{
+      width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center",
+      backgroundColor: colors.azureSoft, borderWidth: 1, borderColor: colors.border,
+    }}>
+      <Text style={{ color: colors.azure, fontWeight: "800", fontSize: size * 0.36 }}>{initials}</Text>
+    </View>
+  );
+}
+
+export function StatusPill({ label, tone = "neutral" }: { label: string; tone?: "success" | "warning" | "danger" | "neutral" }) {
+  const { colors } = useKinetikTheme();
+  const fg = tone === "success" ? colors.success : tone === "warning" ? colors.warning : tone === "danger" ? colors.danger : colors.textMuted;
+  return (
+    <View style={[styles.pill, { backgroundColor: colors.surfaceSunken }]}>
+      <View style={[styles.pillDot, { backgroundColor: fg }]} />
+      <Text style={[styles.pillText, { color: fg }]}>{label}</Text>
+    </View>
+  );
+}
+
+export function MesobRow({
+  icon, title, subtitle, trailing, onPress, iconColor, iconBg,
+}: {
+  icon?: IconSvgElement; title: string; subtitle?: string; trailing?: ReactNode;
+  onPress?: () => void; iconColor?: string; iconBg?: string;
+}) {
+  const { colors } = useKinetikTheme();
+  const body = (
+    <>
+      {icon ? (
+        <View style={[styles.rowIcon, { backgroundColor: iconBg ?? colors.azureSoft }]}>
+          <HugeiconsIcon icon={icon} size={20} color={iconColor ?? colors.azure} strokeWidth={1.8} />
+        </View>
+      ) : null}
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.rowTitle, { color: colors.text }]} numberOfLines={1}>{title}</Text>
+        {subtitle ? <Text style={[styles.rowSub, { color: colors.textMuted }]} numberOfLines={1}>{subtitle}</Text> : null}
+      </View>
+      {trailing}
+      {onPress && !trailing ? <HugeiconsIcon icon={ArrowRight01Icon} size={16} color={colors.textSubtle} strokeWidth={2} /> : null}
+    </>
+  );
+  const style = [styles.row, { backgroundColor: colors.surface, borderColor: colors.border }];
+  return onPress ? (
+    <Pressable onPress={onPress} accessibilityRole="button" style={style}>{body}</Pressable>
+  ) : (
+    <View style={style}>{body}</View>
+  );
+}
+
+/** Ethiopian phone field: fixed +251, 9-digit national number (9xxxxxxxx / 7xxxxxxxx). */
+export function PhoneField({
+  value, onChangeText, label, error, autoFocus,
+}: {
+  value: string; onChangeText: (national: string) => void; label: string; error?: string; autoFocus?: boolean;
+}) {
+  const { colors } = useKinetikTheme();
+  const digits = value.replace(/\D/g, "").replace(/^251/, "").replace(/^0/, "").slice(0, 9);
+  const grouped = [digits.slice(0, 3), digits.slice(3, 6), digits.slice(6, 9)].filter(Boolean).join(" ");
+  return (
+    <View>
+      <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>{label}</Text>
+      <View style={[styles.phoneWrap, {
+        backgroundColor: colors.surface,
+        borderColor: error ? colors.danger : colors.border,
+      }]}>
+        <Text style={[styles.phonePrefix, { color: colors.text }]}>+251</Text>
+        <View style={[styles.phoneDivider, { backgroundColor: colors.border }]} />
+        <TextInput
+          value={grouped}
+          onChangeText={(txt) => onChangeText(txt.replace(/\D/g, "").slice(0, 9))}
+          keyboardType="phone-pad"
+          placeholder="9XX XXX XXX"
+          placeholderTextColor={colors.textSubtle}
+          autoFocus={autoFocus}
+          accessibilityLabel={label}
+          style={[styles.phoneInput, { color: colors.text }]}
+        />
+      </View>
+      {error ? <Text style={[styles.fieldError, { color: colors.danger }]}>{error}</Text> : null}
+    </View>
+  );
+}
+export const isValidEthiopianMobile = (national: string) => /^[79]\d{8}$/.test(national.replace(/\D/g, ""));
+export const toMsisdn = (national: string) => `+251${national.replace(/\D/g, "").slice(-9)}`;
+
+export function ThemeRow() {
+  const t = useT();
+  const { scheme, setScheme } = useMesobScheme();
+  const { colors } = useKinetikTheme();
+  return (
+    <View style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <Text style={[styles.rowTitle, { flex: 1, color: colors.text }]}>{t("settings.darkMode")}</Text>
+      <ThemeSwitch value={scheme} onValueChange={setScheme} accessibilityLabel={t("settings.darkMode")} />
+    </View>
+  );
+}
+
+export function LanguagePicker() {
+  const t = useT();
+  const lang = useLanguageStore((s) => s.lang);
+  const setLang = useLanguageStore((s) => s.setLang);
+  const { colors } = useKinetikTheme();
+  return (
+    <View style={[styles.langCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <View style={styles.langHead}>
+        <HugeiconsIcon icon={GlobeIcon} size={19} color={colors.azure} strokeWidth={1.8} />
+        <Text style={[styles.rowTitle, { color: colors.text }]}>{t("settings.language")}</Text>
+      </View>
+      <View style={styles.langRow}>
+        {LANGUAGES.map((l) => {
+          const active = l.code === lang;
+          return (
+            <Pressable
+              key={l.code}
+              onPress={() => setLang(l.code as Lang)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={l.label}
+              style={[styles.langChip, {
+                backgroundColor: active ? colors.ember : colors.surfaceSunken,
+                borderColor: active ? colors.ember : colors.border,
+              }]}
+            >
+              <Text style={[styles.langChipText, { color: active ? colors.onEmber : colors.text }]}>
+                {l.nativeLabel}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+export function formatETB(minor: number, decimals = 2): string {
+  return (Number(minor || 0) / 100).toLocaleString("en-US", {
+    minimumFractionDigits: decimals, maximumFractionDigits: decimals,
+  });
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 16 },
+  headerTitle: { fontSize: 22, fontWeight: "800", letterSpacing: -0.4 },
+  headerSub: { fontSize: 13, marginTop: 2 },
+  iconBtn: {
+    width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center",
+    borderWidth: 1,
+  },
+  sectionRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 26, marginBottom: 12 },
+  sectionTitle: { fontSize: 17, fontWeight: "800", letterSpacing: -0.3 },
+  sectionAction: { flexDirection: "row", alignItems: "center", gap: 2, paddingVertical: 6, paddingLeft: 12 },
+  sectionActionText: { fontSize: 13, fontWeight: "700" },
+  pill: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  pillDot: { width: 7, height: 7, borderRadius: 4 },
+  pillText: { fontSize: 11, fontWeight: "700" },
+  row: {
+    flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 18,
+    borderWidth: 1, paddingHorizontal: 14, paddingVertical: 12, minHeight: 56,
+  },
+  rowIcon: { width: 40, height: 40, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  rowTitle: { fontSize: 15, fontWeight: "700" },
+  rowSub: { fontSize: 12.5, marginTop: 2 },
+  fieldLabel: { fontSize: 13, fontWeight: "700", marginBottom: 8 },
+  phoneWrap: {
+    flexDirection: "row", alignItems: "center", borderRadius: 16, borderWidth: 1,
+    paddingHorizontal: 14, minHeight: 56,
+  },
+  phonePrefix: { fontSize: 16, fontWeight: "800" },
+  phoneDivider: { width: 1, height: 26, marginHorizontal: 12 },
+  phoneInput: { flex: 1, fontSize: 17, fontWeight: "600", letterSpacing: 0.6, paddingVertical: 14 },
+  fieldError: { fontSize: 12.5, marginTop: 6, fontWeight: "600" },
+  langCard: { borderRadius: 18, borderWidth: 1, padding: 14, gap: 12 },
+  langHead: { flexDirection: "row", alignItems: "center", gap: 8 },
+  langRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  langChip: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 9 },
+  langChipText: { fontSize: 13.5, fontWeight: "700" },
+});

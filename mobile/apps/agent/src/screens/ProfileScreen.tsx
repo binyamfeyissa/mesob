@@ -23,6 +23,7 @@ import { apiFetch, getAccessToken } from "../../../../src/api/client";
 import { operationQueue } from "../../../../src/sync/queue";
 import { syncPendingOperations } from "../../../../src/sync/engine";
 import { colors } from "../../../../src/theme/tokens";
+import { LanguagePicker, ThemeRow } from "../../../../src/components/mesob";
 
 interface FloatData {
   agent_id: string;
@@ -168,6 +169,12 @@ export function ProfileScreen() {
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 110, paddingTop: 14 }}
         showsVerticalScrollIndicator={false}
       >
+        {/* Kinetik Phase 1: theme + language */}
+        <View style={{ gap: 10, marginBottom: 16 }}>
+          <ThemeRow />
+          <LanguagePicker />
+        </View>
+
         {/* Hero Identity Card */}
         <View style={styles.heroCard}>
           {/* Watermark logo */}

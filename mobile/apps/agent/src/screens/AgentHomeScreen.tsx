@@ -1,22 +1,29 @@
-import React, { useState, useCallback } from "react";
-import { ScrollView, View, Text, TouchableOpacity, StyleSheet, Image, RefreshControl } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+/**
+ * Mesob agent home — Kinetik redesign Phase 1, gold-led.
+ * Flip Ledger float card (Ripple Field, hide/show, limit + status on back),
+ * quick ops, float Donut (available vs used, real /agent/float data),
+ * offline sync status from the real operation queue. No fake data.
+ */
+import React, { useCallback, useState } from "react";
+import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { HugeiconsIcon } from "@hugeicons/react-native";
-import type { IconSvgElement } from "@hugeicons/react-native";
-import {
-  ArrowDown01Icon,
-  ArrowUp01Icon,
-  UserAdd01Icon,
-  ArrowReloadHorizontalIcon,
-} from "@hugeicons/core-free-icons";
 import { useQuery } from "@tanstack/react-query";
-import { FloatHeroCard } from "../../../../src/features/cashops/FloatHeroCard";
-import { SyncStatus } from "../../../../src/features/cashops/SyncStatus";
-import { AgentHeader } from "../../../../src/components/AgentHeader";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
+import {
+  ArrowDown01Icon, ArrowReloadHorizontalIcon, ArrowUp01Icon, EyeIcon,
+  EyeOffIcon, UserAdd01Icon,
+} from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../../../src/api/client";
 import { operationQueue } from "../../../../src/sync/queue";
-import { colors } from "../../../../src/theme/tokens";
+import { useKinetikTheme } from "../../../../src/lib/kinetik/tokens/theme";
+import { FlipLedger } from "../../../../src/components/kinetik/flip-ledger";
+import { RippleField } from "../../../../src/components/kinetik/ripple-field";
+import { DonutChart } from "../../../../src/components/kinetik/donut-chart";
+import { EmptyState } from "../../../../src/components/kinetik/empty-state";
+import { Skeleton, SkeletonGroup } from "../../../../src/components/kinetik/skeleton-sweep";
+import { NoticeBar } from "../../../../src/components/kinetik/notice-bar";
+import { Header, Screen, SectionTitle, StatusPill, formatETB } from "../../../../src/components/mesob";
+import { useT } from "../../../../src/i18n";
 
 interface FloatData {
   agent_id: string;
@@ -25,78 +32,23 @@ interface FloatData {
   status: string;
 }
 
-function ActionButton({
-  label,
-  subtitle,
-  icon,
-  onPress,
-  color,
-  bgColor,
-  borderColor,
-  badge,
-}: {
-  label: string;
-  subtitle?: string;
-  icon: IconSvgElement;
-  onPress: () => void;
-  color: string;
-  bgColor: string;
-  borderColor?: string;
-  badge?: number;
-}) {
-  return (
-    <TouchableOpacity
-      style={[
-        styles.actionBtn,
-        {
-          backgroundColor: bgColor,
-          borderColor: borderColor || "rgba(0,0,0,0.06)",
-        },
-      ]}
-      onPress={onPress}
-      activeOpacity={0.8}
-      accessibilityRole="button"
-    >
-      {/* Background Watermark Image */}
-      <Image
-        source={require("../../../../src/assets/images/mesob icon for light background.png")}
-        style={styles.actionWatermark}
-        resizeMode="contain"
-      />
-
-      <View style={styles.actionIconRow}>
-        <View style={[styles.actionIconCircle, { backgroundColor: color + "18" }]}>
-          <HugeiconsIcon icon={icon} size={20} color={color} strokeWidth={2.2} />
-        </View>
-        {badge != null && badge > 0 && (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{badge > 9 ? "9+" : badge}</Text>
-          </View>
-        )}
-      </View>
-
-      <View style={styles.actionTextWrap}>
-        <Text style={[styles.actionLabel, { color }]}>{label}</Text>
-        {subtitle && <Text style={styles.actionSubtitle}>{subtitle}</Text>}
-      </View>
-    </TouchableOpacity>
-  );
-}
-
 export function AgentHomeScreen() {
+  const t = useT();
+  const { colors } = useKinetikTheme();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const [visible, setVisible] = useState(true);
+  const [flipped, setFlipped] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const pendingCount = operationQueue.getPending().length;
+  const rejectedCount = operationQueue.getAll().filter((o) => o.status === "REJECTED").length;
 
-  const { data, refetch, isRefetching } = useQuery({
+  const { data, refetch, isPending, isError } = useQuery({
     queryKey: ["agent-float"],
     queryFn: (): Promise<{ data: FloatData }> => apiFetch("/agent/float"),
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
     refetchOnMount: false,
   });
-
-  const [refreshing, setRefreshing] = useState(false);
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await refetch();
@@ -106,195 +58,165 @@ export function AgentHomeScreen() {
   const d = data?.data;
   const floatMinor = d?.float_minor ?? 0;
   const limitMinor = d?.float_limit_minor ?? 0;
+  const usedMinor = Math.max(0, limitMinor - floatMinor);
   const agentStatus = d?.status ?? "UNREGISTERED";
-
   const isLow = limitMinor > 0 && floatMinor / limitMinor < 0.2;
 
-  return (
-    <View style={styles.root}>
-      {/* Top Header */}
-      <AgentHeader title="Agent Dashboard" subtitle="Overview & Operations" />
+  const ops: { label: string; sub: string; icon: IconSvgElement; route: string; badge?: number }[] = [
+    { label: t("cashIn"), sub: t("agent.cashInSub"), icon: ArrowDown01Icon, route: "/(tabs)/operations" },
+    { label: t("cashOut"), sub: t("agent.cashOutSub"), icon: ArrowUp01Icon, route: "/(tabs)/operations" },
+    { label: t("agent.onboard"), sub: t("agent.onboardSub"), icon: UserAdd01Icon, route: "/(tabs)/onboard" },
+    { label: t("agent.sync"), sub: t("agent.syncSub"), icon: ArrowReloadHorizontalIcon, route: "/(tabs)/sync-progress", badge: pendingCount },
+  ];
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={[styles.content, { paddingBottom: 110, paddingTop: 16 }]}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing || isRefetching}
-            onRefresh={onRefresh}
-            tintColor={colors.primary}
-            colors={[colors.primary]}
-          />
-        }
-      >
-        {/* Low-float warning */}
-        {isLow && (
-          <View style={styles.warningBanner}>
-            <Text style={styles.warningText}>Float is low — request a top-up from your branch.</Text>
-          </View>
+  const face = (back: boolean) => (
+    <RippleField accentColor={colors.ice} style={[styles.card, { backgroundColor: colors.ember }]}>
+      <View style={styles.cardInner}>
+        {!back ? (
+          <>
+            <View style={styles.cardTop}>
+              <Text style={[styles.cardLabel, { color: colors.onEmber }]}>{t("agent.float").toUpperCase()}</Text>
+              <Pressable
+                onPress={() => setVisible((v) => !v)}
+                accessibilityRole="button"
+                accessibilityLabel={visible ? t("home.hideBalance") : t("home.showBalance")}
+                hitSlop={12}
+                style={styles.eyeBtn}
+              >
+                <HugeiconsIcon icon={visible ? EyeIcon : EyeOffIcon} size={20} color={colors.onEmber} strokeWidth={1.8} />
+              </Pressable>
+            </View>
+            {isPending ? (
+              <SkeletonGroup accessibilityLabel={t("common.loading")}>
+                <Skeleton width="58%" height={40} radius={12} />
+              </SkeletonGroup>
+            ) : (
+              <Text style={[styles.balance, { color: colors.onEmber }]} numberOfLines={1} adjustsFontSizeToFit>
+                {visible ? `ETB ${formatETB(floatMinor)}` : "ETB ••••••"}
+              </Text>
+            )}
+            <Text style={[styles.cardHint, { color: colors.onEmber }]}>{t("home.tapToFlip")}</Text>
+          </>
+        ) : (
+          <>
+            <Text style={[styles.cardLabel, { color: colors.onEmber }]}>{t("agent.floatLimit").toUpperCase()}</Text>
+            <Text style={[styles.balance, { color: colors.onEmber }]} numberOfLines={1} adjustsFontSizeToFit>
+              {visible ? `ETB ${formatETB(limitMinor)}` : "ETB ••••••"}
+            </Text>
+            <View style={styles.backRow}>
+              <Text style={[styles.cardHint, { color: colors.onEmber }]}>{t("agent.status")}</Text>
+              <StatusPill label={agentStatus} tone={agentStatus === "ACTIVE" ? "success" : "warning"} />
+            </View>
+            {d?.agent_id ? (
+              <Text style={[styles.agentId, { color: colors.onEmber }]} numberOfLines={1}>{d.agent_id}</Text>
+            ) : null}
+          </>
         )}
+      </View>
+    </RippleField>
+  );
 
-        {/* Float Balance Card */}
-        <View style={styles.cardContainer}>
-          <FloatHeroCard
-            floatMinor={floatMinor}
-            limitMinor={limitMinor}
-            agentStatus={agentStatus}
-            isLoading={!data}
-          />
-        </View>
+  return (
+    <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.ember} colors={[colors.ember]} />}>
+      <Header title={t("agent.dashboard")} subtitle={agentStatus} />
+      {isLow ? <NoticeBar messages={[{ text: t("agent.lowFloat") }]} style={{ marginBottom: 14 }} /> : null}
+      {isError ? (
+        <NoticeBar messages={[{ text: "Float could not load. Pull to refresh." }]} style={{ marginBottom: 14 }} />
+      ) : null}
 
-        {/* Quick Operations Grid */}
-        <Text style={styles.sectionTitle}>QUICK OPERATIONS</Text>
-        <View style={styles.actionsGrid}>
-          <ActionButton
-            label="Cash In"
-            subtitle="Deposit Cash"
-            icon={ArrowDown01Icon}
-            color="#2453C5"
-            bgColor="#F4F7FF"
-            borderColor="#E4EDFF"
-            onPress={() => router.push("/(tabs)/operations" as any)}
-          />
-          <ActionButton
-            label="Cash Out"
-            subtitle="Withdraw Cash"
-            icon={ArrowUp01Icon}
-            color="#D97706"
-            bgColor="#FFF7ED"
-            borderColor="#FFEDD5"
-            onPress={() => router.push("/(tabs)/operations" as any)}
-          />
-          <ActionButton
-            label="Onboard"
-            subtitle="New Customer"
-            icon={UserAdd01Icon}
-            color="#059669"
-            bgColor="#ECFDF5"
-            borderColor="#D1FAE5"
-            onPress={() => router.push("/(tabs)/onboard" as any)}
-          />
-          <ActionButton
-            label="Sync"
-            subtitle="Offline Queue"
-            icon={ArrowReloadHorizontalIcon}
-            color="#7C3AED"
-            bgColor="#F5F3FF"
-            borderColor="#DDD6FE"
-            badge={pendingCount}
-            onPress={() => router.push("/(tabs)/sync-progress" as any)}
-          />
-        </View>
+      <FlipLedger
+        front={face(false)}
+        back={face(true)}
+        flipped={flipped}
+        onFlippedChange={setFlipped}
+        accessibilityLabel={t("agent.float")}
+        faceStyle={styles.face}
+      />
 
-        {/* Offline Queue Section */}
-        <View style={styles.queueContainer}>
-          <SyncStatus />
-        </View>
-      </ScrollView>
-    </View>
+      <SectionTitle title={t("agent.quickOps")} />
+      <View style={styles.opsGrid}>
+        {ops.map((op) => (
+          <Pressable
+            key={op.label}
+            onPress={() => router.push(op.route as any)}
+            accessibilityRole="button"
+            accessibilityLabel={op.label}
+            style={[styles.opCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <View style={styles.opTop}>
+              <View style={[styles.opIcon, { backgroundColor: colors.emberSoft }]}>
+                <HugeiconsIcon icon={op.icon} size={21} color={colors.ember} strokeWidth={2} />
+              </View>
+              {op.badge ? (
+                <View style={[styles.badge, { backgroundColor: colors.danger }]}>
+                  <Text style={styles.badgeText}>{op.badge > 9 ? "9+" : op.badge}</Text>
+                </View>
+              ) : null}
+            </View>
+            <Text style={[styles.opLabel, { color: colors.text }]}>{op.label}</Text>
+            <Text style={[styles.opSub, { color: colors.textMuted }]}>{op.sub}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {limitMinor > 0 ? (
+        <>
+          <SectionTitle title={t("agent.float")} />
+          <View style={[styles.donutCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <DonutChart
+              accessibilityLabel={t("agent.float")}
+              centerLabel={t("agent.available")}
+              size={190}
+              formatValue={(v) => `ETB ${formatETB(v, 0)}`}
+              data={[
+                { label: t("agent.available"), value: floatMinor, color: colors.ember },
+                { label: t("agent.used"), value: usedMinor, color: colors.ice },
+              ]}
+            />
+          </View>
+        </>
+      ) : null}
+
+      <SectionTitle title={t("agent.sync")} />
+      {pendingCount === 0 && rejectedCount === 0 ? (
+        <EmptyState title={t("agent.allSynced")} description={t("agent.syncSub")} />
+      ) : (
+        <Pressable
+          onPress={() => router.push("/(tabs)/sync-progress" as any)}
+          accessibilityRole="button"
+          style={[styles.syncRow, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
+          <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={21} color={colors.ember} strokeWidth={1.9} />
+          <Text style={[styles.syncText, { color: colors.text }]}>
+            {pendingCount} {t("agent.pendingSync")}
+            {rejectedCount > 0 ? ` · ${rejectedCount} rejected` : ""}
+          </Text>
+        </Pressable>
+      )}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#F9FAFC" },
-  scroll: { flex: 1 },
-  content: { paddingHorizontal: 20 },
-
-  warningBanner: {
-    backgroundColor: "#FEF2F2",
-    borderRadius: 16,
-    padding: 14,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: "#FECACA",
-  },
-  warningText: { fontSize: 13, color: "#DC2626", fontWeight: "600" },
-
-  cardContainer: {
-    marginBottom: 20,
-  },
-
-  sectionTitle: {
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-    color: "#94A3B8",
-    marginBottom: 10,
-    marginLeft: 4,
-  },
-
-  actionsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-    marginBottom: 24,
-  },
-
-  actionBtn: {
-    width: "48%",
-    borderRadius: 20,
-    padding: 14,
-    borderWidth: 1,
-    position: "relative",
-    overflow: "hidden",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-
-  actionWatermark: {
-    position: "absolute",
-    right: -15,
-    bottom: -15,
-    width: 80,
-    height: 80,
-    opacity: 0.1,
-    zIndex: 0,
-    pointerEvents: "none",
-  },
-
-  actionIconRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 12,
-    zIndex: 1,
-  },
-
-  actionIconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 13,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  badge: {
-    backgroundColor: "#EF4444",
-    borderRadius: 10,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  badgeText: { fontSize: 10, fontWeight: "800", color: "#FFFFFF" },
-
-  actionTextWrap: {
-    zIndex: 1,
-  },
-  actionLabel: {
-    fontSize: 15,
-    fontWeight: "800",
-    letterSpacing: -0.2,
-  },
-  actionSubtitle: {
-    fontSize: 11,
-    color: "#64748B",
-    marginTop: 2,
-  },
-
-  queueContainer: {
-    marginTop: 4,
-  },
+  face: { padding: 0, backgroundColor: "transparent" },
+  card: { borderRadius: 28, overflow: "hidden", minHeight: 196 },
+  cardInner: { padding: 22, minHeight: 196, justifyContent: "space-between" },
+  cardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  cardLabel: { fontSize: 11.5, fontWeight: "800", letterSpacing: 1.1, opacity: 0.85 },
+  eyeBtn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.14)" },
+  balance: { fontSize: 38, fontWeight: "800", letterSpacing: -0.8, marginTop: 14 },
+  cardHint: { fontSize: 12, fontWeight: "600", opacity: 0.85, marginTop: 10 },
+  backRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 14 },
+  agentId: { fontSize: 12.5, fontWeight: "600", opacity: 0.85, marginTop: 10 },
+  opsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  opCard: { width: "48%", flexGrow: 1, borderRadius: 20, borderWidth: 1, padding: 16 },
+  opTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 },
+  opIcon: { width: 42, height: 42, borderRadius: 15, alignItems: "center", justifyContent: "center" },
+  badge: { borderRadius: 10, paddingHorizontal: 7, paddingVertical: 2 },
+  badgeText: { fontSize: 10.5, fontWeight: "800", color: "#FFFFFF" },
+  opLabel: { fontSize: 15.5, fontWeight: "800" },
+  opSub: { fontSize: 12.5, marginTop: 2 },
+  donutCard: { borderRadius: 22, borderWidth: 1, padding: 18, alignItems: "center" },
+  syncRow: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 18, borderWidth: 1, padding: 16 },
+  syncText: { fontSize: 14.5, fontWeight: "700", flex: 1 },
 });
