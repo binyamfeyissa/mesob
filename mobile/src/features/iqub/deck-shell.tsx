@@ -74,6 +74,7 @@ export function DeckShell({ step, total, eyebrow, title, hint, children }: DeckS
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
         >
           {children}

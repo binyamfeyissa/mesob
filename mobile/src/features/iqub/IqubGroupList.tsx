@@ -1,10 +1,8 @@
 /**
- * Iqub groups — reimagination.
- * Hero is the next real due date (Countdown) over a Donut of the pool
- * collected vs still to collect across live cycles. No search/filter stack.
+ * Iqub groups — Agenda-style cards, no hero, no search/filter stack.
  * Queries, invitation mutation and routing preserved exactly.
  */
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
 import type { IqubGroupData } from "./IqubGroupDetail";
@@ -14,13 +12,11 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Cancel01Icon, CheckmarkCircle02Icon, Notification03Icon, UserGroupIcon } from "@hugeicons/core-free-icons";
 import { useAuthStore } from "../../lib/authStore";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
-import { Countdown } from "../../components/kinetik/countdown";
-import { DonutChart } from "../../components/kinetik/donut-chart";
 import { EmptyState } from "../../components/kinetik/empty-state";
 import { NoticeBar } from "../../components/kinetik/notice-bar";
 import { Skeleton, SkeletonGroup } from "../../components/kinetik/skeleton-sweep";
 import { SwipeRow } from "../../components/kinetik/swipe-row";
-import { Card, formatETB, useToast } from "../../components/mesob";
+import { Card, useToast } from "../../components/mesob";
 import { useT } from "../../i18n";
 import { IqubGroupCard } from "./IqubGroupCard";
 
@@ -99,30 +95,6 @@ export function IqubGroupList({ onSelect, onCreate, onJoin }: IqubGroupListProps
   const groups = data?.data ?? [];
   const isLoading = invitationsLoading || groupsLoading || (groupsFetching && groups.length === 0);
 
-  // Hero data, straight from the groups payload — nothing invented.
-  const hero = useMemo(() => {
-    let collected = 0;
-    let remaining = 0;
-    let next: { name: string; due: Date; amount: number } | null = null;
-    for (const g of groups as any[]) {
-      const cycleMinor = Number(g.cycle_minor) || 0;
-      const paid = Number(g.cycle?.paid) || 0;
-      const total = Number(g.cycle?.total ?? g.member_limit) || 0;
-      if (g.cycle?.id && cycleMinor > 0 && total > 0) {
-        collected += cycleMinor * Math.min(paid, total);
-        remaining += cycleMinor * Math.max(0, total - paid);
-      }
-      const rawDue = g.cycle?.due_date ?? g.next_collection ?? g.next_collection_at;
-      const due = rawDue ? new Date(rawDue) : null;
-      if (due && !Number.isNaN(due.getTime()) && due.getTime() > Date.now()) {
-        if (!next || due.getTime() < next.due.getTime()) {
-          next = { name: String(g.name ?? ""), due, amount: cycleMinor };
-        }
-      }
-    }
-    return { collected, remaining, next };
-  }, [groups]);
-
   const handleSelect = (item: IqubGroupData) => {
     if (onSelect) {
       onSelect(item);
@@ -144,9 +116,9 @@ export function IqubGroupList({ onSelect, onCreate, onJoin }: IqubGroupListProps
       {isLoading ? (
         <SkeletonGroup accessibilityLabel={t("common.loading")}>
           <View style={styles.skeletons}>
-            <Skeleton height={210} radius={24} />
+            <Skeleton height={156} radius={24} />
             {[0, 1, 2].map((i) => (
-              <Skeleton key={i} height={118} radius={20} />
+              <Skeleton key={i} height={156} radius={24} />
             ))}
           </View>
         </SkeletonGroup>
@@ -158,61 +130,6 @@ export function IqubGroupList({ onSelect, onCreate, onJoin }: IqubGroupListProps
         />
       ) : (
         <>
-          {groups.length > 0 && (hero.next || hero.collected + hero.remaining > 0) && (
-            <Card>
-              {hero.next && (
-                <View style={styles.heroTop}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.heroLabel, { color: colors.warning }]}>
-                      {t("groups.nextDue").toUpperCase()}
-                    </Text>
-                    <Text numberOfLines={1} style={[styles.heroName, { color: colors.text }]}>
-                      {hero.next.name}
-                    </Text>
-                    <Text style={[styles.heroSub, { color: colors.textMuted }]}>
-                      {t("groups.nextCollection")} ·{" "}
-                      {hero.next.due.toLocaleDateString("en-US", {
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                      })}
-                      {hero.next.amount > 0
-                        ? ` · ETB ${formatETB(hero.next.amount, 0)}`
-                        : ""}
-                    </Text>
-                  </View>
-                </View>
-              )}
-              {hero.next && (
-                <Countdown
-                  to={hero.next.due}
-                  labels={{
-                    days: t("countdown.days"),
-                    hours: t("countdown.hours"),
-                    minutes: t("countdown.minutes"),
-                    seconds: t("countdown.seconds"),
-                  }}
-                  liveLabel={t("countdown.dueNow")}
-                />
-              )}
-              {hero.collected + hero.remaining > 0 && (
-                <View style={styles.donutWrap}>
-                  <DonutChart
-                    accessibilityLabel={t("groups.totalPool")}
-                    centerLabel={t("groups.totalPool")}
-                    size={168}
-                    thickness={16}
-                    formatValue={(v) => `ETB ${formatETB(v, 0)}`}
-                    data={[
-                      { label: t("groups.collected"), value: hero.collected, color: colors.azure },
-                      { label: t("groups.remaining"), value: hero.remaining, color: colors.warning },
-                    ]}
-                  />
-                </View>
-              )}
-            </Card>
-          )}
-
           {invitations.length > 0 && (
             <View style={styles.invites}>
               <NoticeBar
@@ -306,12 +223,7 @@ export function IqubGroupList({ onSelect, onCreate, onJoin }: IqubGroupListProps
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 128, gap: 12 },
-  heroTop: { flexDirection: "row", alignItems: "flex-start", gap: 12, marginBottom: 12 },
-  heroLabel: { fontSize: 11, fontWeight: "800", letterSpacing: 1.6 },
-  heroName: { fontSize: 20, fontWeight: "800", letterSpacing: -0.4, marginTop: 3 },
-  heroSub: { fontSize: 12.5, marginTop: 3, lineHeight: 17 },
-  donutWrap: { alignItems: "center", marginTop: 16 },
+  content: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 200, gap: 12 },
   invites: { gap: 10 },
   inviteName: { fontSize: 15, fontWeight: "800" },
   inviteDesc: { fontSize: 13, marginTop: 4, lineHeight: 18 },

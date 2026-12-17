@@ -1,37 +1,40 @@
 /**
- * Mesob user home — reimagined.
- * Editorial greeting, static balance card (no flip), honest agent-cash
- * notice (no in-app deposit/withdraw API for users), bento actions to
- * Groups / Loans / Pay bills / Activity, next-due countdown from real
- * group dates, group cards with cycle Donut + Avatar Stack, recent
- * activity Timeline. No person-to-person payment entry.
+ * Mesob user home.
+ * Editorial greeting, clean balance card (no account/QR section), the
+ * 4-button row (Cash In / Cash Out / Iqub / Iddir), next-due countdown
+ * from real group dates, My Groups as Agenda-style cards (the same
+ * IqubGroupCard as the Groups page), recent activity Timeline.
+ * Cash In/Out open the honest agent-cash sheet: the agent does the
+ * deposit/withdrawal, the user shows their QR / phone number. There is
+ * no in-app deposit/withdraw API for users and no fake success.
+ * No person-to-person payment entry.
  * Queries preserved: /identity/me (shared "profile" cache),
  * /ledger/accounts/:id/balance, /iqub/groups,
  * /ledger/accounts/:id/entries, unread notifications. No fake data.
  */
 import React, { useCallback, useMemo, useState } from "react";
-import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
 import {
-  Cash01Icon, HelpCircleIcon, Invoice01Icon, Notification01Icon,
-  QrCodeIcon, ReceiptTextIcon, UserGroupIcon,
+  ArrowDownLeft01Icon, ArrowUpRight01Icon, Cancel01Icon, HelpCircleIcon,
+  Invoice01Icon, Notification01Icon, Shield01Icon, UserGroupIcon,
 } from "@hugeicons/core-free-icons";
+import QRCode from "react-native-qrcode-svg";
 import { apiFetch } from "../../../../src/api/client";
 import { useUnreadNotificationsCount } from "../../../../src/api/notification";
 import { useAuthStore } from "../../../../src/lib/authStore";
 import { useNav } from "../navigation/NavContext";
 import { useKinetikTheme } from "../../../../src/lib/kinetik/tokens/theme";
-import { AvatarStack } from "../../../../src/components/kinetik/avatar-stack";
 import { Countdown } from "../../../../src/components/kinetik/countdown";
-import { DonutChart } from "../../../../src/components/kinetik/donut-chart";
 import { EmptyState } from "../../../../src/components/kinetik/empty-state";
 import { Skeleton, SkeletonGroup } from "../../../../src/components/kinetik/skeleton-sweep";
 import { Timeline } from "../../../../src/components/kinetik/timeline";
 import { WordCascade } from "../../../../src/components/kinetik/word-cascade";
 import { HomeBalanceCard } from "../../../../src/features/wallet/HomeBalanceCard";
-import { IconButton, SectionTitle, StatusPill, formatETB } from "../../../../src/components/mesob";
+import { IconButton, MesobRow, SectionTitle, formatETB } from "../../../../src/components/mesob";
+import { IqubGroupCard } from "../../../../src/features/iqub/IqubGroupCard";
 import { Screen } from "../../../../src/components/mesob";
 import { useT } from "../../../../src/i18n";
 
@@ -82,6 +85,7 @@ export function WalletScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
+  const [cashSheet, setCashSheet] = useState<"in" | "out" | null>(null);
 
   const { data: unreadData } = useUnreadNotificationsCount();
   const unreadCount = unreadData?.data?.count || 0;
@@ -159,26 +163,27 @@ export function WalletScreen() {
   const hour = new Date().getHours();
   const greeting = hour < 12 ? t("home.goodMorning") : hour < 18 ? t("home.goodAfternoon") : t("home.goodEvening");
 
-  const actions: { label: string; sub: string; icon: IconSvgElement; tint: string; tintBg: string; onPress: () => void }[] = [
+  // The 4-button row under the balance card.
+  const actions: { label: string; icon: IconSvgElement; tint: string; tintBg: string; onPress: () => void }[] = [
     {
-      label: t("tab.groups"), sub: t("money.homeGroupsSub"), icon: UserGroupIcon,
+      label: t("cashIn"), icon: ArrowDownLeft01Icon,
       tint: colors.azure, tintBg: colors.azureSoft,
-      onPress: () => router.push("/community" as any),
+      onPress: () => setCashSheet("in"),
     },
     {
-      label: t("tab.loan"), sub: t("money.homeLoansSub"), icon: Cash01Icon,
+      label: t("cashOut"), icon: ArrowUpRight01Icon,
       tint: GOLD, tintBg: "rgba(201,162,75,0.14)",
-      onPress: () => router.push("/(tabs)/loans" as any),
+      onPress: () => setCashSheet("out"),
     },
     {
-      label: t("money.payBills"), sub: t("money.payBillsSub"), icon: Invoice01Icon,
+      label: t("activity.iqub"), icon: UserGroupIcon,
       tint: colors.azure, tintBg: colors.azureSoft,
-      onPress: () => pushSubScreen("pay-bills"),
+      onPress: () => router.push({ pathname: "/community", params: { segment: "iqub" } } as any),
     },
     {
-      label: t("activity.title"), sub: t("money.homeActivitySub"), icon: ReceiptTextIcon,
+      label: t("activity.iddir"), icon: Shield01Icon,
       tint: GOLD, tintBg: "rgba(201,162,75,0.14)",
-      onPress: () => router.push("/statements" as any),
+      onPress: () => router.push({ pathname: "/community", params: { segment: "iddir" } } as any),
     },
   ];
 
@@ -236,43 +241,32 @@ export function WalletScreen() {
       <HomeBalanceCard
         balanceMinor={balanceMinor}
         loading={balanceQuery.isPending}
-        accountId={accountId}
         monthInMinor={monthTotals?.inMinor ?? null}
         monthOutMinor={monthTotals?.outMinor ?? null}
       />
 
-      {/* Honest cash notice: agent only, no in-app deposit/withdraw */}
-      <View style={[styles.agentRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <View style={[styles.agentIcon, { backgroundColor: "rgba(201,162,75,0.14)" }]}>
-          <HugeiconsIcon icon={QrCodeIcon} size={20} color={GOLD} strokeWidth={1.8} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.agentTitle, { color: colors.text }]}>{t("money.homeAgentCash")}</Text>
-          <Text style={[styles.agentSub, { color: colors.textMuted }]}>{t("money.homeAgentCashSub")}</Text>
-        </View>
-      </View>
-
-      {/* Bento actions */}
-      <View style={styles.bento}>
+      {/* 4-button row: Cash In, Cash Out, Iqub, Iddir */}
+      <View style={styles.actionRow}>
         {actions.map((a) => (
           <Pressable
             key={a.label}
             onPress={a.onPress}
             accessibilityRole="button"
             accessibilityLabel={a.label}
-            style={({ pressed }) => [
-              styles.tile,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-              pressed && styles.pressed,
-            ]}
+            style={({ pressed }) => [styles.action, pressed && styles.pressed]}
           >
-            <View style={[styles.tileIcon, { backgroundColor: a.tintBg }]}>
-              <HugeiconsIcon icon={a.icon} size={22} color={a.tint} strokeWidth={1.8} />
+            <View style={[styles.actionIcon, { backgroundColor: a.tintBg, borderColor: colors.border }]}>
+              <HugeiconsIcon icon={a.icon} size={23} color={a.tint} strokeWidth={1.9} />
             </View>
-            <Text style={[styles.tileLabel, { color: colors.text }]}>{a.label}</Text>
-            <Text style={[styles.tileSub, { color: colors.textMuted }]} numberOfLines={2}>{a.sub}</Text>
+            <Text style={[styles.actionLabel, { color: colors.text }]} numberOfLines={1}>
+              {a.label}
+            </Text>
           </Pressable>
         ))}
+      </View>
+
+      <View style={{ marginTop: 14 }}>
+        <MesobRow icon={Invoice01Icon} title={t("money.payBills")} subtitle={t("money.payBillsSub")} onPress={() => pushSubScreen("pay-bills")} />
       </View>
 
       {/* Next due — real group dates only */}
@@ -300,8 +294,8 @@ export function WalletScreen() {
       <SectionTitle title={t("home.myGroups")} actionLabel={t("home.seeAll")} onAction={() => router.push("/community" as any)} />
       {groupsQuery.isPending ? (
         <SkeletonGroup accessibilityLabel={t("common.loading")} style={{ gap: 12 }}>
-          <Skeleton height={118} radius={24} />
-          <Skeleton height={118} radius={24} />
+          <Skeleton height={156} radius={24} />
+          <Skeleton height={156} radius={24} />
         </SkeletonGroup>
       ) : groups.length === 0 ? (
         <EmptyState
@@ -312,75 +306,16 @@ export function WalletScreen() {
         />
       ) : (
         <View style={{ gap: 12 }}>
-          {groups.map((g: any, i: number) => {
-            const contribution = Number(g?.cycle_minor ?? g?.contribution_minor ?? 0) || 0;
-            const status = String(g?.status ?? g?.cycle?.status ?? "ACTIVE").toUpperCase();
-            const paid = Number(g?.cycle?.paid);
-            const total = Number(g?.cycle?.total);
-            const hasCycle = Number.isFinite(paid) && Number.isFinite(total) && total > 0;
-            const cycleNumber = Number(g?.cycle?.number);
-            const people = Array.isArray(g?.members)
-              ? g.members
-                  .filter((m: any) => m && (m.name || m.full_name))
-                  .map((m: any, j: number) => ({
-                    id: String(m.user_id ?? m.id ?? j),
-                    name: String(m.name ?? m.full_name),
-                  }))
-              : [];
-            return (
-              <Pressable
-                key={g?.group_id ?? g?.id ?? `group-${i}`}
-                onPress={() => router.push("/community" as any)}
-                accessibilityRole="button"
-                accessibilityLabel={g?.name || "Iqub"}
-                style={({ pressed }) => [
-                  styles.groupCard,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.groupName, { color: colors.text }]} numberOfLines={1}>
-                    {g?.name || "Iqub"}
-                  </Text>
-                  <Text style={[styles.groupMeta, { color: colors.textMuted }]}>
-                    {contribution > 0 ? `ETB ${formatETB(contribution, 0)}` : ""}
-                    {hasCycle ? `${contribution > 0 ? " · " : ""}${t("money.homePaidOf", { paid, total })}` : ""}
-                  </Text>
-                  <View style={styles.groupFoot}>
-                    {people.length > 0 ? (
-                      <AvatarStack people={people} max={4} size={28} ringColor={colors.surface} />
-                    ) : (
-                      <StatusPill
-                        label={status === "ACTIVE" ? t("common.active") : status}
-                        tone={status === "ACTIVE" ? "success" : "neutral"}
-                      />
-                    )}
-                  </View>
-                </View>
-                {hasCycle ? (
-                  <DonutChart
-                    size={86}
-                    thickness={10}
-                    legend={false}
-                    accessibilityLabel={t("money.homePaidOf", { paid, total })}
-                    centerLabel={Number.isFinite(cycleNumber) && cycleNumber > 0
-                      ? t("money.homeCycle", { number: cycleNumber })
-                      : t("home.contribution")}
-                    formatValue={() => `${paid}/${total}`}
-                    data={[
-                      { label: t("money.homePaidOf", { paid, total }), value: paid, color: colors.azure },
-                      { label: t("home.nextCollection"), value: Math.max(total - paid, 0), color: colors.track },
-                    ]}
-                  />
-                ) : (
-                  <View style={[styles.groupIcon, { backgroundColor: colors.azureSoft }]}>
-                    <HugeiconsIcon icon={UserGroupIcon} size={24} color={colors.azure} strokeWidth={1.8} />
-                  </View>
-                )}
-              </Pressable>
-            );
-          })}
+          {groups.map((g: any, i: number) => (
+            <IqubGroupCard
+              key={g?.group_id ?? g?.id ?? `group-${i}`}
+              item={g}
+              index={i}
+              onPress={() =>
+                router.push({ pathname: "/community", params: { segment: "iqub" } } as any)
+              }
+            />
+          ))}
         </View>
       )}
 
@@ -407,6 +342,58 @@ export function WalletScreen() {
           />
         </View>
       )}
+      {/* Agent cash sheet: honest flow, the agent does the cash part. */}
+      <Modal
+        visible={cashSheet !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCashSheet(null)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setCashSheet(null)}>
+          <Pressable
+            style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            onPress={() => {}}
+            accessibilityViewIsModal
+          >
+            <View style={styles.sheetHead}>
+              <Text style={[styles.sheetTitle, { color: colors.text }]}>
+                {cashSheet === "out" ? t("cashOut") : t("cashIn")}
+              </Text>
+              <Pressable
+                onPress={() => setCashSheet(null)}
+                accessibilityRole="button"
+                accessibilityLabel={t("money.close")}
+                hitSlop={10}
+                style={[styles.sheetClose, { backgroundColor: colors.surfaceSunken }]}
+              >
+                <HugeiconsIcon icon={Cancel01Icon} size={17} color={colors.text} strokeWidth={2} />
+              </Pressable>
+            </View>
+            <Text style={[styles.sheetSub, { color: colors.textMuted }]}>
+              {cashSheet === "out" ? t("money.cashOutAgentText") : t("money.cashInAgentText")}
+            </Text>
+            {accountId ? (
+              <View style={styles.qrWrap}>
+                <QRCode value={accountId} size={176} backgroundColor="#FFFFFF" color="#0A0A0A" />
+              </View>
+            ) : null}
+            <Text style={[styles.sheetPhoneLabel, { color: colors.textMuted }]}>
+              {t("money.yourPhone")}
+            </Text>
+            <Text style={[styles.sheetPhone, { color: colors.text }]} selectable>
+              {msisdn ? `+${msisdn.replace(/^\+/, "")}` : "—"}
+            </Text>
+            <Pressable
+              onPress={() => setCashSheet(null)}
+              accessibilityRole="button"
+              accessibilityLabel={t("money.done")}
+              style={[styles.sheetDone, { backgroundColor: colors.azure }]}
+            >
+              <Text style={[styles.sheetDoneText, { color: colors.onAzure }]}>{t("money.done")}</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </Screen>
   );
 }
@@ -430,34 +417,41 @@ const styles = StyleSheet.create({
   headline: { fontSize: 30, fontWeight: "800", letterSpacing: -0.8, marginTop: 22, marginBottom: 18 },
   errorRow: { borderWidth: 1, borderRadius: 16, padding: 14, marginBottom: 14 },
   errorText: { fontSize: 13.5, fontWeight: "700" },
-  agentRow: {
-    flexDirection: "row", alignItems: "center", gap: 14,
-    borderWidth: 1, borderRadius: 22, padding: 16, marginTop: 14,
+  // 390px: content 350, 4 actions with 3 gaps of 10 -> 80 each.
+  actionRow: { flexDirection: "row", gap: 10, marginTop: 18 },
+  action: { flex: 1, alignItems: "center", gap: 8 },
+  actionIcon: {
+    width: 58, height: 58, borderRadius: 29, borderWidth: 1,
+    alignItems: "center", justifyContent: "center",
   },
-  agentIcon: { width: 44, height: 44, borderRadius: 15, alignItems: "center", justifyContent: "center" },
-  agentTitle: { fontSize: 15, fontWeight: "800" },
-  agentSub: { fontSize: 12.5, lineHeight: 17, marginTop: 2 },
-  bento: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 14 },
-  tile: {
-    flexBasis: "47%", flexGrow: 1, borderWidth: 1, borderRadius: 24, padding: 18, minHeight: 132,
-  },
+  actionLabel: { fontSize: 12.5, fontWeight: "700", textAlign: "center" },
   pressed: { opacity: 0.82 },
-  tileIcon: { width: 46, height: 46, borderRadius: 16, alignItems: "center", justifyContent: "center" },
-  tileLabel: { fontSize: 16.5, fontWeight: "800", marginTop: 14 },
-  tileSub: { fontSize: 12.5, lineHeight: 16, marginTop: 3 },
   dueCard: {
     flexDirection: "row", alignItems: "center", gap: 14,
     borderWidth: 1, borderRadius: 24, padding: 18, marginTop: 14,
   },
   dueLabel: { fontSize: 12.5, fontWeight: "700" },
   dueAmount: { fontSize: 22, fontWeight: "800", marginTop: 4 },
-  groupCard: {
-    flexDirection: "row", alignItems: "center", gap: 16,
-    borderWidth: 1, borderRadius: 24, padding: 18,
-  },
-  groupName: { fontSize: 17, fontWeight: "800", letterSpacing: -0.3 },
-  groupMeta: { fontSize: 13, marginTop: 4 },
-  groupFoot: { marginTop: 14, alignItems: "flex-start" },
-  groupIcon: { width: 56, height: 56, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   timelineCard: { borderRadius: 24, borderWidth: 1, padding: 18 },
+  sheetBackdrop: {
+    flex: 1, backgroundColor: "rgba(0,0,0,0.55)", justifyContent: "flex-end",
+  },
+  sheet: {
+    borderTopLeftRadius: 28, borderTopRightRadius: 28, borderWidth: 1,
+    paddingHorizontal: 24, paddingTop: 22, paddingBottom: 34, alignItems: "center",
+  },
+  sheetHead: { flexDirection: "row", alignItems: "center", alignSelf: "stretch" },
+  sheetTitle: { flex: 1, fontSize: 20, fontWeight: "800", letterSpacing: -0.4 },
+  sheetClose: {
+    width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center",
+  },
+  sheetSub: { fontSize: 13.5, lineHeight: 19, marginTop: 8, alignSelf: "stretch" },
+  qrWrap: { backgroundColor: "#FFFFFF", borderRadius: 20, padding: 14, marginTop: 20 },
+  sheetPhoneLabel: { fontSize: 11.5, fontWeight: "700", letterSpacing: 0.8, marginTop: 18 },
+  sheetPhone: { fontSize: 18, fontWeight: "800", marginTop: 3 },
+  sheetDone: {
+    alignSelf: "stretch", minHeight: 50, borderRadius: 16, marginTop: 22,
+    alignItems: "center", justifyContent: "center",
+  },
+  sheetDoneText: { fontSize: 15, fontWeight: "800" },
 });

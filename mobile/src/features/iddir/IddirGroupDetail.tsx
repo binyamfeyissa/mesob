@@ -84,6 +84,15 @@ interface MemberRow {
 
 type DetailTab = "overview" | "claims" | "members";
 
+/** Short centre figure for the donut (full amount sits outside the ring). */
+function compactETB(minor: number): string {
+  const major = Math.abs(Number(minor || 0)) / 100;
+  const trim = (v: number) => (v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10));
+  if (major >= 1_000_000) return `ETB ${trim(major / 1_000_000)}M`;
+  if (major >= 10_000) return `ETB ${trim(major / 1_000)}K`;
+  return `ETB ${formatETB(minor, 0)}`;
+}
+
 function currentPeriod(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -319,6 +328,7 @@ export function IddirGroupDetail({ group, onBack }: Props) {
             <MoneyField
               value={group.premium_minor ?? 0}
               onChangeValue={() => {}}
+              editable={false}
               label={t("groups.premium")}
               currency="ETB "
               textStyle={styles.moneyText}
@@ -423,42 +433,159 @@ export function IddirGroupDetail({ group, onBack }: Props) {
             >
               <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
             </Pressable>
-            {people.length > 0 && <AvatarStack people={people} max={5} size={34} />}
+            <StatusPill label={coverageLabel} tone={coverageTone as any} />
           </View>
 
           <ParallaxHeader
             title={group.name}
             subtitle={group.description || t("groups.communityProtection")}
-            headerHeight={168}
+            headerHeight={196}
             topInset={0}
             header={
               <View style={[styles.heroArt, { backgroundColor: colors.surface }]}>
-                <View style={[styles.heroRing, { borderColor: colors.azure }]}>
-                  <HugeiconsIcon icon={Shield01Icon} size={44} color={colors.warning} strokeWidth={1.4} />
+                <View style={[styles.heroGlow, { backgroundColor: colors.azureSoft }]} />
+                <View style={[styles.heroRing, { borderColor: colors.azure, backgroundColor: colors.background }]}>
+                  <HugeiconsIcon icon={Shield01Icon} size={26} color={colors.warning} strokeWidth={1.5} />
                 </View>
               </View>
             }
             contentContainerStyle={styles.content}
           >
+            {/* Agenda: current premium period, no invented due date. */}
             <Card>
-              <View style={styles.donutWrap}>
+              <View style={styles.agendaRow}>
+                <View style={[styles.dateTile, { backgroundColor: colors.azureSoft }]}>
+                  <Text style={[styles.dateDay, { color: colors.azure }]}>
+                    {new Date().toLocaleDateString("en-US", { month: "short" })}
+                  </Text>
+                  <Text style={[styles.dateMonth, { color: colors.azure }]}>{new Date().getFullYear()}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.heroLabel, { color: colors.warning }]}>
+                    {t("groups.currentPeriod").toUpperCase()}
+                  </Text>
+                  <Text style={[styles.dueDate, { color: colors.text }]} numberOfLines={1}>
+                    {currentPeriod()} · {freqLabel}
+                  </Text>
+                  <Text style={[styles.note, { color: colors.textMuted }]}>
+                    {t("groups.premium")}: {premiumText} · {coverageLabel}
+                  </Text>
+                </View>
+                <HugeiconsIcon icon={Calendar03Icon} size={22} color={colors.warning} strokeWidth={1.6} />
+              </View>
+              {claimDates.length > 0 && (
+                <View style={styles.calendarWrap}>
+                  <MonthCalendar
+                    value={selectedDate ?? claimDates[0]!}
+                    onChange={setSelectedDate}
+                    initialMonth={claimDates[0]!}
+                    marked={claimDates}
+                  />
+                </View>
+              )}
+            </Card>
+
+            {/* Donut: small ring, full benefit outside, clean legend rows. */}
+            <Card>
+              <View style={styles.donutRow}>
                 <DonutChart
                   accessibilityLabel={t("groups.benefitPayout")}
-                  centerLabel={t("groups.benefitPayout")}
-                  size={176}
-                  thickness={17}
-                  formatValue={(v) => `ETB ${formatETB(v, 0)}`}
+                  centerLabel={t("groups.total")}
+                  size={128}
+                  thickness={14}
+                  legend={false}
+                  formatValue={compactETB}
                   data={[
                     { label: t("groups.premium"), value: Number(group.premium_minor) || 0, color: colors.azure },
                     { label: t("groups.benefit"), value: Number(group.benefit_minor) || 0, color: colors.warning },
                   ]}
                 />
+                <View style={styles.donutSide}>
+                  <Text style={[styles.heroLabel, { color: colors.textMuted }]}>
+                    {t("groups.benefitPayout").toUpperCase()}
+                  </Text>
+                  <Text
+                    style={[styles.poolAmount, { color: colors.text }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.6}
+                  >
+                    {benefitText}
+                  </Text>
+                  <StatusPill label={coverageLabel} tone={coverageTone as any} />
+                  <Text style={[styles.note, { color: colors.textMuted }]}>
+                    {freqLabel} · {members.length || group.total_members || "—"} {t("groups.members")}
+                  </Text>
+                </View>
               </View>
-              <View style={styles.pillRow}>
-                <StatusPill label={coverageLabel} tone={coverageTone as any} />
-                <Text style={[styles.note, { color: colors.textMuted }]}>
-                  {freqLabel} · {members.length || group.total_members || "—"} {t("groups.members")}
-                </Text>
+              <View style={[styles.legend, { borderTopColor: colors.border }]}>
+                {[
+                  { label: t("groups.premium"), value: premiumText, color: colors.azure },
+                  { label: t("groups.benefit"), value: benefitText, color: colors.warning },
+                ].map((row) => (
+                  <View key={row.label} style={styles.legendRow}>
+                    <View style={[styles.legendDot, { backgroundColor: row.color }]} />
+                    <Text style={[styles.legendLabel, { color: colors.text }]} numberOfLines={1}>{row.label}</Text>
+                    <Text style={[styles.legendValue, { color: colors.text }]} numberOfLines={1}>{row.value}</Text>
+                  </View>
+                ))}
+              </View>
+            </Card>
+
+            {/* Members + invite: real faces, honest invite slots when empty. */}
+            <Card>
+              <View style={styles.membersHead}>
+                <Text style={[styles.cardTitle, { color: colors.text }]}>{t("groups.members")}</Text>
+                <StatusPill
+                  label={String(members.length || group.total_members || people.length || 0)}
+                  tone="neutral"
+                />
+              </View>
+              <View style={styles.stackRow}>
+                {people.length > 0 ? (
+                  <AvatarStack people={people} max={5} size={44} />
+                ) : (
+                  Array.from({ length: 5 }).map((_, i) => (
+                    <Pressable
+                      key={`slot-${i}`}
+                      onPress={() => (isAgent || isLeader ? setInviteVisible(true) : handleInviteLink())}
+                      accessibilityRole="button"
+                      accessibilityLabel={t("groups.enrollMember")}
+                      style={[styles.inviteSlot, { borderColor: colors.border }]}
+                    >
+                      <HugeiconsIcon icon={Add01Icon} size={18} color={colors.textMuted} strokeWidth={1.8} />
+                    </Pressable>
+                  ))
+                )}
+              </View>
+              {people.length === 0 && (
+                <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.noMembersIddirText")}</Text>
+              )}
+              <View style={[styles.actionsRow, styles.inviteActions]}>
+                {(isAgent || isLeader) && (
+                  <Pressable
+                    onPress={() => setInviteVisible(true)}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [
+                      styles.inviteCta,
+                      { backgroundColor: colors.azure, opacity: pressed ? 0.88 : 1 },
+                    ]}
+                  >
+                    <HugeiconsIcon icon={Add01Icon} size={18} color={colors.onAzure} strokeWidth={2} />
+                    <Text style={[styles.inviteCtaText, { color: colors.onAzure }]}>{t("groups.enrollMember")}</Text>
+                  </Pressable>
+                )}
+                <Pressable
+                  onPress={handleInviteLink}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.inviteCta,
+                    { backgroundColor: colors.warning, opacity: pressed ? 0.88 : 1 },
+                  ]}
+                >
+                  <HugeiconsIcon icon={Share01Icon} size={18} color="#1A1200" strokeWidth={1.9} />
+                  <Text style={[styles.inviteCtaText, { color: "#1A1200" }]}>{t("groups.share")}</Text>
+                </Pressable>
               </View>
               <View style={styles.copyWrap}>
                 <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupCode")}</Text>
@@ -473,36 +600,6 @@ export function IddirGroupDetail({ group, onBack }: Props) {
               </View>
             </Card>
 
-            <View style={styles.actionsRow}>
-              {isMember && (
-                <Pressable
-                  onPress={openPayPremium}
-                  disabled={payingPremium}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [
-                    styles.actionTile,
-                    { backgroundColor: colors.azure, opacity: pressed ? 0.88 : 1 },
-                  ]}
-                >
-                  <HugeiconsIcon icon={Wallet02Icon} size={20} color={colors.onAzure} strokeWidth={1.8} />
-                  <Text style={[styles.actionLabel, { color: colors.onAzure }]}>{t("groups.payPremium")}</Text>
-                  <Text style={[styles.actionSub, { color: colors.onAzure }]}>{premiumText}</Text>
-                </Pressable>
-              )}
-              <Pressable
-                onPress={() => setFilingClaim(true)}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.actionTile,
-                  { backgroundColor: colors.warning, opacity: pressed ? 0.88 : 1 },
-                ]}
-              >
-                <HugeiconsIcon icon={File01Icon} size={20} color="#1A1200" strokeWidth={1.8} />
-                <Text style={[styles.actionLabel, { color: "#1A1200" }]}>{t("groups.fileClaim")}</Text>
-                <Text style={[styles.actionSub, { color: "#1A1200" }]}>{benefitText}</Text>
-              </Pressable>
-            </View>
-
             {(isAgent || isLeader) && (
               <Card>
                 <Text style={[styles.hubTitle, { color: colors.warning }]}>
@@ -512,24 +609,6 @@ export function IddirGroupDetail({ group, onBack }: Props) {
                   <StatusPill label={t("groups.activeCount", { count: group.total_members || members.length || 0 })} tone="success" />
                   <StatusPill label={t("groups.claimsTotal", { count: claims.length })} tone="neutral" />
                   <StatusPill label={coverageLabel} tone={coverageTone as any} />
-                </View>
-                <View style={styles.actionsRow}>
-                  <Pressable
-                    onPress={() => setInviteVisible(true)}
-                    accessibilityRole="button"
-                    style={[styles.secondaryBtn, { backgroundColor: colors.surfaceSunken, borderColor: colors.border }]}
-                  >
-                    <HugeiconsIcon icon={Add01Icon} size={16} color={colors.azure} strokeWidth={1.8} />
-                    <Text style={[styles.secondaryText, { color: colors.text }]}>{t("groups.enrollMember")}</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={handleInviteLink}
-                    accessibilityRole="button"
-                    style={[styles.secondaryBtn, { backgroundColor: colors.surfaceSunken, borderColor: colors.border }]}
-                  >
-                    <HugeiconsIcon icon={Share01Icon} size={16} color={colors.azure} strokeWidth={1.8} />
-                    <Text style={[styles.secondaryText, { color: colors.text }]}>{t("groups.share")}</Text>
-                  </Pressable>
                 </View>
               </Card>
             )}
@@ -567,19 +646,6 @@ export function IddirGroupDetail({ group, onBack }: Props) {
                   subtitle={t("groups.requiredCoverage")}
                   trailing={<StatusPill label={t("groups.activeCoverage")} tone="success" />}
                 />
-                {claimDates.length > 0 && (
-                  <>
-                    <SectionTitle title={t("groups.schedule")} />
-                    <Card>
-                      <MonthCalendar
-                        value={selectedDate ?? claimDates[0]!}
-                        onChange={setSelectedDate}
-                        initialMonth={claimDates[0]!}
-                        marked={claimDates}
-                      />
-                    </Card>
-                  </>
-                )}
               </>
             )}
 
@@ -743,6 +809,48 @@ export function IddirGroupDetail({ group, onBack }: Props) {
             )}
           </ParallaxHeader>
 
+          {/* Premium / claim CTA floats above the Liquid Tabs. */}
+          <View
+            style={[
+              styles.bottomBar,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                bottom: 64 + Math.max(insets.bottom, 12) + 12,
+              },
+            ]}
+          >
+            <View style={styles.actionsRow}>
+              {isMember && (
+                <Pressable
+                  onPress={openPayPremium}
+                  disabled={payingPremium}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.actionTile,
+                    { backgroundColor: colors.azure, opacity: pressed ? 0.88 : 1 },
+                  ]}
+                >
+                  <HugeiconsIcon icon={Wallet02Icon} size={20} color={colors.onAzure} strokeWidth={1.8} />
+                  <Text style={[styles.actionLabel, { color: colors.onAzure }]}>{t("groups.payPremium")}</Text>
+                  <Text style={[styles.actionSub, { color: colors.onAzure }]}>{premiumText}</Text>
+                </Pressable>
+              )}
+              <Pressable
+                onPress={() => setFilingClaim(true)}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.actionTile,
+                  { backgroundColor: colors.warning, opacity: pressed ? 0.88 : 1 },
+                ]}
+              >
+                <HugeiconsIcon icon={File01Icon} size={20} color="#1A1200" strokeWidth={1.8} />
+                <Text style={[styles.actionLabel, { color: "#1A1200" }]}>{t("groups.fileClaim")}</Text>
+                <Text style={[styles.actionSub, { color: "#1A1200" }]}>{benefitText}</Text>
+              </Pressable>
+            </View>
+          </View>
+
           <PopDialog
             visible={inviteVisible}
             onClose={() => !addMemberMutation.isPending && setInviteVisible(false)}
@@ -798,13 +906,52 @@ const styles = StyleSheet.create({
     width: 44, height: 44, borderRadius: 22,
     borderWidth: 1, alignItems: "center", justifyContent: "center",
   },
-  heroArt: { flex: 1, alignItems: "flex-end", justifyContent: "center", paddingRight: 28 },
+  // Ring pinned top-right: title block owns the bottom-left, never overlaps.
+  heroArt: { flex: 1, alignItems: "flex-end", justifyContent: "flex-start", paddingRight: 20, paddingTop: 14 },
+  heroGlow: { position: "absolute", top: -46, right: -30, width: 150, height: 150, borderRadius: 75 },
   heroRing: {
-    width: 92, height: 92, borderRadius: 46, borderWidth: 2,
+    width: 54, height: 54, borderRadius: 27, borderWidth: 2,
     alignItems: "center", justifyContent: "center",
   },
-  content: { paddingHorizontal: 20, paddingBottom: 128, gap: 12 },
-  donutWrap: { alignItems: "center" },
+  // 140 clearance above floating tabs + room for the floating CTA bar.
+  content: { paddingHorizontal: 20, paddingBottom: 228, gap: 12 },
+  agendaRow: { flexDirection: "row", alignItems: "center", gap: 14 },
+  dateTile: {
+    width: 58, height: 58, borderRadius: 16,
+    alignItems: "center", justifyContent: "center",
+  },
+  dateDay: { fontSize: 20, fontWeight: "800", lineHeight: 24 },
+  dateMonth: { fontSize: 11, fontWeight: "800", letterSpacing: 1.2 },
+  heroLabel: { fontSize: 11, fontWeight: "800", letterSpacing: 1.6 },
+  dueDate: { fontSize: 20, fontWeight: "800", letterSpacing: -0.4, marginTop: 4 },
+  calendarWrap: { marginTop: 12 },
+  donutRow: { flexDirection: "row", alignItems: "center", gap: 14 },
+  donutSide: { flex: 1, gap: 7, alignItems: "flex-start" },
+  poolAmount: { fontSize: 21, fontWeight: "800", letterSpacing: -0.4 },
+  legend: { borderTopWidth: 1, marginTop: 14, paddingTop: 6 },
+  legendRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7 },
+  legendDot: { width: 10, height: 10, borderRadius: 5 },
+  legendLabel: { flex: 1, fontSize: 13.5, fontWeight: "600" },
+  legendValue: { fontSize: 13.5, fontWeight: "800" },
+  membersHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  cardTitle: { fontSize: 16, fontWeight: "800" },
+  stackRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 12 },
+  inviteSlot: {
+    width: 44, height: 44, borderRadius: 22, borderWidth: 1.5,
+    borderStyle: "dashed", alignItems: "center", justifyContent: "center",
+  },
+  inviteActions: { marginTop: 14 },
+  inviteCta: {
+    flex: 1, minHeight: 52, borderRadius: 16, flexDirection: "row",
+    alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 10,
+  },
+  inviteCtaText: { fontSize: 14, fontWeight: "800" },
+  bottomBar: {
+    position: "absolute", left: 16, right: 16,
+    borderWidth: 1, borderRadius: 24, padding: 12,
+    shadowColor: "#000000", shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.14, shadowRadius: 24, elevation: 10,
+  },
   pillRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 12 },
   label: { fontSize: 12, fontWeight: "700" },
   note: { fontSize: 12.5, lineHeight: 17 },
@@ -818,11 +965,6 @@ const styles = StyleSheet.create({
   actionLabel: { fontSize: 14, fontWeight: "800" },
   actionSub: { fontSize: 12, fontWeight: "700", opacity: 0.85 },
   hubTitle: { fontSize: 12, fontWeight: "800", letterSpacing: 0.8 },
-  secondaryBtn: {
-    flex: 1, minHeight: 48, borderRadius: 14, borderWidth: 1, flexDirection: "row",
-    alignItems: "center", justifyContent: "center", gap: 7,
-  },
-  secondaryText: { fontSize: 13, fontWeight: "800" },
   rowValue: { fontSize: 14, fontWeight: "800" },
   claimRight: { alignItems: "flex-end", gap: 5 },
   skeletons: { gap: 10 },

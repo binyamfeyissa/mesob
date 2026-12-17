@@ -61,6 +61,18 @@ export type QuestionDeckProps = {
   questionLabel?: string;
   /** A tick on each choice and step. Defaults to true. */
   haptics?: boolean;
+  /**
+   * Fill the parent height and pin the footer to the card bottom, so the
+   * Next button is always visible instead of below the fold. Use inside a
+   * non-scrolling screen.
+   */
+  fill?: boolean;
+  /**
+   * Bottom padding under the card. Pass the floating tab-bar clearance
+   * (64pt bar + safe area, e.g. TAB_BAR_CLEARANCE = 104) when the deck
+   * sits in a tab screen, so the footer never hides behind Liquid Tabs.
+   */
+  bottomClearance?: number;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -86,6 +98,8 @@ export function QuestionDeck({
   backLabel = 'Back',
   questionLabel = 'QUESTION',
   haptics = true,
+  fill: fillHeight = false,
+  bottomClearance,
   style,
 }: QuestionDeckProps) {
   const { colors, radius, space, font, shadow } = useKinetikTheme();
@@ -136,7 +150,14 @@ export function QuestionDeck({
   };
 
   return (
-    <View style={[styles.stage, style]}>
+    <View
+      style={[
+        styles.stage,
+        fillHeight ? { flex: 1 } : null,
+        bottomClearance !== undefined ? { paddingBottom: bottomClearance } : null,
+        style,
+      ]}
+    >
       <Animated.View
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, styles.back, sheet, behind]}
@@ -148,6 +169,7 @@ export function QuestionDeck({
       <View
         style={[
           styles.card,
+          fillHeight ? { flex: 1 } : null,
           {
             backgroundColor: colors.surfaceRaised,
             borderRadius: radius.xl + 4,
@@ -194,7 +216,11 @@ export function QuestionDeck({
           ) : null}
         </View>
 
-        <Animated.View key={q.id} entering={enter} style={{ gap: space[5], marginTop: space[6] }}>
+        <Animated.View
+          key={q.id}
+          entering={enter}
+          style={{ gap: space[5], marginTop: space[6], ...(fillHeight ? { flex: 1 } : null) }}
+        >
           <View style={{ gap: space[3] }}>
             <Text
               style={{

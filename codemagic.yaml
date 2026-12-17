@@ -24,7 +24,7 @@ workflows:
       node: 22
       vars:
         APP_DIR: mobile/apps/user
-        IPA_NAME: MesobWallet-unsigned.ipa
+        IPA_BASE: MesobWallet
         CI: "true"
         EXPO_NO_TELEMETRY: "1"
     cache:
@@ -114,6 +114,10 @@ workflows:
             exit 1
           fi
           echo "Embedded bundle: $(du -sh "$APP_PATH/main.jsbundle")"
+          # CM_COMMIT is Codemagic's built-in commit hash; fall back to git.
+          SHORT_COMMIT=$(printf '%s' "${CM_COMMIT:-$(git -C "$CM_BUILD_DIR" rev-parse HEAD)}" | cut -c1-7)
+          IPA_NAME="${IPA_BASE}-${SHORT_COMMIT}.ipa"
+          echo "IPA: $IPA_NAME"
           cd "$CM_BUILD_DIR"
           rm -rf Payload "$IPA_NAME"
           mkdir Payload
@@ -128,7 +132,7 @@ workflows:
           fi
           unzip -l "$IPA_NAME" | head -20 || true
     artifacts:
-      - MesobWallet-unsigned.ipa
+      - MesobWallet-*.ipa
       - $CM_BUILD_DIR/xcodebuild-user.log
   ios-unsigned-agent:
     name: Mesob Agent unsigned IPA (sideload)
@@ -147,7 +151,7 @@ workflows:
       node: 22
       vars:
         APP_DIR: mobile/apps/agent
-        IPA_NAME: MesobAgent-unsigned.ipa
+        IPA_BASE: MesobAgent
         CI: "true"
         EXPO_NO_TELEMETRY: "1"
     cache:
@@ -237,6 +241,10 @@ workflows:
             exit 1
           fi
           echo "Embedded bundle: $(du -sh "$APP_PATH/main.jsbundle")"
+          # CM_COMMIT is Codemagic's built-in commit hash; fall back to git.
+          SHORT_COMMIT=$(printf '%s' "${CM_COMMIT:-$(git -C "$CM_BUILD_DIR" rev-parse HEAD)}" | cut -c1-7)
+          IPA_NAME="${IPA_BASE}-${SHORT_COMMIT}.ipa"
+          echo "IPA: $IPA_NAME"
           cd "$CM_BUILD_DIR"
           rm -rf Payload "$IPA_NAME"
           mkdir Payload
@@ -251,5 +259,5 @@ workflows:
           fi
           unzip -l "$IPA_NAME" | head -20 || true
     artifacts:
-      - MesobAgent-unsigned.ipa
+      - MesobAgent-*.ipa
       - $CM_BUILD_DIR/xcodebuild-agent.log

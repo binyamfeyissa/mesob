@@ -9,8 +9,8 @@
  * frequency, will_contribute}. No member-count or start-date field exists
  * in this API, so no SeatPicker/calendar question is faked here.
  */
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,7 +26,7 @@ import { GrowArea } from "../../components/kinetik/grow-area";
 import { MoneyField } from "../../components/kinetik/money-field";
 import { NoticeBar } from "../../components/kinetik/notice-bar";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
-import { formatETB, useToast } from "../../components/mesob";
+import { TAB_BAR_CLEARANCE, formatETB, useToast } from "../../components/mesob";
 import { useT } from "../../i18n";
 import { DeckReviewRow, DeckShell } from "../iqub/deck-shell";
 
@@ -71,6 +71,12 @@ export function CreateIddirForm({ onDone }: Props) {
   const [groupId, setGroupId] = useState("");
   const [status, setStatus] = useState<ButtonStatus>("idle");
   const [burst, setBurst] = useState(0);
+  const [kbVisible, setKbVisible] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => setKbVisible(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKbVisible(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
 
   const queryClient = useQueryClient();
 
@@ -164,6 +170,10 @@ export function CreateIddirForm({ onDone }: Props) {
           </Pressable>
         </View>
 
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
         <DeckShell
           step={Math.min(step, reviewStep)}
           total={reviewStep}
@@ -203,6 +213,8 @@ export function CreateIddirForm({ onDone }: Props) {
               onChangeValue={setPremiumMinor}
               label={t("groups.premiumAmount")}
               currency="ETB "
+              autoFocus
+              quickAmounts={[100_00, 200_00, 500_00, 1_000_00]}
               textStyle={styles.moneyText}
             />
           )}
@@ -227,6 +239,8 @@ export function CreateIddirForm({ onDone }: Props) {
                 onChangeValue={setBenefitMinor}
                 label={t("groups.benefitAmount")}
                 currency="ETB "
+                autoFocus
+                quickAmounts={[10_000_00, 50_000_00, 100_000_00]}
                 textStyle={styles.moneyText}
               />
               <NoticeBar
@@ -282,7 +296,10 @@ export function CreateIddirForm({ onDone }: Props) {
           )}
         </DeckShell>
 
-        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) + 16 }]}>
+        {/* Clearance above the floating Liquid Tabs (64pt bar + safe area);
+            with the keyboard up, KeyboardAvoidingView lifts the footer and
+            the tab clearance is not needed. */}
+        <View style={[styles.footer, { paddingBottom: kbVisible ? 12 : TAB_BAR_CLEARANCE }]}>
           <StatusButton
             status={step === reviewStep ? status : "idle"}
             disabled={isPending}
@@ -298,6 +315,7 @@ export function CreateIddirForm({ onDone }: Props) {
                 : t("groups.continue")}
           </StatusButton>
         </View>
+        </KeyboardAvoidingView>
       </View>
     </ConfettiBurst>
   );

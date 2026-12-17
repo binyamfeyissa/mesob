@@ -1,9 +1,9 @@
 /**
- * Iddir groups list (standalone / agent) — reimagination.
- * Same query and props; no search/filter stack, Donut coverage hero.
+ * Iddir groups list — Agenda-style cards, no hero, no search/filter stack.
+ * Same query and props as before.
  */
-import React, { useCallback, useMemo } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { useCallback } from "react";
+import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
@@ -11,10 +11,8 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Shield01Icon } from "@hugeicons/core-free-icons";
 import { useAuthStore } from "../../lib/authStore";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
-import { DonutChart } from "../../components/kinetik/donut-chart";
 import { EmptyState } from "../../components/kinetik/empty-state";
 import { Skeleton, SkeletonGroup } from "../../components/kinetik/skeleton-sweep";
-import { Card, StatusPill, formatETB } from "../../components/mesob";
 import { useT } from "../../i18n";
 import { IddirGroupCard } from "./IddirGroupCard";
 import type { IddirGroupData } from "./IddirGroupDetail";
@@ -65,20 +63,6 @@ export function IddirGroupList({ onSelect, onCreate, onPayPremium, onFileClaim }
   const groups = data?.data ?? [];
   const period = currentPeriod();
 
-  const hero = useMemo(() => {
-    let coverage = 0;
-    let active = 0;
-    let due = 0;
-    let lapsed = 0;
-    for (const g of groups as any[]) {
-      coverage += Number(g.benefit_minor) || 0;
-      if (g.coverage_status === "ACTIVE" || g.coverage_status === "FACILITATOR") active += 1;
-      else if (g.coverage_status === "PAYMENT_DUE") due += 1;
-      else if (g.coverage_status === "LAPSED") lapsed += 1;
-    }
-    return { coverage, active, due, lapsed };
-  }, [groups]);
-
   const handleSelect = (item: IddirGroupData) => {
     if (onSelect) {
       onSelect(item);
@@ -100,9 +84,9 @@ export function IddirGroupList({ onSelect, onCreate, onPayPremium, onFileClaim }
       {isLoading ? (
         <SkeletonGroup accessibilityLabel={t("common.loading")}>
           <View style={styles.skeletons}>
-            <Skeleton height={230} radius={24} />
+            <Skeleton height={156} radius={24} />
             {[0, 1, 2].map((i) => (
-              <Skeleton key={i} height={118} radius={20} />
+              <Skeleton key={i} height={156} radius={24} />
             ))}
           </View>
         </SkeletonGroup>
@@ -121,34 +105,6 @@ export function IddirGroupList({ onSelect, onCreate, onPayPremium, onFileClaim }
         />
       ) : (
         <>
-          <Card>
-            <View style={styles.heroHead}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.heroLabel, { color: colors.warning }]}>
-                  {t("groups.totalCoverage").toUpperCase()}
-                </Text>
-                <Text style={[styles.heroValue, { color: colors.text }]}>
-                  ETB {formatETB(hero.coverage, 0)}
-                </Text>
-              </View>
-              <StatusPill label={t("groups.currentlyCovered", { count: hero.active })} tone="success" />
-            </View>
-            <View style={styles.donutWrap}>
-              <DonutChart
-                accessibilityLabel={t("groups.totalCoverage")}
-                centerLabel={t("groups.yourGroups")}
-                size={168}
-                thickness={16}
-                formatValue={(v) => String(v)}
-                data={[
-                  { label: t("groups.coverageActive"), value: hero.active, color: colors.azure },
-                  { label: t("groups.paymentDue"), value: hero.due, color: colors.warning },
-                  { label: t("groups.lapsed"), value: hero.lapsed, color: colors.danger },
-                ].filter((s) => s.value > 0)}
-              />
-            </View>
-          </Card>
-
           {groups.map((item, index) => {
             const itemWithRole = item as any;
             const isLeader =
@@ -178,10 +134,6 @@ export function IddirGroupList({ onSelect, onCreate, onPayPremium, onFileClaim }
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 128, gap: 12 },
+  content: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 200, gap: 12 },
   skeletons: { gap: 14 },
-  heroHead: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  heroLabel: { fontSize: 11, fontWeight: "800", letterSpacing: 1.6 },
-  heroValue: { fontSize: 24, fontWeight: "800", letterSpacing: -0.5, marginTop: 3 },
-  donutWrap: { alignItems: "center", marginTop: 14 },
 });

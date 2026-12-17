@@ -9,8 +9,8 @@
  * payout_order, will_contribute}. The API has no start-date field, so no
  * calendar question is faked here.
  */
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,7 +26,7 @@ import { MoneyField } from "../../components/kinetik/money-field";
 import { NoticeBar } from "../../components/kinetik/notice-bar";
 import { SeatPicker } from "../../components/kinetik/seat-picker";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
-import { StatusPill, formatETB, useToast } from "../../components/mesob";
+import { StatusPill, TAB_BAR_CLEARANCE, formatETB, useToast } from "../../components/mesob";
 import { useT } from "../../i18n";
 import { DeckReviewRow, DeckShell } from "./deck-shell";
 
@@ -71,6 +71,12 @@ export function CreateIqubForm({ onDone }: Props) {
   const [status, setStatus] = useState<ButtonStatus>("idle");
   const [createdId, setCreatedId] = useState("");
   const [burst, setBurst] = useState(0);
+  const [kbVisible, setKbVisible] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => setKbVisible(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKbVisible(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
 
   const queryClient = useQueryClient();
 
@@ -169,6 +175,10 @@ export function CreateIqubForm({ onDone }: Props) {
           </Pressable>
         </View>
 
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
         <DeckShell
           step={step}
           total={TOTAL}
@@ -212,6 +222,8 @@ export function CreateIqubForm({ onDone }: Props) {
                 onChangeValue={setAmountMinor}
                 label={t("groups.eachContributes")}
                 currency="ETB "
+                autoFocus
+                quickAmounts={[100_00, 500_00, 1_000_00, 5_000_00]}
                 textStyle={styles.moneyText}
               />
               {amountMinor > 0 && (
@@ -297,7 +309,10 @@ export function CreateIqubForm({ onDone }: Props) {
           )}
         </DeckShell>
 
-        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) + 16 }]}>
+        {/* Clearance above the floating Liquid Tabs (64pt bar + safe area);
+            with the keyboard up, KeyboardAvoidingView lifts the footer and
+            the tab clearance is not needed. */}
+        <View style={[styles.footer, { paddingBottom: kbVisible ? 12 : TAB_BAR_CLEARANCE }]}>
           <StatusButton
             status={step === reviewStep ? status : "idle"}
             disabled={isPending}
@@ -313,6 +328,7 @@ export function CreateIqubForm({ onDone }: Props) {
               : t("groups.continue")}
           </StatusButton>
         </View>
+        </KeyboardAvoidingView>
       </View>
     </ConfettiBurst>
   );

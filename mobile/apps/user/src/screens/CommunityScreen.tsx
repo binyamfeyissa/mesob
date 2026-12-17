@@ -1,19 +1,27 @@
 /**
- * Groups — reimagination.
- * One quiet head: title, simple Iqub/Iddir segment, and the three actions
- * (Create Iqub / Create Iddir / Join with code) as tiles in the layout.
- * No floating menu, no search/filter stack. Detail, create and join views
- * own their single back button; this screen adds no second header.
+ * Groups — Agenda-style cards under a quiet title + Iqub/Iddir segment.
+ * No big coloured tiles: a plus FAB above the tab bar expands into
+ * Create Iqub / Create Iddir / Join with Code as labelled pills.
+ * Home's Iqub / Iddir buttons land on the right segment via the
+ * `segment` route param. Detail, create and join views own their
+ * single back button; this screen adds no second header.
  * Internal routing preserved: list -> detail / create / join.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSpring,
+} from "react-native-reanimated";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import type { IconSvgElement } from "@hugeicons/react-native";
-import { Login02Icon, Shield01Icon, UserGroupIcon } from "@hugeicons/core-free-icons";
+import { Add01Icon, Login02Icon, Shield01Icon, UserGroupIcon } from "@hugeicons/core-free-icons";
 import { IqubGroupList } from "../../../../src/features/iqub/IqubGroupList";
-import { IddirDashboard } from "../../../../src/features/iddir/IddirDashboard";
+import { IddirGroupList } from "../../../../src/features/iddir/IddirGroupList";
 import { IqubGroupDetail, type IqubGroupData } from "../../../../src/features/iqub/IqubGroupDetail";
 import { IddirGroupDetail, type IddirGroupData } from "../../../../src/features/iddir/IddirGroupDetail";
 import { CreateIqubForm } from "../../../../src/features/iqub/CreateIqubForm";
@@ -21,6 +29,8 @@ import { CreateIddirForm } from "../../../../src/features/iddir/CreateIddirForm"
 import { JoinGroupForm } from "../../../../src/features/iqub/JoinGroupForm";
 import { useAuthStore } from "../../../../src/lib/authStore";
 import { useKinetikTheme } from "../../../../src/lib/kinetik/tokens/theme";
+import { useReduceMotion } from "../../../../src/lib/kinetik/hooks/use-reduce-motion";
+import { spring } from "../../../../src/lib/kinetik/motion/motion";
 import { SegmentBar } from "../../../../src/components/kinetik/segment-bar";
 import { WordCascade } from "../../../../src/components/kinetik/word-cascade";
 import { useT } from "../../../../src/i18n";
@@ -34,17 +44,45 @@ type CommView =
   | { tag: "iqub-detail"; group: IqubGroupData }
   | { tag: "iddir-detail"; group: IddirGroupData };
 
+const FAB_SIZE = 56;
+const PILL_HEIGHT = 48;
+const PILL_GAP = 10;
+
 export function CommunityScreen() {
   const t = useT();
   const { colors } = useKinetikTheme();
   const insets = useSafeAreaInsets();
   const { user } = useAuthStore();
+  const params = useLocalSearchParams<{ segment?: string }>();
   const [view, setView] = useState<CommView>({ tag: "iqub-list" });
+  const [fabOpen, setFabOpen] = useState(false);
+  const reduced = useReduceMotion();
+  const open = useSharedValue(0);
+
+  useEffect(() => {
+    open.set(withSpring(fabOpen ? 1 : 0, spring(fabOpen ? "bouncy" : "snappy", reduced)));
+  }, [fabOpen, open, reduced]);
+
+  // Home Iqub / Iddir buttons push /community?segment=iqub|iddir.
+  // Apply only when the param actually changes, so tapping the segment
+  // by hand is never overridden by a stale param.
+  const lastParam = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const seg = params.segment;
+    if (seg === lastParam.current) return;
+    lastParam.current = seg;
+    if (seg === "iddir") setView({ tag: "iddir-list" });
+    else if (seg === "iqub") setView({ tag: "iqub-list" });
+  }, [params.segment]);
 
   const goIqubList = () => setView({ tag: "iqub-list" });
   const goIddirList = () => setView({ tag: "iddir-list" });
   const isList = view.tag === "iqub-list" || view.tag === "iddir-list";
   const segment = view.tag === "iddir-list" ? "iddir" : "iqub";
+
+  const plusStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${open.get() * 135}deg` }],
+  }));
 
   if (!isList) {
     return (
@@ -64,12 +102,13 @@ export function CommunityScreen() {
     );
   }
 
+  // Nearest the FAB first.
   const actions: { key: string; label: string; icon: IconSvgElement; gold?: boolean; onPress: () => void }[] = [
     {
-      key: "create-iqub",
-      label: t("groups.createIqub"),
-      icon: UserGroupIcon,
-      onPress: () => setView({ tag: "create-iqub" }),
+      key: "join",
+      label: t("groups.joinWithCode"),
+      icon: Login02Icon,
+      onPress: () => setView({ tag: "join-iqub" }),
     },
     {
       key: "create-iddir",
@@ -79,12 +118,16 @@ export function CommunityScreen() {
       onPress: () => setView({ tag: "create-iddir" }),
     },
     {
-      key: "join",
-      label: t("groups.joinWithCode"),
-      icon: Login02Icon,
-      onPress: () => setView({ tag: "join-iqub" }),
+      key: "create-iqub",
+      label: t("groups.createIqub"),
+      icon: UserGroupIcon,
+      onPress: () => setView({ tag: "create-iqub" }),
     },
   ];
+
+  // Clear of the floating Liquid Tabs: tab bar (~64) + its bottom inset
+  // + breathing room. ~104pt above the inset, 138pt on a home-bar phone.
+  const fabBottom = insets.bottom + 104;
 
   return (
     <View
@@ -107,36 +150,6 @@ export function CommunityScreen() {
             { value: "iddir", label: t("groups.iddir") },
           ]}
         />
-        <View style={styles.actions}>
-          {actions.map((a) => (
-            <Pressable
-              key={a.key}
-              onPress={a.onPress}
-              accessibilityRole="button"
-              accessibilityLabel={a.label}
-              style={({ pressed }) => [
-                styles.tile,
-                {
-                  backgroundColor: a.gold ? colors.warning : colors.azure,
-                  opacity: pressed ? 0.88 : 1,
-                },
-              ]}
-            >
-              <HugeiconsIcon
-                icon={a.icon}
-                size={21}
-                color={a.gold ? "#1A1200" : colors.onAzure}
-                strokeWidth={1.9}
-              />
-              <Text
-                numberOfLines={2}
-                style={[styles.tileLabel, { color: a.gold ? "#1A1200" : colors.onAzure }]}
-              >
-                {a.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
       </View>
 
       <View style={{ flex: 1 }}>
@@ -148,13 +161,123 @@ export function CommunityScreen() {
           />
         )}
         {view.tag === "iddir-list" && (
-          <IddirDashboard
-            onCreateIddir={() => setView({ tag: "create-iddir" })}
-            onSelectGroup={(group) => setView({ tag: "iddir-detail", group })}
+          <IddirGroupList
+            onCreate={() => setView({ tag: "create-iddir" })}
+            onSelect={(group) => setView({ tag: "iddir-detail", group })}
           />
         )}
       </View>
+
+      {/* Tap-away backdrop, only while the FAB menu is open. */}
+      {fabOpen ? (
+        <Pressable
+          style={styles.backdrop}
+          onPress={() => setFabOpen(false)}
+          accessibilityRole="button"
+          accessibilityLabel={t("money.close")}
+        />
+      ) : null}
+
+      {/* Plus FAB + expanding labelled actions. Labels sit in their own
+          pills to the left of each action icon, over the backdrop —
+          never over the cards at rest. No halo/blob. */}
+      <View pointerEvents="box-none" style={[styles.fabWrap, { bottom: fabBottom }]}>
+        {actions.map((a, i) => (
+          <FabPill
+            key={a.key}
+            label={a.label}
+            icon={a.icon}
+            gold={a.gold}
+            index={i}
+            open={fabOpen}
+            reduced={reduced}
+            onPress={() => {
+              setFabOpen(false);
+              a.onPress();
+            }}
+          />
+        ))}
+        <Pressable
+          onPress={() => setFabOpen((v) => !v)}
+          accessibilityRole="button"
+          accessibilityLabel={`${t("groups.createIqub")} / ${t("groups.createIddir")} / ${t("groups.joinWithCode")}`}
+          accessibilityState={{ expanded: fabOpen }}
+          style={({ pressed }) => [
+            styles.fab,
+            { backgroundColor: colors.azure, opacity: pressed ? 0.9 : 1 },
+          ]}
+        >
+          <Animated.View style={plusStyle}>
+            <HugeiconsIcon icon={Add01Icon} size={26} color={colors.onAzure} strokeWidth={2.2} />
+          </Animated.View>
+        </Pressable>
+      </View>
     </View>
+  );
+}
+
+function FabPill({
+  label, icon, gold, index, open, reduced, onPress,
+}: {
+  label: string;
+  icon: IconSvgElement;
+  gold?: boolean;
+  index: number;
+  open: boolean;
+  reduced: boolean;
+  onPress: () => void;
+}) {
+  const { colors } = useKinetikTheme();
+  const p = useSharedValue(0);
+  useEffect(() => {
+    const to = withSpring(open ? 1 : 0, spring(open ? "bouncy" : "snappy", reduced));
+    p.set(reduced ? to : withDelay((open ? index : 2 - index) * 36, to));
+  }, [open, index, p, reduced]);
+  const style = useAnimatedStyle(() => ({
+    opacity: Math.max(0, Math.min(1, p.get() * 2)),
+    transform: [
+      { translateY: (1 - p.get()) * (PILL_HEIGHT + PILL_GAP) },
+      { scale: 0.85 + p.get() * 0.15 },
+    ],
+  }));
+  return (
+    <Animated.View
+      pointerEvents={open ? "auto" : "none"}
+      accessibilityElementsHidden={!open}
+      importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+      style={style}
+    >
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        style={({ pressed }) => [
+          styles.pill,
+          {
+            backgroundColor: colors.surfaceRaised,
+            borderColor: colors.border,
+            opacity: pressed ? 0.88 : 1,
+          },
+        ]}
+      >
+        <Text style={[styles.pillLabel, { color: colors.text }]} numberOfLines={1}>
+          {label}
+        </Text>
+        <View
+          style={[
+            styles.pillIcon,
+            { backgroundColor: gold ? "rgba(255, 200, 87, 0.18)" : colors.azureSoft },
+          ]}
+        >
+          <HugeiconsIcon
+            icon={icon}
+            size={19}
+            color={gold ? colors.warning : colors.azure}
+            strokeWidth={1.9}
+          />
+        </View>
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -162,15 +285,53 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   head: { paddingHorizontal: 20, gap: 14, paddingBottom: 6 },
   title: { fontSize: 30, fontWeight: "800", letterSpacing: -0.7 },
-  actions: { flexDirection: "row", gap: 10 },
-  tile: {
-    flex: 1,
-    minHeight: 74,
-    borderRadius: 18,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    justifyContent: "space-between",
-    gap: 8,
+  backdrop: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.45)",
   },
-  tileLabel: { fontSize: 13, fontWeight: "800", lineHeight: 16 },
+  fabWrap: {
+    position: "absolute",
+    right: 20,
+    alignItems: "flex-end",
+    gap: PILL_GAP,
+  },
+  fab: {
+    width: FAB_SIZE,
+    height: FAB_SIZE,
+    borderRadius: FAB_SIZE / 2,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.28,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  pill: {
+    height: PILL_HEIGHT,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: PILL_HEIGHT / 2,
+    paddingLeft: 16,
+    paddingRight: 6,
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  pillLabel: { fontSize: 14, fontWeight: "800" },
+  pillIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

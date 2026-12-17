@@ -142,6 +142,11 @@ export function RepaymentFlow({
               label={t("loans.amountToRepay")}
               currency="ETB "
               max={outstandingMinor > 0 ? outstandingMinor : undefined}
+              error={
+                amountMinor > outstandingMinor && outstandingMinor > 0
+                  ? t("loans.maxAmount", { amount: etb(outstandingMinor).replace("ETB ", "") })
+                  : undefined
+              }
               textStyle={{ fontSize: 32 }}
             />
           </Card>

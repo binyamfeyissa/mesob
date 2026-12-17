@@ -8,8 +8,8 @@
  * The server can answer DECLINED with HTTP 201 — only an APPROVED
  * decision shows success/confetti. No PIN step existed here.
  */
-import React, { useMemo, useState } from "react";
-import { Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useMemo, useState } from "react";
+import { Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@mesob/api/client";
 import { HugeiconsIcon } from "@hugeicons/react-native";
@@ -21,7 +21,7 @@ import { MoneyField } from "../../../../../src/components/kinetik/money-field";
 import { StatusButton, type ButtonStatus } from "../../../../../src/components/kinetik/status-button";
 import { ConfettiBurst } from "../../../../../src/components/kinetik/confetti-burst";
 import { NoticeBar } from "../../../../../src/components/kinetik/notice-bar";
-import { Screen, useToast } from "../../../../../src/components/mesob";
+import { Screen, TAB_BAR_CLEARANCE, useToast } from "../../../../../src/components/mesob";
 import { useT } from "../../../../../src/i18n";
 import {
   Gap, LoanSkeleton, PrimaryButton, etb, fmtDate, purposeLabel, type Eligibility,
@@ -41,7 +41,7 @@ const PURPOSE_IDS = ["Business", "Personal", "Emergency", "Education"] as const;
 const TERMS = [15, 30, 60] as const;
 
 export function ApplyLoanFlow({
-  onCancel, onComplete,
+  onComplete,
 }: {
   onCancel: () => void;
   onComplete: () => void;
@@ -57,6 +57,12 @@ export function ApplyLoanFlow({
   const [result, setResult] = useState<ApplyResult["data"]>(undefined);
   const [done, setDone] = useState(false);
   const [btnStatus, setBtnStatus] = useState<ButtonStatus>("idle");
+  const [kbVisible, setKbVisible] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => setKbVisible(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKbVisible(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
 
   const eligibility = useQuery({
     queryKey: ["loan-eligibility"],
@@ -156,7 +162,7 @@ export function ApplyLoanFlow({
   );
 
   return (
-    <Screen>
+    <Screen scroll={false}>
       <Text style={[styles.title, { color: colors.text }]}>{t("loans.applyTitle")}</Text>
       <Gap h={14} />
       {eligibility.isError ? (
@@ -172,13 +178,18 @@ export function ApplyLoanFlow({
         </>
       ) : null}
 
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
       <QuestionDeck
+        fill
+        bottomClearance={kbVisible ? 12 : TAB_BAR_CLEARANCE}
         questionLabel={t("common.question")}
         accent={colors.azure}
         nextLabel={t("loans.next")}
         finishLabel={t("loans.continue")}
         backLabel={t("loans.back")}
-        onClose={onCancel}
         onAnswersChange={(answers) => {
           const pickedPurpose = purposeOptions.find((p) => p.label === answers.purpose);
           if (pickedPurpose) setPurpose(pickedPurpose.id);
@@ -213,17 +224,19 @@ export function ApplyLoanFlow({
                   onChangeValue={setAmountMinor}
                   label={t("loans.amountLabel")}
                   currency="ETB "
+                  autoFocus
                   max={ceilingMinor > 0 ? ceilingMinor : undefined}
+                  quickAmounts={[1_000_00, 5_000_00, 10_000_00, ceilingMinor]}
+                  error={
+                    amountMinor > 0 && ceilingMinor > 0 && amountMinor > ceilingMinor
+                      ? t("loans.maxAmount", { amount: etb(ceilingMinor).replace("ETB ", "") })
+                      : undefined
+                  }
                   textStyle={{ fontSize: 32 }}
                 />
                 <Text style={[styles.hint, { color: colors.textSubtle }]}>
                   {t("loans.amountHint")}
                 </Text>
-                {amountMinor > 0 && ceilingMinor > 0 && amountMinor > ceilingMinor ? (
-                  <Text style={[styles.hint, { color: colors.danger }]}>
-                    {t("loans.maxAmount", { amount: etb(ceilingMinor).replace("ETB ", "") })}
-                  </Text>
-                ) : null}
               </View>
             ),
           },
@@ -278,6 +291,7 @@ export function ApplyLoanFlow({
           },
         ]}
       />
+      </KeyboardAvoidingView>
     </Screen>
   );
 }

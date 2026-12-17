@@ -16,8 +16,8 @@ import * as Clipboard from "expo-clipboard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
-  Add01Icon, ArrowLeft01Icon, Delete01Icon, SentIcon, Share01Icon,
-  UserGroupIcon,
+  Add01Icon, ArrowLeft01Icon, Calendar03Icon, Delete01Icon, SentIcon,
+  Share01Icon, UserGroupIcon, Wallet02Icon,
 } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
@@ -88,6 +88,15 @@ function isPaidState(state: string): boolean {
   return state === "PAID" || state === "RECEIVED";
 }
 
+/** Short centre figure for the donut (full amount sits outside the ring). */
+function compactETB(minor: number): string {
+  const major = Math.abs(Number(minor || 0)) / 100;
+  const trim = (v: number) => (v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10));
+  if (major >= 1_000_000) return `ETB ${trim(major / 1_000_000)}M`;
+  if (major >= 10_000) return `ETB ${trim(major / 1_000)}K`;
+  return `ETB ${formatETB(minor, 0)}`;
+}
+
 export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: Props) {
   const t = useT();
   const toast = useToast();
@@ -134,6 +143,9 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
   const people = sortedMembers
     .filter((m) => m.name)
     .map((m, i) => ({ id: String(m.user_id ?? i), name: String(m.name) }));
+  // Honest empty seats: real capacity minus real members, never fake names.
+  const emptySeats = Math.max(0, group.member_limit - Math.max(members.length, people.length));
+  const inviteSlots = Math.min(emptySeats, people.length > 0 ? 4 : 5);
 
   const cycle = group.cycle;
   const hasCycle = Boolean(cycle?.id);
@@ -392,6 +404,7 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
             <MoneyField
               value={payAmountMinor}
               onChangeValue={() => {}}
+              editable={false}
               label={t("groups.yourContribution")}
               currency="ETB "
               textStyle={styles.moneyText}
@@ -471,24 +484,26 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
           >
             <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
           </Pressable>
-          {people.length > 0 && <AvatarStack people={people} max={5} size={34} />}
+          <StatusPill label={freqLabel} tone="neutral" />
         </View>
 
         <ParallaxHeader
           title={group.name}
           subtitle={`${group.member_limit} ${t("groups.members")} · ${freqLabel}${isLeader ? ` · ${t("groups.leader")}` : ""}`}
-          headerHeight={168}
+          headerHeight={196}
           topInset={0}
           header={
             <View style={[styles.heroArt, { backgroundColor: colors.surface }]}>
-              <View style={[styles.heroRing, { borderColor: colors.warning }]}>
-                <HugeiconsIcon icon={UserGroupIcon} size={44} color={colors.azure} strokeWidth={1.4} />
+              <View style={[styles.heroGlow, { backgroundColor: colors.azureSoft }]} />
+              <View style={[styles.heroRing, { borderColor: colors.warning, backgroundColor: colors.background }]}>
+                <HugeiconsIcon icon={UserGroupIcon} size={26} color={colors.azure} strokeWidth={1.5} />
               </View>
             </View>
           }
           contentContainerStyle={[
             styles.content,
-            { paddingBottom: isMember ? 248 : 128 },
+            // 140 clearance above floating tabs + room for the floating CTA.
+            { paddingBottom: isMember ? 288 : 140 },
           ]}
         >
           {group.status === "CANCELLED" && (
@@ -504,76 +519,160 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
             />
           )}
 
+          {/* Agenda: next collection first, like a calendar entry. */}
           <Card>
-            <View style={styles.donutWrap}>
-              <DonutChart
-                accessibilityLabel={t("groups.totalPool")}
-                centerLabel={t("groups.totalPool")}
-                size={176}
-                thickness={17}
-                formatValue={(v) => `ETB ${formatETB(v, 0)}`}
-                data={[
-                  { label: t("groups.collected"), value: collectedMinor, color: colors.azure },
-                  { label: t("groups.remaining"), value: remainingMinor, color: colors.warning },
-                ]}
-              />
+            <View style={styles.agendaRow}>
+              <View style={[styles.dateTile, { backgroundColor: colors.azureSoft }]}>
+                {dueValid ? (
+                  <>
+                    <Text style={[styles.dateDay, { color: colors.azure }]}>{dueDate!.getDate()}</Text>
+                    <Text style={[styles.dateMonth, { color: colors.azure }]}>
+                      {dueDate!.toLocaleDateString("en-US", { month: "short" }).toUpperCase()}
+                    </Text>
+                  </>
+                ) : (
+                  <HugeiconsIcon icon={Calendar03Icon} size={26} color={colors.azure} strokeWidth={1.6} />
+                )}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.heroLabel, { color: colors.warning }]}>
+                  {t("groups.nextCollection").toUpperCase()}
+                </Text>
+                <Text style={[styles.dueDate, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
+                  {dueValid
+                    ? dueDate!.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })
+                    : t("groups.waitingStart")}
+                </Text>
+                <Text style={[styles.note, { color: colors.textMuted }]}>
+                  {hasCycle ? t("groups.cycleN", { n: cycle!.number }) : freqLabel}
+                  {" · "}
+                  {t("groups.paidOf", { paid: paidMembers, total: group.member_limit })}
+                </Text>
+              </View>
+              <HugeiconsIcon icon={Wallet02Icon} size={22} color={colors.warning} strokeWidth={1.6} />
             </View>
-            <View style={styles.pillRow}>
-              <StatusPill
-                label={`${t("groups.paidOf", { paid: paidMembers, total: group.member_limit })} · ${Math.round(progressPercent)}%`}
-                tone={progressPercent === 100 ? "success" : "warning"}
-              />
-              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.feeNote")}</Text>
-            </View>
-            {hasCycle && progressPercent < 100 && dueValid && dueDate!.getTime() < Date.now() + 86400000 && (
-              <Text style={[styles.deficit, { color: colors.danger }]}>{t("groups.deficit")}</Text>
+            {dueValid && dueDate!.getTime() > Date.now() && (
+              <View style={styles.countdownWrap}>
+                <Countdown
+                  to={dueDate!}
+                  labels={{
+                    days: t("countdown.days"),
+                    hours: t("countdown.hours"),
+                    minutes: t("countdown.minutes"),
+                    seconds: t("countdown.seconds"),
+                  }}
+                  liveLabel={t("countdown.dueNow")}
+                />
+              </View>
             )}
-          </Card>
-
-          {dueValid && (
-            <Card>
-              <Text style={[styles.heroLabel, { color: colors.warning }]}>
-                {t("groups.nextCollection").toUpperCase()}
-              </Text>
-              <Text style={[styles.dueDate, { color: colors.text }]}>
-                {dueDate!.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-              </Text>
-              {dueDate!.getTime() > Date.now() && (
-                <View style={styles.countdownWrap}>
-                  <Countdown
-                    to={dueDate!}
-                    labels={{
-                      days: t("countdown.days"),
-                      hours: t("countdown.hours"),
-                      minutes: t("countdown.minutes"),
-                      seconds: t("countdown.seconds"),
-                    }}
-                    liveLabel={t("countdown.dueNow")}
-                  />
-                </View>
-              )}
+            {dueValid && (
               <MonthCalendar
                 value={selectedDate ?? dueDate}
                 onChange={setSelectedDate}
                 initialMonth={dueDate!}
                 marked={[dueDate!]}
               />
-            </Card>
-          )}
+            )}
+          </Card>
 
+          {/* Pool donut: small ring, full amount outside, clean legend rows. */}
           <Card>
+            <View style={styles.donutRow}>
+              <DonutChart
+                accessibilityLabel={t("groups.totalPool")}
+                centerLabel={t("groups.totalPool")}
+                size={128}
+                thickness={14}
+                legend={false}
+                formatValue={compactETB}
+                data={[
+                  { label: t("groups.collected"), value: collectedMinor, color: colors.azure },
+                  { label: t("groups.remaining"), value: remainingMinor, color: colors.warning },
+                ]}
+              />
+              <View style={styles.donutSide}>
+                <Text style={[styles.heroLabel, { color: colors.textMuted }]}>
+                  {t("groups.totalPool").toUpperCase()}
+                </Text>
+                <Text
+                  style={[styles.poolAmount, { color: colors.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.6}
+                >
+                  ETB {formatETB(collectedMinor + remainingMinor, 0)}
+                </Text>
+                <StatusPill
+                  label={`${t("groups.paidOf", { paid: paidMembers, total: group.member_limit })} · ${Math.round(progressPercent)}%`}
+                  tone={progressPercent === 100 ? "success" : "warning"}
+                />
+                <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.feeNote")}</Text>
+              </View>
+            </View>
+            <View style={[styles.legend, { borderTopColor: colors.border }]}>
+              {[
+                { label: t("groups.collected"), value: collectedMinor, color: colors.azure },
+                { label: t("groups.remaining"), value: remainingMinor, color: colors.warning },
+              ].map((row) => (
+                <View key={row.label} style={styles.legendRow}>
+                  <View style={[styles.legendDot, { backgroundColor: row.color }]} />
+                  <Text style={[styles.legendLabel, { color: colors.text }]} numberOfLines={1}>{row.label}</Text>
+                  <Text style={[styles.legendValue, { color: colors.text }]} numberOfLines={1}>
+                    ETB {formatETB(row.value, 0)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+            {hasCycle && progressPercent < 100 && dueValid && dueDate!.getTime() < Date.now() + 86400000 && (
+              <Text style={[styles.deficit, { color: colors.danger }]}>{t("groups.deficit")}</Text>
+            )}
+          </Card>
+
+          {/* Members + invite: real faces, honest empty seats, strong CTA. */}
+          <Card>
+            <View style={styles.membersHead}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{t("groups.members")}</Text>
+              <StatusPill
+                label={`${members.length || people.length} / ${group.member_limit}`}
+                tone="neutral"
+              />
+            </View>
+            <View style={styles.stackRow}>
+              {people.length > 0 && <AvatarStack people={people} max={5} size={44} />}
+              {Array.from({ length: inviteSlots }).map((_, i) => (
+                <Pressable
+                  key={`slot-${i}`}
+                  onPress={handleAddInvitePress}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("groups.addInvite")}
+                  style={[styles.inviteSlot, { borderColor: colors.border }]}
+                >
+                  <HugeiconsIcon icon={Add01Icon} size={18} color={colors.textMuted} strokeWidth={1.8} />
+                </Pressable>
+              ))}
+              {emptySeats > inviteSlots && (
+                <Text style={[styles.note, { color: colors.textMuted }]}>+{emptySeats - inviteSlots}</Text>
+              )}
+            </View>
+            {people.length === 0 && (
+              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.noMembersText")}</Text>
+            )}
             <Pressable
               onPress={handleAddInvitePress}
               accessibilityRole="button"
-              style={styles.inviteRow}
+              style={({ pressed }) => [
+                styles.inviteCta,
+                { backgroundColor: colors.azure, opacity: pressed ? 0.88 : 1 },
+              ]}
             >
-              <View style={[styles.inviteIcon, { backgroundColor: colors.azureSoft }]}>
-                <HugeiconsIcon icon={Add01Icon} size={19} color={colors.azure} strokeWidth={1.9} />
+              <View style={[styles.inviteCtaIcon, { backgroundColor: colors.azureSoft }]}>
+                <HugeiconsIcon icon={Add01Icon} size={19} color={colors.onAzure} strokeWidth={2} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.inviteTitle, { color: colors.text }]}>{t("groups.addInvite")}</Text>
-                <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.manageGroup")}</Text>
+                <Text style={[styles.inviteTitle, { color: colors.onAzure }]}>{t("groups.addInvite")}</Text>
+                <Text style={[styles.inviteSub, { color: colors.onAzure }]}>{t("groups.manageGroup")}</Text>
               </View>
+              <HugeiconsIcon icon={Share01Icon} size={18} color={colors.onAzure} strokeWidth={1.8} />
             </Pressable>
             {group.join_code ? (
               <View style={styles.copyWrap}>
@@ -598,6 +697,7 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
                   key: "cycle",
                   title: hasCycle ? t("groups.cycleN", { n: cycle!.number }) : t("groups.waitingStart"),
                   time: t("groups.paidOf", { paid: paidMembers, total: group.member_limit }),
+                  description: `${t("groups.collected")}: ETB ${formatETB(collectedMinor, 0)} · ${t("groups.remaining")}: ETB ${formatETB(remainingMinor, 0)}`,
                   state: hasCycle ? "current" : "upcoming",
                 },
                 {
@@ -608,6 +708,7 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
                         date: dueDate!.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
                       })
                     : t("groups.waitingStart"),
+                  description: `${t("groups.totalPayout")}: ETB ${formatETB(group.cycle_minor * group.member_limit, 0)}`,
                   state: progressPercent === 100 ? "done" : "upcoming",
                 },
               ]}
@@ -705,9 +806,10 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
             style={[
               styles.bottomBar,
               {
-                backgroundColor: colors.background,
-                borderTopColor: colors.border,
-                paddingBottom: Math.max(insets.bottom, 12) + 14,
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                // Floating Liquid Tabs: 64 high + bottom inset; sit above them.
+                bottom: 64 + Math.max(insets.bottom, 12) + 12,
               },
             ]}
           >
@@ -880,14 +982,42 @@ const styles = StyleSheet.create({
     width: 44, height: 44, borderRadius: 22,
     borderWidth: 1, alignItems: "center", justifyContent: "center",
   },
-  heroArt: { flex: 1, alignItems: "flex-end", justifyContent: "center", paddingRight: 28 },
+  // Ring pinned top-right: title block owns the bottom-left, never overlaps.
+  heroArt: { flex: 1, alignItems: "flex-end", justifyContent: "flex-start", paddingRight: 20, paddingTop: 14 },
+  heroGlow: { position: "absolute", top: -46, right: -30, width: 150, height: 150, borderRadius: 75 },
   heroRing: {
-    width: 92, height: 92, borderRadius: 46, borderWidth: 2,
+    width: 54, height: 54, borderRadius: 27, borderWidth: 2,
     alignItems: "center", justifyContent: "center",
   },
   content: { paddingHorizontal: 20, gap: 12 },
-  donutWrap: { alignItems: "center" },
-  pillRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12, flexWrap: "wrap" },
+  agendaRow: { flexDirection: "row", alignItems: "center", gap: 14 },
+  dateTile: {
+    width: 58, height: 58, borderRadius: 16,
+    alignItems: "center", justifyContent: "center",
+  },
+  dateDay: { fontSize: 24, fontWeight: "800", lineHeight: 26 },
+  dateMonth: { fontSize: 11, fontWeight: "800", letterSpacing: 1.2 },
+  donutRow: { flexDirection: "row", alignItems: "center", gap: 14 },
+  donutSide: { flex: 1, gap: 7, alignItems: "flex-start" },
+  poolAmount: { fontSize: 21, fontWeight: "800", letterSpacing: -0.4 },
+  legend: { borderTopWidth: 1, marginTop: 14, paddingTop: 6 },
+  legendRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7 },
+  legendDot: { width: 10, height: 10, borderRadius: 5 },
+  legendLabel: { flex: 1, fontSize: 13.5, fontWeight: "600" },
+  legendValue: { fontSize: 13.5, fontWeight: "800" },
+  membersHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  cardTitle: { fontSize: 16, fontWeight: "800" },
+  stackRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 12 },
+  inviteSlot: {
+    width: 44, height: 44, borderRadius: 22, borderWidth: 1.5,
+    borderStyle: "dashed", alignItems: "center", justifyContent: "center",
+  },
+  inviteCta: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    borderRadius: 18, padding: 14, marginTop: 14, minHeight: 64,
+  },
+  inviteCtaIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  inviteSub: { fontSize: 12.5, opacity: 0.85, marginTop: 1 },
   heroLabel: { fontSize: 11, fontWeight: "800", letterSpacing: 1.6 },
   dueDate: { fontSize: 20, fontWeight: "800", letterSpacing: -0.4, marginTop: 4 },
   countdownWrap: { marginTop: 12, marginBottom: 6 },
@@ -895,8 +1025,6 @@ const styles = StyleSheet.create({
   note: { fontSize: 12.5, lineHeight: 17 },
   center: { textAlign: "center" },
   deficit: { fontSize: 12.5, fontWeight: "700", marginTop: 10, lineHeight: 17 },
-  inviteRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  inviteIcon: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center" },
   inviteTitle: { fontSize: 15, fontWeight: "800" },
   copyWrap: { gap: 8, marginTop: 14 },
   skeletons: { gap: 10 },
@@ -912,8 +1040,10 @@ const styles = StyleSheet.create({
   refreshWrap: { alignItems: "center", paddingVertical: 8 },
   refreshText: { fontSize: 13.5, fontWeight: "800" },
   bottomBar: {
-    position: "absolute", left: 0, right: 0, bottom: 0,
-    borderTopWidth: 1, paddingHorizontal: 20, paddingTop: 14, gap: 10,
+    position: "absolute", left: 16, right: 16,
+    borderWidth: 1, borderRadius: 24, padding: 14, gap: 10,
+    shadowColor: "#000000", shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.14, shadowRadius: 24, elevation: 10,
   },
   ctaWrap: { alignItems: "center", gap: 7 },
   sheetContent: { paddingHorizontal: 20, paddingBottom: 36, gap: 14 },

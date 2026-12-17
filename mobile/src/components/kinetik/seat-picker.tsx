@@ -58,6 +58,32 @@ const SEAT = 34;
 const GAP = 10;
 
 /**
+ * Grid math for the chairs: never wider than the measured card. Small
+ * counts keep one big row; large counts (e.g. 24 members) wrap into rows
+ * of at most 8 with smaller chairs, so every seat stays visible at 390pt
+ * instead of one 1046pt row cropped on both sides.
+ */
+export function seatGrid(count: number, availWidth: number) {
+  const avail = Math.max(120, availWidth || 280);
+  const fitCols = Math.max(1, Math.floor((avail + GAP) / (SEAT + GAP)));
+  const cols = Math.max(1, Math.min(count, count <= 6 ? fitCols : Math.min(8, fitCols + 2)));
+  const gap = cols > 6 ? 6 : GAP;
+  const seat = Math.max(
+    18,
+    Math.min(SEAT, Math.floor((avail - (cols - 1) * gap) / cols)),
+  );
+  const rows = Math.ceil(count / cols);
+  return {
+    cols,
+    rows,
+    seat,
+    gap,
+    width: cols * seat + (cols - 1) * gap,
+    height: rows * (seat + 6) + (rows - 1) * gap,
+  };
+}
+
+/**
  * A seat counter: a row of armchairs that fill in as you add seats, a
  * stepper whose number rolls up or down, and a badge counting what is left.
  * New seats pop in, removed ones settle back, and pushing past a limit gives
@@ -148,7 +174,8 @@ export function SeatPicker({
         <View style={[styles.row, { gap: space[2] }]}>
           <Text
             accessibilityRole="header"
-            style={{ color: colors.text, fontSize: font.size.lg, fontWeight: font.weight.medium }}
+            numberOfLines={1}
+            style={{ color: colors.text, fontSize: font.size.lg, fontWeight: font.weight.medium, flexShrink: 1 }}
           >
             {title}
           </Text>
@@ -277,14 +304,25 @@ export function SeatPicker({
   );
 }
 
-/** The row of armchairs, one canvas for all of them. */
+/** The armchairs, one canvas for all of them, wrapped to the card width. */
 function Seats({ count, taken }: { count: number; taken: number }) {
-  const width = count * SEAT + (count - 1) * GAP;
+  const [avail, setAvail] = useState(0);
+  const grid = seatGrid(count, avail);
   return (
-    <View aria-hidden style={styles.seats}>
-      <Canvas style={{ width, height: SEAT + 8 }}>
+    <View
+      aria-hidden
+      style={styles.seats}
+      onLayout={(e) => setAvail(e.nativeEvent.layout.width)}
+    >
+      <Canvas style={{ width: grid.width, height: grid.height, alignSelf: 'center' }}>
         {Array.from({ length: count }, (_, i) => (
-          <Seat key={i} index={i} on={i < taken} />
+          <Seat
+            key={i}
+            x={(i % grid.cols) * (grid.seat + grid.gap)}
+            y={Math.floor(i / grid.cols) * (grid.seat + 6 + grid.gap)}
+            size={grid.seat}
+            on={i < taken}
+          />
         ))}
       </Canvas>
     </View>
@@ -292,7 +330,7 @@ function Seats({ count, taken }: { count: number; taken: number }) {
 }
 
 /** One armchair: fills and pops when taken, empties and sinks back when freed. */
-function Seat({ index, on }: { index: number; on: boolean }) {
+function Seat({ x, y, size, on }: { x: number; y: number; size: number; on: boolean }) {
   const { colors } = useKinetikTheme();
   const reduced = useReduceMotion();
   const fill = useSharedValue(on ? 1 : 0);
@@ -315,12 +353,11 @@ function Seat({ index, on }: { index: number; on: boolean }) {
   const color = useDerivedValue(() => interpolateColor(fill.get(), [0, 1], [empty, colors.text]));
   const transform = useDerivedValue(() => {
     const s = scale.get();
-    const c = SEAT / 2;
-    const x = index * (SEAT + GAP);
+    const c = size / 2;
     return [
       { translateX: x + c },
-      { translateY: 4 + c },
-      { scale: s * (SEAT / 24) },
+      { translateY: y + 3 + c },
+      { scale: s * (size / 24) },
       { translateX: -12 },
       { translateY: -12 },
     ];
@@ -431,7 +468,7 @@ const styles = StyleSheet.create({
   },
   infoDot: { width: 2.5, height: 2.5, borderRadius: 1.25 },
   infoStem: { width: 2, height: 6, borderRadius: 1 },
-  seats: { alignSelf: 'center' },
+  seats: { alignSelf: 'stretch', alignItems: 'center' },
   count: {
     width: 56,
     height: 52,

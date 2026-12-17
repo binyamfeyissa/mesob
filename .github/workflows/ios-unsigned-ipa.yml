@@ -58,9 +58,9 @@ jobs:
       matrix:
         include: >-
           ${{ fromJSON(
-            inputs.app == 'user' && '[{"app":"user","label":"Mesob Wallet","ipa":"MesobWallet-unsigned.ipa"}]'
-            || inputs.app == 'agent' && '[{"app":"agent","label":"Mesob Agent","ipa":"MesobAgent-unsigned.ipa"}]'
-            || '[{"app":"user","label":"Mesob Wallet","ipa":"MesobWallet-unsigned.ipa"},{"app":"agent","label":"Mesob Agent","ipa":"MesobAgent-unsigned.ipa"}]'
+            inputs.app == 'user' && '[{"app":"user","label":"Mesob Wallet","ipaBase":"MesobWallet"}]'
+            || inputs.app == 'agent' && '[{"app":"agent","label":"Mesob Agent","ipaBase":"MesobAgent"}]'
+            || '[{"app":"user","label":"Mesob Wallet","ipaBase":"MesobWallet"},{"app":"agent","label":"Mesob Agent","ipaBase":"MesobAgent"}]'
           ) }}
     steps:
       - name: Checkout
@@ -141,19 +141,23 @@ jobs:
           test -f "$APP_PATH/Info.plist"
           echo "Bundle ID: $(plutil -extract CFBundleIdentifier raw "$APP_PATH/Info.plist")"
           echo "Version: $(plutil -extract CFBundleShortVersionString raw "$APP_PATH/Info.plist") ($(plutil -extract CFBundleVersion raw "$APP_PATH/Info.plist"))"
-          rm -rf Payload "${{ matrix.ipa }}"
+          # GITHUB_SHA is github.sha; name the IPA after its short commit.
+          SHORT_COMMIT="${GITHUB_SHA:0:7}"
+          IPA_NAME="${{ matrix.ipaBase }}-${SHORT_COMMIT}.ipa"
+          echo "IPA: $IPA_NAME"
+          rm -rf Payload "$IPA_NAME"
           mkdir Payload
           cp -R "$APP_PATH" Payload/
           test -f Payload/*.app/Info.plist
-          zip -r -y "${{ matrix.ipa }}" Payload > /dev/null
+          zip -r -y "$IPA_NAME" Payload > /dev/null
           rm -rf Payload
-          ls -lh "${{ matrix.ipa }}"
-          unzip -l "${{ matrix.ipa }}" | head -n 20
+          ls -lh "$IPA_NAME"
+          unzip -l "$IPA_NAME" | head -n 20
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: mesob-${{ matrix.app }}-unsigned-ipa
-          path: mobile/apps/${{ matrix.app }}/${{ matrix.ipa }}
+          path: mobile/apps/${{ matrix.app }}/${{ matrix.ipaBase }}-*.ipa
           if-no-files-found: error
           retention-days: 14
