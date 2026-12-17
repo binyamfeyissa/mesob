@@ -126,7 +126,7 @@ workflows:
             echo "ERROR: .ipa is only $SIZE bytes - something is still wrong."
             exit 1
           fi
-          unzip -l "$IPA_NAME" | head -20
+          unzip -l "$IPA_NAME" | head -20 || true
     artifacts:
       - MesobWallet-unsigned.ipa
       - $CM_BUILD_DIR/xcodebuild-user.log
@@ -249,7 +249,7 @@ workflows:
             echo "ERROR: .ipa is only $SIZE bytes - something is still wrong."
             exit 1
           fi
-          unzip -l "$IPA_NAME" | head -20
+          unzip -l "$IPA_NAME" | head -20 || true
     artifacts:
       - MesobAgent-unsigned.ipa
       - $CM_BUILD_DIR/xcodebuild-agent.log
