@@ -27,7 +27,20 @@
       ],
       "expo-secure-store",
       "expo-font",
-      "./plugins/withIosMinDeploymentTarget"
+      "./plugins/withIosMinDeploymentTarget",
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Mesob Wallet uses your contacts only to help you send money to people you know."
+        }
+      ],
+      "expo-notifications",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Mesob Wallet uses Face ID to sign you in securely."
+        }
+      ]
     ],
     "web": {
       "bundler": "metro"

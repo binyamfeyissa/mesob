@@ -63,7 +63,7 @@ const styles = StyleSheet.create({
   wrap: { position: "absolute", left: 16, right: 16, bottom: 0 },
   bar: {
     borderWidth: 1, borderRadius: 999,
-    shadowColor: "#04122E", shadowOffset: { width: 0, height: 10 },
+    shadowColor: "#000000", shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.14, shadowRadius: 24, elevation: 10,
   },
 });

@@ -43,16 +43,30 @@ export default function OnboardingScreen() {
   const [permissions, setPermissions] = useState({ notifications: false, contacts: false });
 
   const togglePermission = async (field: "notifications" | "contacts", value: boolean) => {
-    if (value) {
-      if (field === "notifications") await Notifications.requestPermissionsAsync();
-      else await Contacts.requestPermissionsAsync();
+    if (!value) {
+      setPermissions((p) => ({ ...p, [field]: false }));
+      return;
     }
-    setPermissions((p) => ({ ...p, [field]: value }));
+    try {
+      const result =
+        field === "notifications"
+          ? await Notifications.requestPermissionsAsync()
+          : await Contacts.requestPermissionsAsync();
+      setPermissions((p) => ({ ...p, [field]: result.granted }));
+    } catch {
+      // Permission errors must never crash onboarding; keep toggle off.
+      setPermissions((p) => ({ ...p, [field]: false }));
+    }
   };
 
   const handleComplete = async () => {
-    await completeOnboarding();
-    router.replace("/login");
+    try {
+      await completeOnboarding();
+    } catch {
+      // Navigation proceeds even if persisting onboarding fails.
+    } finally {
+      router.replace("/login");
+    }
   };
 
   const goTo = (next: number) => {

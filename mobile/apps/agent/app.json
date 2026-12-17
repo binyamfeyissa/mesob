@@ -8,7 +8,7 @@
     "scheme": "mesob-agent",
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#0F1B3D"
+        "backgroundColor": "#0A0A0A"
       },
       "package": "com.mesobwallet.agent"
     },
@@ -29,7 +29,13 @@
         }
       ],
       "expo-secure-store",
-      "./plugins/withIosMinDeploymentTarget"
+      "./plugins/withIosMinDeploymentTarget",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Mesob Agent uses Face ID to sign you in securely."
+        }
+      ]
     ],
     "web": {
       "bundler": "metro"

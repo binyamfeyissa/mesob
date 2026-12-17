@@ -45,14 +45,16 @@ const GOLD_DARK = "#F2BE4A";
 
 function palette(variant: MesobVariant, scheme: "light" | "dark"): Partial<Palette> {
   const dark = scheme === "dark";
+  // Dark ground = Kinetik website/token greys (tokens.ts grey scale),
+  // never blue. Blue/gold stay accents only.
   const ground: Partial<Palette> = dark
     ? {
-        background: "#060F24", surface: "#0C1A38", surfaceRaised: "#13264D",
-        surfaceSunken: "#040B1C", border: "rgba(148,184,255,0.14)",
-        borderStrong: "rgba(148,184,255,0.28)", text: "#F2F6FF",
-        textMuted: "#A9BBDD", textSubtle: "#7288AD",
-        track: "rgba(148,184,255,0.14)", skeleton: "#10203F",
-        skeletonHighlight: "#1A3060", scrim: "rgba(2,6,18,0.66)",
+        background: "#0A0A0A", surface: "#141414", surfaceRaised: "#1C1C1C",
+        surfaceSunken: "#050505", border: "rgba(255,255,255,0.08)",
+        borderStrong: "rgba(255,255,255,0.16)", text: "#EDEDED",
+        textMuted: "#A1A1A1", textSubtle: "#707070",
+        track: "rgba(255,255,255,0.12)", skeleton: "#141414",
+        skeletonHighlight: "#1C1C1C", scrim: "rgba(0,0,0,0.62)",
       }
     : {
         background: "#F5F8FD", surface: "#FFFFFF", surfaceRaised: "#FFFFFF",
