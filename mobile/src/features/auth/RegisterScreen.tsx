@@ -4,7 +4,7 @@ import { apiFetch } from "../../api/client";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { useLanguageStore, useT } from "../../i18n";
 import {
-  IconButton, LanguagePicker, PhoneField, Screen, ServerUrlLink,
+  IconButton, LanguagePicker, PhoneField, Screen, ServerUrlLink, ThemeRow,
   isValidEthiopianMobile, toMsisdn, useToast,
 } from "../../components/mesob";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
@@ -117,6 +117,7 @@ export function RegisterScreen({ onSuccess, onBack, onLogin }: RegisterScreenPro
 
         <View style={styles.language}>
           <LanguagePicker />
+          <ThemeRow />
           <ServerUrlLink />
         </View>
 
@@ -138,6 +139,6 @@ const styles = StyleSheet.create({
   },
   linkText: { fontSize: 14 },
   linkAction: { fontSize: 14, fontWeight: "800" },
-  language: { marginTop: 28 },
+  language: { marginTop: 28, gap: 12 },
   terms: { fontSize: 12.5, lineHeight: 18, textAlign: "center", marginTop: 24 },
 });

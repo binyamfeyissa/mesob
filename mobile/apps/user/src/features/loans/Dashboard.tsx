@@ -143,28 +143,29 @@ export function Dashboard({ onApply, onViewHistory, onRepay, onViewLoanDetails }
           )}
 
           <Gap />
-          <View style={{ gap: 10 }}>
-            <MesobRow
-              icon={CheckmarkCircle02Icon}
-              title={t("loans.tier")}
-              subtitle={info?.tier && info.tier !== "UNSCORED" ? info.tier : "—"}
-              trailing={
-                <StatusPill
-                  label={info?.eligible ? t("loans.eligible") : t("loans.notEligible")}
-                  tone={info?.eligible ? "success" : "warning"}
-                />
-              }
-            />
-            <MesobRow
-              icon={Wallet01Icon}
-              title={t("loans.borrowingPower")}
-              subtitle={t("loans.borrowingPowerText")}
-              trailing={
-                <Text style={[styles.amount, { color: colors.text }]}>
-                  {etb(info?.ceiling_minor ?? 0)}
-                </Text>
-              }
-            />
+          {/* Borrowing power as two stat tiles, not a settings list. */}
+          <View style={styles.tiles}>
+            <View style={[styles.tile, { backgroundColor: colors.azureSoft, borderColor: colors.border }]}>
+              <Text style={[styles.tileLabel, { color: colors.textMuted }]}>
+                {t("loans.borrowingPower")}
+              </Text>
+              <Text style={[styles.tileValue, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
+                {etb(info?.ceiling_minor ?? 0)}
+              </Text>
+              <Text style={[styles.tileSub, { color: colors.textMuted }]}>
+                {t("loans.borrowingPowerText")}
+              </Text>
+            </View>
+            <View style={[styles.tile, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={[styles.tileLabel, { color: colors.textMuted }]}>{t("loans.tier")}</Text>
+              <Text style={[styles.tileValue, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
+                {info?.tier && info.tier !== "UNSCORED" ? info.tier : "—"}
+              </Text>
+              <StatusPill
+                label={info?.eligible ? t("loans.eligible") : t("loans.notEligible")}
+                tone={info?.eligible ? "success" : "warning"}
+              />
+            </View>
           </View>
 
           {activeLoan ? (
@@ -310,6 +311,11 @@ export function Dashboard({ onApply, onViewHistory, onRepay, onViewLoanDetails }
 }
 
 const styles = StyleSheet.create({
+  tiles: { flexDirection: "row", gap: 10 },
+  tile: { flex: 1, borderWidth: 1, borderRadius: 20, padding: 16, gap: 6, alignItems: "flex-start" },
+  tileLabel: { fontSize: 12, fontWeight: "700", letterSpacing: 0.4, textTransform: "uppercase" },
+  tileValue: { fontSize: 24, fontWeight: "800", letterSpacing: -0.5 },
+  tileSub: { fontSize: 12, lineHeight: 16 },
   amount: { fontSize: 15, fontWeight: "800" },
   cardTitle: { fontSize: 17, fontWeight: "800", flex: 1 },
   muted: { fontSize: 13, lineHeight: 19, textAlign: "center", marginTop: 10 },

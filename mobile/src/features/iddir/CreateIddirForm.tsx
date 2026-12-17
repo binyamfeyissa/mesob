@@ -1,14 +1,19 @@
 /**
- * Create Iddir wizard — Kinetik Phase 2.
- * MoneyField premium/benefit, ChoiceCards frequency / agent choice,
- * GrowArea description, CopyChip group id on success.
+ * Create Iddir — full Question Deck reimagination.
+ * Every question lives inside the deck card: name + description, typed
+ * MoneyField premium, ChoiceCards frequency, typed MoneyField benefit,
+ * agent will-contribute, review card, and the success card with CopyChip.
+ * No X button, no duplicate header or step dots — one back button, deck
+ * dashes, StatusButton footer with clearance. Confetti on real success.
  * Payload unchanged: {name, description, premium_minor, benefit_minor,
- * frequency, will_contribute}.
+ * frequency, will_contribute}. No member-count or start-date field exists
+ * in this API, so no SeatPicker/calendar question is faked here.
  */
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { ArrowLeft01Icon, CheckmarkCircle02Icon, InformationCircleIcon } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
@@ -21,8 +26,9 @@ import { GrowArea } from "../../components/kinetik/grow-area";
 import { MoneyField } from "../../components/kinetik/money-field";
 import { NoticeBar } from "../../components/kinetik/notice-bar";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
-import { Card, TAB_BAR_CLEARANCE, formatETB, useToast } from "../../components/mesob";
+import { formatETB, useToast } from "../../components/mesob";
 import { useT } from "../../i18n";
+import { DeckReviewRow, DeckShell } from "../iqub/deck-shell";
 
 interface CreateIddirPayload {
   name: string;
@@ -47,11 +53,13 @@ export function CreateIddirForm({ onDone }: Props) {
   const t = useT();
   const toast = useToast();
   const { colors } = useKinetikTheme();
+  const insets = useSafeAreaInsets();
   const isAgent = useAuthStore((s) => s.user?.role === "AGENT");
-  const maxFormStep = isAgent ? 4 : 3;
-  const reviewStep = maxFormStep;
-  const successStep = maxFormStep + 1;
-  const willStep = isAgent ? 3 : -1;
+  // Deck cards: 1 name/description, 2 premium, 3 frequency, 4 benefit,
+  // 5 agent will-contribute (agent only), review, then success card.
+  const reviewStep = isAgent ? 6 : 5;
+  const successStep = reviewStep + 1;
+  const willStep = isAgent ? 5 : -1;
 
   const [step, setStep] = useState(1);
   const [name, setName] = useState("");
@@ -102,12 +110,19 @@ export function CreateIddirForm({ onDone }: Props) {
       toast.show({ title: t("groups.required"), description: t("groups.nameRequired"), tone: "warning" });
       return;
     }
-    if (step === 2 && (premiumMinor <= 0 || benefitMinor <= 0)) {
+    if ((step === 2 && premiumMinor <= 0) || (step === 4 && benefitMinor <= 0)) {
       toast.show({ title: t("groups.required"), description: t("groups.amountRequired"), tone: "warning" });
       return;
     }
     if (step < reviewStep) setStep(step + 1);
+    else if (step === successStep) onDone(groupId);
     else handleSubmit();
+  };
+
+  const handleBack = () => {
+    if (step === successStep) onDone(groupId);
+    else if (step > 1) setStep(step - 1);
+    else onDone();
   };
 
   const freqLabel =
@@ -115,103 +130,84 @@ export function CreateIddirForm({ onDone }: Props) {
     : frequency === "QUARTERLY" ? t("groups.quarterly")
     : t("groups.monthly");
 
-  if (step === successStep) {
-    return (
-      <ConfettiBurst trigger={burst || undefined} style={{ flex: 1 }}>
-        <View style={[styles.success, { backgroundColor: colors.background }]}>
-          <HugeiconsIcon icon={CheckmarkCircle02Icon} size={76} color={colors.success} strokeWidth={1.5} />
-          <Text style={[styles.title, styles.center, { color: colors.text }]}>{t("groups.groupCreated")}</Text>
-          <Text style={[styles.sub, styles.center, { color: colors.textMuted }]}>
-            {t("groups.groupCreatedText", { name })}
-          </Text>
-          <View style={styles.copyWrap}>
-            <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupId")}</Text>
-            <CopyChip
-              value={groupId}
-              label={t("groups.copy")}
-              onCopy={async (v) => {
-                await Clipboard.setStringAsync(v);
-                toast.show({ title: t("groups.copied"), tone: "success" });
-              }}
-            />
-          </View>
-          <StatusButton status="idle" onPress={() => onDone(groupId)} style={styles.cta}>
-            {t("common.done")}
-          </StatusButton>
-        </View>
-      </ConfettiBurst>
-    );
-  }
+  const deck =
+    step === 1
+      ? { title: t("groups.createIddirTitle"), hint: t("groups.basicInfoSub") }
+      : step === 2
+        ? { title: t("groups.contribBenefit"), hint: t("groups.contribBenefitSub") }
+        : step === 3
+          ? { title: t("groups.howOften"), hint: t("groups.paymentSchedule") }
+          : step === 4
+            ? { title: t("groups.benefitPayout"), hint: t("groups.benefitInfo") }
+            : step === willStep
+              ? { title: t("groups.willContribute"), hint: t("groups.willContributeSub") }
+              : step === successStep
+                ? { title: t("groups.groupCreated"), hint: t("groups.groupCreatedText", { name }) }
+                : { title: t("groups.reviewTitle"), hint: t("groups.reviewIddirSub") };
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => (step === 1 ? onDone() : setStep(step - 1))}
-          accessibilityRole="button"
-          accessibilityLabel={t("groups.back")}
-          style={[styles.backBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-        >
-          <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.text }]}>{t("groups.createIddirTitle")}</Text>
-        <Text style={[styles.stepText, { color: colors.textMuted }]}>
-          {t("groups.stepOf", { step, total: reviewStep })}
-        </Text>
-      </View>
-      <View style={styles.dots}>
-        {Array.from({ length: reviewStep }).map((_, i) => (
-          <View
-            key={i}
-            style={[styles.dot, { backgroundColor: i + 1 <= step ? colors.azure : colors.surfaceSunken }]}
-          />
-        ))}
-      </View>
-
-      <ScrollView
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+    <ConfettiBurst trigger={burst || undefined} style={{ flex: 1 }}>
+      <View
+        style={[
+          styles.root,
+          { backgroundColor: colors.background, paddingTop: insets.top + 10 },
+        ]}
       >
-        {step === 1 && (
-          <View style={styles.stepWrap}>
-            <Text style={[styles.title, { color: colors.text }]}>{t("groups.basicInfo")}</Text>
-            <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.basicInfoSub")}</Text>
-            <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupName")}</Text>
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              placeholder={t("groups.iddirNamePh")}
-              placeholderTextColor={colors.textSubtle}
-              accessibilityLabel={t("groups.groupName")}
-              style={[
-                styles.input,
-                { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
-              ]}
-            />
-            <GrowArea
-              label={t("groups.descriptionOpt")}
-              value={description}
-              onChangeText={setDescription}
-              placeholder={t("groups.descriptionPh")}
-              maxLength={100}
-              minLines={3}
-            />
-          </View>
-        )}
+        <View style={styles.backRow}>
+          <Pressable
+            onPress={handleBack}
+            accessibilityRole="button"
+            accessibilityLabel={t("groups.back")}
+            style={[styles.backBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
+          </Pressable>
+        </View>
 
-        {step === 2 && (
-          <View style={styles.stepWrap}>
-            <Text style={[styles.title, { color: colors.text }]}>{t("groups.contribBenefit")}</Text>
-            <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.contribBenefitSub")}</Text>
-            <Card>
-              <MoneyField
-                value={premiumMinor}
-                onChangeValue={setPremiumMinor}
-                label={t("groups.premiumAmount")}
-                currency="ETB"
+        <DeckShell
+          step={Math.min(step, reviewStep)}
+          total={reviewStep}
+          eyebrow={t("common.question")}
+          title={deck.title}
+          hint={deck.hint}
+        >
+          {step === 1 && (
+            <>
+              <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupName")}</Text>
+              <TextInput
+                value={name}
+                onChangeText={setName}
+                placeholder={t("groups.iddirNamePh")}
+                placeholderTextColor={colors.textSubtle}
+                accessibilityLabel={t("groups.groupName")}
+                autoFocus
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
+                ]}
               />
-            </Card>
+              <GrowArea
+                label={t("groups.descriptionOpt")}
+                value={description}
+                onChangeText={setDescription}
+                placeholder={t("groups.descriptionPh")}
+                maxLength={100}
+                minLines={3}
+              />
+            </>
+          )}
+
+          {step === 2 && (
+            <MoneyField
+              value={premiumMinor}
+              onChangeValue={setPremiumMinor}
+              label={t("groups.premiumAmount")}
+              currency="ETB "
+              textStyle={styles.moneyText}
+            />
+          )}
+
+          {step === 3 && (
             <ChoiceCards
               accessibilityLabel={t("groups.frequency")}
               value={frequency}
@@ -222,27 +218,27 @@ export function CreateIddirForm({ onDone }: Props) {
                 { value: "QUARTERLY", title: t("groups.quarterly"), description: t("groups.quarterlyDesc") },
               ]}
             />
-            <Card>
+          )}
+
+          {step === 4 && (
+            <>
               <MoneyField
                 value={benefitMinor}
                 onChangeValue={setBenefitMinor}
                 label={t("groups.benefitAmount")}
-                currency="ETB"
+                currency="ETB "
+                textStyle={styles.moneyText}
               />
-            </Card>
-            <NoticeBar
-              messages={[{ text: t("groups.benefitInfo") }]}
-              leading={
-                <HugeiconsIcon icon={InformationCircleIcon} size={17} color={colors.onAzure} strokeWidth={1.8} />
-              }
-            />
-          </View>
-        )}
+              <NoticeBar
+                messages={[{ text: t("groups.benefitInfo") }]}
+                leading={
+                  <HugeiconsIcon icon={InformationCircleIcon} size={17} color={colors.onAzure} strokeWidth={1.8} />
+                }
+              />
+            </>
+          )}
 
-        {step === willStep && (
-          <View style={styles.stepWrap}>
-            <Text style={[styles.title, { color: colors.text }]}>{t("groups.willContribute")}</Text>
-            <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.willContributeSub")}</Text>
+          {step === willStep && (
             <ChoiceCards
               accessibilityLabel={t("groups.willContribute")}
               value={willContribute ? "yes" : "no"}
@@ -252,66 +248,70 @@ export function CreateIddirForm({ onDone }: Props) {
                 { value: "no", title: t("groups.willNoIqub"), description: t("groups.willNoIddirDesc") },
               ]}
             />
-          </View>
-        )}
+          )}
 
-        {step === reviewStep && (
-          <View style={styles.stepWrap}>
-            <Text style={[styles.title, { color: colors.text }]}>{t("groups.reviewTitle")}</Text>
-            <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.reviewIddirSub")}</Text>
-            <Card>
-              {[
-                [t("groups.groupName"), name],
-                [t("groups.description"), description || "—"],
-                [t("groups.contribution"), `ETB ${formatETB(premiumMinor, 0)} / ${freqLabel}`],
-                [t("groups.benefitPayout"), `ETB ${formatETB(benefitMinor, 0)}`],
-              ].map(([label, value]) => (
-                <View key={label} style={styles.reviewRow}>
-                  <Text style={[styles.reviewLabel, { color: colors.textMuted }]}>{label}</Text>
-                  <Text style={[styles.reviewValue, { color: colors.text }]}>{value}</Text>
-                </View>
-              ))}
-            </Card>
-          </View>
-        )}
-      </ScrollView>
+          {step === reviewStep && (
+            <View>
+              <DeckReviewRow label={t("groups.groupName")} value={name} />
+              <DeckReviewRow label={t("groups.description")} value={description || "—"} />
+              <DeckReviewRow
+                label={t("groups.contribution")}
+                value={`ETB ${formatETB(premiumMinor, 0)} / ${freqLabel}`}
+              />
+              <DeckReviewRow label={t("groups.benefitPayout")} value={`ETB ${formatETB(benefitMinor, 0)}`} />
+            </View>
+          )}
 
-      <View style={styles.footer}>
-        <StatusButton
-          status={step === reviewStep ? status : "idle"}
-          disabled={isPending}
-          successLabel={t("common.done")}
-          errorLabel={t("groups.retry")}
-          onPress={handleNext}
-          style={styles.cta}
-        >
-          {step === reviewStep ? t("groups.createIddir") : t("groups.continue")}
-        </StatusButton>
+          {step === successStep && (
+            <>
+              <View style={styles.successIcon}>
+                <HugeiconsIcon icon={CheckmarkCircle02Icon} size={72} color={colors.success} strokeWidth={1.5} />
+              </View>
+              <View style={styles.copyWrap}>
+                <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupId")}</Text>
+                <CopyChip
+                  value={groupId}
+                  label={t("groups.copy")}
+                  onCopy={async (v) => {
+                    await Clipboard.setStringAsync(v);
+                    toast.show({ title: t("groups.copied"), tone: "success" });
+                  }}
+                />
+              </View>
+            </>
+          )}
+        </DeckShell>
+
+        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) + 16 }]}>
+          <StatusButton
+            status={step === reviewStep ? status : "idle"}
+            disabled={isPending}
+            successLabel={t("common.done")}
+            errorLabel={t("groups.retry")}
+            onPress={handleNext}
+            style={styles.cta}
+          >
+            {step === successStep
+              ? t("common.done")
+              : step === reviewStep
+                ? t("groups.createIddir")
+                : t("groups.continue")}
+          </StatusButton>
+        </View>
       </View>
-    </View>
+    </ConfettiBurst>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  header: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 20, paddingVertical: 12 },
+  backRow: { paddingHorizontal: 20, paddingBottom: 4 },
   backBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: "center", justifyContent: "center" },
-  headerTitle: { flex: 1, fontSize: 17, fontWeight: "800" },
-  stepText: { fontSize: 12, fontWeight: "700" },
-  dots: { flexDirection: "row", gap: 6, justifyContent: "center", paddingBottom: 8 },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  content: { paddingHorizontal: 20, paddingBottom: TAB_BAR_CLEARANCE, gap: 14 },
-  stepWrap: { gap: 14 },
-  title: { fontSize: 24, fontWeight: "800", letterSpacing: -0.4 },
-  sub: { fontSize: 14.5, lineHeight: 21 },
-  center: { textAlign: "center" },
   label: { fontSize: 13, fontWeight: "700" },
   input: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 16, minHeight: 56, fontSize: 16 },
-  reviewRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 9, gap: 16 },
-  reviewLabel: { fontSize: 13.5 },
-  reviewValue: { fontSize: 14, fontWeight: "800", flexShrink: 1, textAlign: "right" },
-  footer: { paddingHorizontal: 20, paddingBottom: 20, alignItems: "center" },
+  moneyText: { fontSize: 32 },
+  successIcon: { alignItems: "center", paddingVertical: 10 },
+  copyWrap: { gap: 8 },
+  footer: { paddingHorizontal: 20, paddingTop: 4, alignItems: "center" },
   cta: { alignSelf: "center" },
-  success: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, gap: 14 },
-  copyWrap: { alignSelf: "stretch", gap: 8 },
 });

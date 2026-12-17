@@ -1,8 +1,11 @@
 /**
- * Iqub group detail — Kinetik Phase 2.
- * ParallaxHeader, Timeline cycle, MonthCalendar due date, members payout
- * order, MorphSheet contribute (MoneyField -> summary -> PIN -> status ->
- * confetti). All queries/mutations/payloads preserved exactly.
+ * Iqub group detail — reimagination.
+ * Single back row, ParallaxHeader over a dark hero (no blue band), Donut of
+ * pool collected vs still to collect, Countdown to next collection,
+ * MonthCalendar schedule, Timeline cycle, AvatarStack + payout-order
+ * members, invite CopyChip, MorphSheet contribute (MoneyField summary ->
+ * PIN -> StatusButton -> Confetti). No balance/goal card, no progress bar,
+ * no duplicate titles. All queries/mutations/payloads preserved exactly.
  * Contribution amount is fixed by the group (payload has no amount field).
  */
 import { useEffect, useMemo, useState } from "react";
@@ -13,18 +16,19 @@ import * as Clipboard from "expo-clipboard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
-  Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, Calendar03Icon, Coins01Icon,
-  Delete01Icon, LockPasswordIcon, SentIcon, Share01Icon, SparklesIcon,
-  Target02Icon, Tick01Icon, UserGroupIcon,
+  Add01Icon, ArrowLeft01Icon, Delete01Icon, SentIcon, Share01Icon,
+  UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
 import { generateCaptureKey } from "../../sync/idempotency";
 import { verifyPin } from "../../utils/pin";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { AvatarStack } from "../../components/kinetik/avatar-stack";
 import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
 import { CopyChip } from "../../components/kinetik/copy-chip";
 import { Countdown } from "../../components/kinetik/countdown";
+import { DonutChart } from "../../components/kinetik/donut-chart";
 import { EmptyState } from "../../components/kinetik/empty-state";
 import { MoneyField } from "../../components/kinetik/money-field";
 import { MonthCalendar } from "../../components/kinetik/month-calendar";
@@ -38,8 +42,8 @@ import { SwipeRow } from "../../components/kinetik/swipe-row";
 import { Timeline } from "../../components/kinetik/timeline";
 import { TwoStepButton } from "../../components/kinetik/two-step-button";
 import {
-  Avatar, Card, MesobRow, PhoneField, PinDots, PinPad, SectionTitle,
-  StatusPill, TAB_BAR_CLEARANCE, formatETB, isValidEthiopianMobile, toMsisdn, useToast,
+  Avatar, Card, PhoneField, PinDots, PinPad, SectionTitle,
+  StatusPill, formatETB, isValidEthiopianMobile, toMsisdn, useToast,
 } from "../../components/mesob";
 import { useT } from "../../i18n";
 import { WinModal } from "./WinModal";
@@ -127,6 +131,9 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
     () => [...members].sort((a, b) => a.payout_order - b.payout_order),
     [members]
   );
+  const people = sortedMembers
+    .filter((m) => m.name)
+    .map((m, i) => ({ id: String(m.user_id ?? i), name: String(m.name) }));
 
   const cycle = group.cycle;
   const hasCycle = Boolean(cycle?.id);
@@ -146,6 +153,8 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
   const payAmountMinor = myDebtMinor > 0 ? myDebtMinor : group.cycle_minor;
   const dueDate = cycle?.due_date ? new Date(cycle.due_date) : null;
   const dueValid = dueDate && !Number.isNaN(dueDate.getTime());
+  const collectedMinor = group.cycle_minor * Math.min(cyclePaid, cycleTotal);
+  const remainingMinor = group.cycle_minor * Math.max(0, cycleTotal - cyclePaid);
 
   const [showWinModal, setShowWinModal] = useState(false);
   const isCurrentWinner = hasCycle
@@ -384,7 +393,8 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
               value={payAmountMinor}
               onChangeValue={() => {}}
               label={t("groups.yourContribution")}
-              currency="ETB"
+              currency="ETB "
+              textStyle={styles.moneyText}
             />
             <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.amountFixed")}</Text>
             <Card>
@@ -452,16 +462,34 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
       accessibilityLabel={t("groups.contributeNow")}
     >
       <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <View style={[styles.backRow, { paddingTop: insets.top + 10 }]}>
+          <Pressable
+            onPress={onBack}
+            accessibilityRole="button"
+            accessibilityLabel={t("groups.back")}
+            style={[styles.backBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
+          </Pressable>
+          {people.length > 0 && <AvatarStack people={people} max={5} size={34} />}
+        </View>
+
         <ParallaxHeader
           title={group.name}
           subtitle={`${group.member_limit} ${t("groups.members")} · ${freqLabel}${isLeader ? ` · ${t("groups.leader")}` : ""}`}
-          headerHeight={210}
+          headerHeight={168}
+          topInset={0}
           header={
-            <View style={[styles.heroArt, { backgroundColor: colors.azureSoft }]}>
-              <HugeiconsIcon icon={UserGroupIcon} size={72} color={colors.azure} strokeWidth={1.2} />
+            <View style={[styles.heroArt, { backgroundColor: colors.surface }]}>
+              <View style={[styles.heroRing, { borderColor: colors.warning }]}>
+                <HugeiconsIcon icon={UserGroupIcon} size={44} color={colors.azure} strokeWidth={1.4} />
+              </View>
             </View>
           }
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: isMember ? 248 : 128 },
+          ]}
         >
           {group.status === "CANCELLED" && (
             <NoticeBar messages={[{ text: `${t("groups.groupDisbanded")} — ${t("groups.disbandedText")}` }]} />
@@ -477,50 +505,76 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
           )}
 
           <Card>
-            <View style={styles.balanceRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupBalance")}</Text>
-                <Text style={[styles.balance, { color: colors.text }]}>
-                  ETB {formatETB(group.cycle_minor * cyclePaid, 0)}
-                </Text>
-              </View>
-              <View style={styles.goalBlock}>
-                <View style={styles.labelRow}>
-                  <HugeiconsIcon icon={Target02Icon} size={14} color={colors.azure} strokeWidth={1.8} />
-                  <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.goal")}</Text>
-                </View>
-                <Text style={[styles.goalValue, { color: colors.text }]}>
-                  ETB {formatETB(group.cycle_minor * group.member_limit, 0)}
-                </Text>
-                <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.feeNote")}</Text>
-              </View>
+            <View style={styles.donutWrap}>
+              <DonutChart
+                accessibilityLabel={t("groups.totalPool")}
+                centerLabel={t("groups.totalPool")}
+                size={176}
+                thickness={17}
+                formatValue={(v) => `ETB ${formatETB(v, 0)}`}
+                data={[
+                  { label: t("groups.collected"), value: collectedMinor, color: colors.azure },
+                  { label: t("groups.remaining"), value: remainingMinor, color: colors.warning },
+                ]}
+              />
             </View>
             <View style={styles.pillRow}>
               <StatusPill
                 label={`${t("groups.paidOf", { paid: paidMembers, total: group.member_limit })} · ${Math.round(progressPercent)}%`}
                 tone={progressPercent === 100 ? "success" : "warning"}
               />
+              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.feeNote")}</Text>
             </View>
             {hasCycle && progressPercent < 100 && dueValid && dueDate!.getTime() < Date.now() + 86400000 && (
               <Text style={[styles.deficit, { color: colors.danger }]}>{t("groups.deficit")}</Text>
             )}
-            <View style={[styles.divider, { backgroundColor: colors.border }]} />
-            <MesobRow
-              icon={Calendar03Icon}
-              title={t("groups.nextCollection")}
-              subtitle={
-                dueValid
-                  ? dueDate!.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-                  : t("groups.waitingStart")
-              }
-            />
-            <View style={{ height: 10 }} />
-            <MesobRow
-              icon={Add01Icon}
-              title={t("groups.addInvite")}
-              subtitle={t("groups.manageGroup")}
+          </Card>
+
+          {dueValid && (
+            <Card>
+              <Text style={[styles.heroLabel, { color: colors.warning }]}>
+                {t("groups.nextCollection").toUpperCase()}
+              </Text>
+              <Text style={[styles.dueDate, { color: colors.text }]}>
+                {dueDate!.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+              </Text>
+              {dueDate!.getTime() > Date.now() && (
+                <View style={styles.countdownWrap}>
+                  <Countdown
+                    to={dueDate!}
+                    labels={{
+                      days: t("countdown.days"),
+                      hours: t("countdown.hours"),
+                      minutes: t("countdown.minutes"),
+                      seconds: t("countdown.seconds"),
+                    }}
+                    liveLabel={t("countdown.dueNow")}
+                  />
+                </View>
+              )}
+              <MonthCalendar
+                value={selectedDate ?? dueDate}
+                onChange={setSelectedDate}
+                initialMonth={dueDate!}
+                marked={[dueDate!]}
+              />
+            </Card>
+          )}
+
+          <Card>
+            <Pressable
               onPress={handleAddInvitePress}
-            />
+              accessibilityRole="button"
+              style={styles.inviteRow}
+            >
+              <View style={[styles.inviteIcon, { backgroundColor: colors.azureSoft }]}>
+                <HugeiconsIcon icon={Add01Icon} size={19} color={colors.azure} strokeWidth={1.9} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.inviteTitle, { color: colors.text }]}>{t("groups.addInvite")}</Text>
+                <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.manageGroup")}</Text>
+              </View>
+            </Pressable>
             {group.join_code ? (
               <View style={styles.copyWrap}>
                 <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.inviteCode")}</Text>
@@ -535,33 +589,6 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
               </View>
             ) : null}
           </Card>
-
-          {dueValid && (
-            <>
-              <SectionTitle title={t("groups.schedule")} />
-              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.scheduleSub")}</Text>
-              {dueDate!.getTime() > Date.now() && (
-                <Countdown
-                  to={dueDate!}
-                  labels={{
-                    days: t("countdown.days"),
-                    hours: t("countdown.hours"),
-                    minutes: t("countdown.minutes"),
-                    seconds: t("countdown.seconds"),
-                  }}
-                  liveLabel={t("countdown.dueNow")}
-                />
-              )}
-              <Card>
-                <MonthCalendar
-                  value={selectedDate ?? dueDate}
-                  onChange={setSelectedDate}
-                  initialMonth={dueDate!}
-                  marked={[dueDate!]}
-                />
-              </Card>
-            </>
-          )}
 
           <SectionTitle title={t("groups.cycleTimeline")} />
           <Card>
@@ -661,7 +688,6 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
               );
             })
           )}
-          <View style={{ height: 12 }} />
           <Pressable
             onPress={() => {
               refetchGroup();
@@ -674,18 +700,6 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
           </Pressable>
         </ParallaxHeader>
 
-        <Pressable
-          onPress={onBack}
-          accessibilityRole="button"
-          accessibilityLabel={t("groups.back")}
-          style={[
-            styles.backBtn,
-            { top: insets.top + 10, backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
-        </Pressable>
-
         {isMember && (
           <View
             style={[
@@ -693,7 +707,7 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
               {
                 backgroundColor: colors.background,
                 borderTopColor: colors.border,
-                paddingBottom: insets.bottom + TAB_BAR_CLEARANCE - 56,
+                paddingBottom: Math.max(insets.bottom, 12) + 14,
               },
             ]}
           >
@@ -764,15 +778,6 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
                         ? t("groups.allSet")
                         : `ETB ${formatETB(payAmountMinor)}${myDebtMinor > 0 ? ` (${t("groups.includesDebt")})` : ""} · ${t("groups.securePin")}`}
                   </Text>
-                  <View style={styles.iconHint}>
-                    <HugeiconsIcon
-                      icon={!hasCycle && isLeader ? SparklesIcon : hasPaidCurrentCycle ? Tick01Icon : LockPasswordIcon}
-                      size={15}
-                      color={colors.textSubtle}
-                    />
-                    <HugeiconsIcon icon={ArrowRight01Icon} size={15} color={colors.textSubtle} />
-                    <HugeiconsIcon icon={Coins01Icon} size={15} color={colors.textSubtle} />
-                  </View>
                 </View>
               </>
             )}
@@ -830,7 +835,7 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
               autoFocus
             />
             <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.inviteHint")}</Text>
-            <View style={styles.iconHint}>
+            <View style={styles.dialogIcon}>
               <HugeiconsIcon icon={SentIcon} size={15} color={colors.textSubtle} />
             </View>
           </View>
@@ -864,23 +869,35 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
 }
 
 const styles = StyleSheet.create({
-  heroArt: { flex: 1, alignItems: "center", justifyContent: "center" },
-  content: { paddingHorizontal: 20, paddingBottom: TAB_BAR_CLEARANCE + 150, gap: 12 },
-  backBtn: {
-    position: "absolute", left: 16, width: 44, height: 44, borderRadius: 22,
-    borderWidth: 1, alignItems: "center", justifyContent: "center", zIndex: 5,
+  backRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 20,
+    paddingBottom: 4,
   },
-  balanceRow: { flexDirection: "row", alignItems: "flex-start", gap: 14 },
+  backBtn: {
+    width: 44, height: 44, borderRadius: 22,
+    borderWidth: 1, alignItems: "center", justifyContent: "center",
+  },
+  heroArt: { flex: 1, alignItems: "flex-end", justifyContent: "center", paddingRight: 28 },
+  heroRing: {
+    width: 92, height: 92, borderRadius: 46, borderWidth: 2,
+    alignItems: "center", justifyContent: "center",
+  },
+  content: { paddingHorizontal: 20, gap: 12 },
+  donutWrap: { alignItems: "center" },
+  pillRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12, flexWrap: "wrap" },
+  heroLabel: { fontSize: 11, fontWeight: "800", letterSpacing: 1.6 },
+  dueDate: { fontSize: 20, fontWeight: "800", letterSpacing: -0.4, marginTop: 4 },
+  countdownWrap: { marginTop: 12, marginBottom: 6 },
   label: { fontSize: 12, fontWeight: "700" },
-  labelRow: { flexDirection: "row", alignItems: "center", gap: 5 },
-  balance: { fontSize: 27, fontWeight: "800", letterSpacing: -0.5, marginTop: 3 },
-  goalBlock: { alignItems: "flex-end", gap: 3 },
-  goalValue: { fontSize: 16, fontWeight: "800" },
   note: { fontSize: 12.5, lineHeight: 17 },
   center: { textAlign: "center" },
-  pillRow: { flexDirection: "row", marginTop: 12 },
   deficit: { fontSize: 12.5, fontWeight: "700", marginTop: 10, lineHeight: 17 },
-  divider: { height: 1, marginVertical: 14 },
+  inviteRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  inviteIcon: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center" },
+  inviteTitle: { fontSize: 15, fontWeight: "800" },
   copyWrap: { gap: 8, marginTop: 14 },
   skeletons: { gap: 10 },
   memberRow: {
@@ -899,9 +916,9 @@ const styles = StyleSheet.create({
     borderTopWidth: 1, paddingHorizontal: 20, paddingTop: 14, gap: 10,
   },
   ctaWrap: { alignItems: "center", gap: 7 },
-  iconHint: { flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center" },
   sheetContent: { paddingHorizontal: 20, paddingBottom: 36, gap: 14 },
   sheetTitle: { fontSize: 21, fontWeight: "800", letterSpacing: -0.3 },
+  moneyText: { fontSize: 32 },
   summaryRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 8, gap: 16 },
   summaryLabel: { fontSize: 13.5 },
   summaryValue: { fontSize: 14, fontWeight: "800" },

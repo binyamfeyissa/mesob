@@ -8,7 +8,7 @@ import * as LocalAuthentication from "expo-local-authentication";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { useT } from "../../i18n";
 import {
-  IconButton, LanguagePicker, PhoneField, PinDots, PinPad, Screen, ServerUrlLink,
+  IconButton, LanguagePicker, PhoneField, PinDots, PinPad, Screen, ServerUrlLink, ThemeRow,
   isValidEthiopianMobile, toMsisdn, useToast,
 } from "../../components/mesob";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
@@ -248,6 +248,7 @@ export function LoginScreen({ onSuccess, onRegister, expectedRole }: LoginScreen
 
           <View style={styles.language}>
             <LanguagePicker />
+            <ThemeRow />
             <ServerUrlLink />
           </View>
         </KeyboardAvoidingView>
@@ -287,6 +288,9 @@ export function LoginScreen({ onSuccess, onRegister, expectedRole }: LoginScreen
         />
       </View>
 
+      <View style={styles.serverRow}>
+        <ServerUrlLink />
+      </View>
       <View style={styles.linkRow}>
         <Text style={[styles.linkText, { color: colors.textMuted }]}>{t("auth.notYourAccount")}</Text>
         <Pressable onPress={handleUseAnotherNumber} accessibilityRole="button" hitSlop={8}>
@@ -308,7 +312,8 @@ const styles = StyleSheet.create({
   },
   linkText: { fontSize: 14 },
   linkAction: { fontSize: 14, fontWeight: "800" },
-  language: { marginTop: 28 },
+  language: { marginTop: 28, gap: 12 },
+  serverRow: { alignItems: "center", marginTop: 20 },
   pinTop: { flexDirection: "row", marginBottom: 18 },
   error: { fontSize: 13, fontWeight: "600", textAlign: "center", minHeight: 18 },
   pad: { marginTop: 18 },

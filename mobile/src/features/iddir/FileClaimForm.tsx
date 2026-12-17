@@ -1,5 +1,5 @@
 /**
- * File an Iddir claim — Kinetik Phase 2.
+ * File an Iddir claim — reimagination (inside MorphSheet in detail).
  * ChoiceCards type, GrowArea description, StatusButton + confetti on
  * real success. Payload unchanged: {type, description, evidence_ref}.
  * NOTE: evidence attach is the pre-existing placeholder (sets
@@ -77,9 +77,6 @@ export function FileClaimForm({ groupId, onFiled }: FileClaimFormProps) {
   return (
     <ConfettiBurst trigger={burst || undefined}>
       <View style={styles.wrap}>
-        <Text style={[styles.title, { color: colors.text }]}>{t("groups.claimDetails")}</Text>
-        <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.claimDetailsSub")}</Text>
-
         <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.claimType")}</Text>
         <ChoiceCards
           accessibilityLabel={t("groups.claimType")}

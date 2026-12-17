@@ -1,5 +1,7 @@
 /**
- * Repay a loan — Kinetik MorphSheet flow. Same logic as before:
+ * Repay a loan — Kinetik MorphSheet flow, typed MoneyField only (no
+ * slider), Donut review, PIN + StatusButton, Confetti on success.
+ * Same logic as before:
  * amount (<= outstanding) -> review -> 6-digit PIN (verifyPin) ->
  * POST /loans/:id/repay { amount_minor } with Idempotency-Key.
  * Errors shown as toasts; PIN entry uses PinPad/PinDots.
@@ -15,10 +17,11 @@ import { generateCaptureKey } from "../../../../../src/sync/idempotency";
 import { useKinetikTheme } from "../../../../../src/lib/kinetik/tokens/theme";
 import { MorphSheet } from "../../../../../src/components/kinetik/morph-sheet";
 import { MoneyField } from "../../../../../src/components/kinetik/money-field";
-import { ElasticSlider } from "../../../../../src/components/kinetik/elastic-slider";
+import { DonutChart } from "../../../../../src/components/kinetik/donut-chart";
+import { ConfettiBurst } from "../../../../../src/components/kinetik/confetti-burst";
 import { StatusButton, type ButtonStatus } from "../../../../../src/components/kinetik/status-button";
 import {
-  Card, Header, MesobRow, PinDots, PinPad, Screen, useToast,
+  Card, MesobRow, PinDots, PinPad, Screen, useToast,
 } from "../../../../../src/components/mesob";
 import { useT } from "../../../../../src/i18n";
 import { Gap, PrimaryButton, etb } from "./shared";
@@ -132,28 +135,15 @@ export function RepaymentFlow({
           </Text>
           <Gap h={20} />
           <Card>
+            {/* Typed only, no slider. 32pt keeps the amount inside the sheet. */}
             <MoneyField
               value={amountMinor}
               onChangeValue={setAmountMinor}
               label={t("loans.amountToRepay")}
-              currency="ETB"
+              currency="ETB "
               max={outstandingMinor > 0 ? outstandingMinor : undefined}
+              textStyle={{ fontSize: 32 }}
             />
-            {outstandingMinor > 0 ? (
-              <>
-                <Gap h={18} />
-                <ElasticSlider
-                  value={amountMinor}
-                  onValueChange={(v) => setAmountMinor(Math.round(v))}
-                  min={0}
-                  max={outstandingMinor}
-                  step={outstandingMinor >= 100_000 ? 10_000 : 100}
-                  label={t("loans.amountToRepay")}
-                  showLabel={false}
-                  formatValue={(v) => etb(v)}
-                />
-              </>
-            ) : null}
           </Card>
           <Gap h={16} />
           <View style={styles.quickRow}>
@@ -182,6 +172,20 @@ export function RepaymentFlow({
       ) : step === 2 ? (
         <>
           {sheetHeader(t("loans.reviewRepayment"))}
+          <DonutChart
+            data={[
+              { label: t("loans.paymentAmount"), value: amountMinor, color: colors.success },
+              {
+                label: t("loans.remainingBalance"),
+                value: Math.max(outstandingMinor - amountMinor, 0),
+                color: colors.azure,
+              },
+            ]}
+            centerLabel={t("loans.outstanding")}
+            formatValue={(v) => etb(v)}
+            accessibilityLabel={t("loans.reviewRepayment")}
+            style={{ alignSelf: "center", marginBottom: 16 }}
+          />
           <View style={{ gap: 10 }}>
             <MesobRow
               title={t("loans.paymentAmount")}
@@ -226,6 +230,7 @@ export function RepaymentFlow({
           </StatusButton>
         </>
       ) : (
+        <ConfettiBurst trigger="repaid">
         <View style={styles.successWrap}>
           <HugeiconsIcon icon={CheckmarkCircle02Icon} size={80} color={colors.success} strokeWidth={1.4} />
           <Text style={[styles.successTitle, { color: colors.text }]}>{t("loans.paymentSuccessful")}</Text>
@@ -237,6 +242,7 @@ export function RepaymentFlow({
             <PrimaryButton label={t("loans.backToLoans")} onPress={onComplete} />
           </View>
         </View>
+        </ConfettiBurst>
       )}
     </ScrollView>
   );
@@ -253,18 +259,21 @@ export function RepaymentFlow({
       sheet={sheetBody}
     >
       <Screen scroll={false}>
-        <Header title={t("loans.repayTitle")} onBack={onCancel} />
-        <MesobRow
-          icon={Wallet01Icon}
-          title={t("loans.outstanding")}
-          subtitle={etb(outstandingMinor, 2)}
-        />
+        <View style={styles.behind}>
+          <HugeiconsIcon icon={Wallet01Icon} size={44} color={colors.azure} strokeWidth={1.5} />
+          <Text style={[styles.behindAmount, { color: colors.text }]}>
+            {etb(outstandingMinor, 2)}
+          </Text>
+          <Text style={[styles.sub, { color: colors.textMuted }]}>{t("loans.outstanding")}</Text>
+        </View>
       </Screen>
     </MorphSheet>
   );
 }
 
 const styles = StyleSheet.create({
+  behind: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },
+  behindAmount: { fontSize: 30, fontWeight: "800", letterSpacing: -0.5 },
   sheetHeader: {
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
     paddingVertical: 14,

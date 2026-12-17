@@ -5,12 +5,16 @@
  */
 import { create } from "zustand";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useColorScheme } from "react-native";
+import { Appearance, useColorScheme } from "react-native";
 import type { ReactNode } from "react";
 import { KinetikProvider } from "../lib/kinetik/tokens/theme";
 import type { Palette } from "../lib/kinetik/tokens/tokens";
+import {
+  nextScheme, parseStoredMode, resolveScheme, shouldApplyHydrated,
+  type Scheme, type ThemeMode,
+} from "./themeLogic";
 
-export type ThemeMode = "system" | "light" | "dark";
+export type { ThemeMode } from "./themeLogic";
 export type MesobVariant = "user" | "agent";
 
 const STORAGE_KEY = "mesob.themeMode";
@@ -18,22 +22,39 @@ const STORAGE_KEY = "mesob.themeMode";
 interface ThemeStore {
   mode: ThemeMode;
   hydrated: boolean;
+  /** True once the user picks a theme this session; hydration then yields. */
+  userSet: boolean;
   hydrate: () => Promise<void>;
   setMode: (mode: ThemeMode) => void;
 }
 
-export const useThemeStore = create<ThemeStore>((set) => ({
+/** Keep native chrome (status bar, sheets) on the same scheme as the UI. */
+function syncNativeAppearance(mode: ThemeMode) {
+  try {
+    Appearance.setColorScheme(mode === "system" ? null : mode);
+  } catch { /* older runtimes: JS theme still applies */ }
+}
+
+export const useThemeStore = create<ThemeStore>((set, get) => ({
   mode: "system",
   hydrated: false,
+  userSet: false,
   hydrate: async () => {
+    if (get().hydrated) return;
+    let stored: ThemeMode | null = null;
     try {
-      const raw = await AsyncStorage.getItem(STORAGE_KEY);
-      if (raw === "light" || raw === "dark" || raw === "system") set({ mode: raw });
+      stored = parseStoredMode(await AsyncStorage.getItem(STORAGE_KEY));
     } catch { /* keep system */ }
+    // A tap made before storage answered wins; never revert it here.
+    if (shouldApplyHydrated(get().userSet, stored) && stored) {
+      set({ mode: stored });
+      syncNativeAppearance(stored);
+    }
     set({ hydrated: true });
   },
   setMode: (mode) => {
-    set({ mode });
+    set({ mode, userSet: true });
+    syncNativeAppearance(mode);
     AsyncStorage.setItem(STORAGE_KEY, mode).catch(() => {});
   },
 }));
@@ -93,7 +114,7 @@ function palette(variant: MesobVariant, scheme: "light" | "dark"): Partial<Palet
 export function MesobThemeProvider({ variant, children }: { variant: MesobVariant; children: ReactNode }) {
   const mode = useThemeStore((s) => s.mode);
   const system = useColorScheme();
-  const scheme = mode === "system" ? (system === "dark" ? "dark" : "light") : mode;
+  const scheme = resolveScheme(mode, system);
   return (
     <KinetikProvider scheme={scheme} colors={palette(variant, scheme)}>
       {children}
@@ -106,6 +127,12 @@ export function useMesobScheme() {
   const mode = useThemeStore((s) => s.mode);
   const setMode = useThemeStore((s) => s.setMode);
   const system = useColorScheme();
-  const scheme: "light" | "dark" = mode === "system" ? (system === "dark" ? "dark" : "light") : mode;
-  return { mode, scheme, setMode, setScheme: (s: "light" | "dark") => setMode(s) };
+  const scheme: Scheme = resolveScheme(mode, system);
+  return {
+    mode,
+    scheme,
+    setMode,
+    setScheme: (s: Scheme) => setMode(s),
+    toggleScheme: () => setMode(nextScheme(scheme)),
+  };
 }

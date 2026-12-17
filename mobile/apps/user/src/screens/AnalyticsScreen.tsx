@@ -3,8 +3,8 @@
  * (GET /ledger/accounts/:id/entries?limit=100). No invented categories:
  * types come from the entries themselves.
  */
-import { useMemo } from "react";
-import { RefreshControl, StyleSheet, Text, View } from "react-native";
+import { useMemo, useState } from "react";
+import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { Analytics01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { useKinetikTheme } from "../../../../src/lib/kinetik/tokens/theme";
@@ -12,6 +12,7 @@ import { BarChart } from "../../../../src/components/kinetik/bar-chart";
 import { DonutChart } from "../../../../src/components/kinetik/donut-chart";
 import { EmptyState } from "../../../../src/components/kinetik/empty-state";
 import { LineChart } from "../../../../src/components/kinetik/line-chart";
+import { MonthCalendar } from "../../../../src/components/kinetik/month-calendar";
 import { Card, Header, Screen, SectionTitle, formatETB } from "../../../../src/components/mesob";
 import {
   EntriesSkeleton, entryTitleKey, useLedgerEntries, type Entry,
@@ -42,11 +43,24 @@ export function AnalyticsScreen() {
   const { entries, isLoading, isError, refetch, isRefetching } = useLedgerEntries(100);
 
   const monthNames = t("activity.monthNames").split(",");
+  const [day, setDay] = useState<Date | null>(null);
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const marked = useMemo(
+    () => entries.map((e) => new Date(e.created_at)).filter((d) => !Number.isNaN(d.getTime())),
+    [entries],
+  );
+  // Calendar picks a day: totals + donut narrow to it; month charts stay 6-month.
+  const scoped = useMemo(
+    () => (day ? entries.filter((e) => sameDay(new Date(e.created_at), day)) : entries),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [entries, day],
+  );
   const shortMonth = (m: number) => (monthNames[m] ?? "").slice(0, 3);
 
   const donut = useMemo(() => {
     const byKey = new Map<string, number>();
-    for (const e of entries) {
+    for (const e of scoped) {
       if (e.direction === "C") continue;
       const key = entryTitleKey(e);
       byKey.set(key, (byKey.get(key) ?? 0) + e.amount_minor / 100);
@@ -55,18 +69,18 @@ export function AnalyticsScreen() {
       .sort((a, b) => b[1] - a[1])
       .map(([key, value]) => ({ label: t(key), value }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entries, t]);
+  }, [scoped, t]);
 
   const buckets = useMemo(() => monthBuckets(entries), [entries]);
   const totals = useMemo(() => ({
-    inMinor: entries.filter((e) => e.direction === "C").reduce((s, e) => s + e.amount_minor, 0),
-    outMinor: entries.filter((e) => e.direction !== "C").reduce((s, e) => s + e.amount_minor, 0),
-  }), [entries]);
+    inMinor: scoped.filter((e) => e.direction === "C").reduce((s, e) => s + e.amount_minor, 0),
+    outMinor: scoped.filter((e) => e.direction !== "C").reduce((s, e) => s + e.amount_minor, 0),
+  }), [scoped]);
 
   const fmt = (v: number) => `ETB ${formatETB(Math.round(v * 100), 0)}`;
 
   return (
-    <Screen refreshControl={
+    <Screen contentStyle={{ paddingBottom: 140 }} refreshControl={
       <RefreshControl refreshing={isRefetching} onRefresh={() => refetch()} tintColor={colors.azure} />
     }>
       <Header title={t("activity.analytics")} subtitle={t("activity.analyticsSub")} />
@@ -81,8 +95,37 @@ export function AnalyticsScreen() {
       ) : (
         <>
           <Text style={[styles.basedOn, { color: colors.textMuted }]}>
-            {t("activity.basedOn", { count: entries.length })}
+            {t("activity.basedOn", { count: scoped.length })}
           </Text>
+          <Card style={{ marginBottom: 14 }}>
+            <MonthCalendar
+              value={day}
+              onChange={setDay}
+              marked={marked}
+              maxDate={new Date()}
+              monthNames={monthNames}
+              dayNames={t("activity.dayNames").split(",")}
+            />
+            {day ? (
+              <View style={styles.dayRow}>
+                <Text style={[styles.dayText, { color: colors.textMuted }]}>
+                  {t("activity.selectedDay", {
+                    date: day.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+                  })}
+                </Text>
+                <Pressable onPress={() => setDay(null)} accessibilityRole="button"
+                  accessibilityLabel={t("activity.clearDay")} hitSlop={8}>
+                  <Text style={{ color: colors.azure, fontWeight: "800", fontSize: 13.5 }}>
+                    {t("activity.clearDay")}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
+          </Card>
+          {day && !scoped.length ? (
+            <EmptyState title={t("activity.noResultsTitle")} description={t("activity.noResultsText")}
+              playKey={day.toDateString()} />
+          ) : null}
           <View style={styles.totals}>
             <Card style={{ flex: 1 }}>
               <Text style={[styles.totalLabel, { color: colors.textMuted }]}>{t("activity.moneyIn")}</Text>
@@ -130,6 +173,10 @@ export function AnalyticsScreen() {
 
 const styles = StyleSheet.create({
   basedOn: { fontSize: 12.5, marginBottom: 12 },
+  dayRow: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 12,
+  },
+  dayText: { fontSize: 13.5, fontWeight: "600" },
   totals: { flexDirection: "row", gap: 10 },
   totalLabel: { fontSize: 12.5, fontWeight: "700" },
   totalValue: { fontSize: 17, fontWeight: "800", marginTop: 4 },

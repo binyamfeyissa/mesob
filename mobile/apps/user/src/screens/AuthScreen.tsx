@@ -52,6 +52,7 @@ export function AuthScreen({ onAuthenticated, expectedRole }: AuthScreenProps) {
             setStep("otp"); 
           }}
           onLogin={() => setStep("login")}
+          onBack={() => setStep("login")}
         />
       )}
       {step === "otp" && (
@@ -68,7 +69,8 @@ export function AuthScreen({ onAuthenticated, expectedRole }: AuthScreenProps) {
           msisdn={msisdn}
           regionId={regionId}
           lang={lang}
-          onSuccess={onAuthenticated} 
+          onSuccess={onAuthenticated}
+          onBack={() => setStep("register")}
         />
       )}
     </View>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Platform,
   Pressable,
@@ -28,15 +28,28 @@ import { minTouchTarget } from '../../lib/kinetik/tokens/tokens';
 export type DeckQuestion = {
   id: string;
   title: string;
-  options: readonly string[];
+  /** Choice list. Omit when the question carries custom `content` instead. */
+  options?: readonly string[];
   /** Small caps line above the options. Defaults to "Select only one". */
   hint?: string;
+  /**
+   * Custom body inside the same card (e.g. a typed money field, a review
+   * summary) so a whole flow can stay in one deck instead of the deck
+   * unmounting after the choice questions. A function receives `back`.
+   */
+  content?: ReactNode | ((api: { back: () => void }) => ReactNode);
+  /** For content questions: whether Next may advance. Defaults to true. */
+  valid?: boolean;
+  /** Hide the deck footer (content carries its own action, e.g. submit). */
+  hideActions?: boolean;
 };
 
 export type QuestionDeckProps = {
   questions: readonly DeckQuestion[];
   /** Called from the last question with every answer, by question id. */
   onComplete: (answers: Record<string, string>) => void;
+  /** Mirrors every choice as it is picked, for live summaries later in the deck. */
+  onAnswersChange?: (answers: Record<string, string>) => void;
   /** Shows a close button. */
   onClose?: () => void;
   /** Colour of the Next button. Defaults to the theme success green. */
@@ -65,6 +78,7 @@ const MONO = Platform.select({
 export function QuestionDeck({
   questions,
   onComplete,
+  onAnswersChange,
   onClose,
   accent,
   nextLabel = 'Next',
@@ -102,6 +116,7 @@ export function QuestionDeck({
 
   if (!q) return null;
   const picked = answers[q.id];
+  const canAdvance = q.content !== undefined ? q.valid !== false : !!picked;
 
   const go = (to: number) => {
     haptic('tick');
@@ -204,6 +219,11 @@ export function QuestionDeck({
               {q.title}
             </Text>
           </View>
+          {q.content !== undefined ? (
+            typeof q.content === 'function'
+              ? q.content({ back: () => go(index - 1) })
+              : q.content
+          ) : (
           <View accessibilityRole="radiogroup" style={{ gap: space[1] }}>
             <Text
               style={{
@@ -216,20 +236,24 @@ export function QuestionDeck({
             >
               {(q.hint ?? 'Select only one').toUpperCase()}
             </Text>
-            {q.options.map((option) => (
+            {(q.options ?? []).map((option) => (
               <Option
                 key={option}
                 label={option}
                 on={picked === option}
                 onPress={() => {
                   haptic('tick');
-                  setAnswers((a) => ({ ...a, [q.id]: option }));
+                  const next = { ...answers, [q.id]: option };
+                  setAnswers(next);
+                  onAnswersChange?.(next);
                 }}
               />
             ))}
           </View>
+          )}
         </Animated.View>
 
+        {q.hideActions ? null : (
         <View style={[styles.actions, { gap: space[2], marginTop: space[8] }]}>
           {index > 0 ? (
             <Pressable
@@ -250,8 +274,8 @@ export function QuestionDeck({
           ) : null}
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: !picked }}
-            disabled={!picked}
+            accessibilityState={{ disabled: !canAdvance }}
+            disabled={!canAdvance}
             onPress={() => {
               if (last) {
                 haptic('success');
@@ -264,7 +288,7 @@ export function QuestionDeck({
                 paddingHorizontal: space[8],
                 backgroundColor: fill,
                 borderRadius: radius.md,
-                opacity: picked ? 1 : 0.4,
+                opacity: canAdvance ? 1 : 0.4,
                 transform: [{ scale: pressed ? 0.97 : 1 }],
               },
             ]}
@@ -280,6 +304,7 @@ export function QuestionDeck({
             </Text>
           </Pressable>
         </View>
+        )}
       </View>
     </View>
   );

@@ -129,7 +129,7 @@ export function BillPayForm() {
           />
         }
       >
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 140 }}>
           <View style={{ gap: 18 }}>
             <View style={{ flexDirection: "row" }}>
               <StatusPill label={t("money.statusPending")} tone="warning" />

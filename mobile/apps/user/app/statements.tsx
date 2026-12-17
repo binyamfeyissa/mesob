@@ -2,15 +2,19 @@
  * Statements — real ledger entries grouped by month with in/out/net.
  * No export endpoint exists, so no fake download button.
  */
-import { useMemo } from "react";
-import { RefreshControl, StyleSheet, Text, View } from "react-native";
+import { useMemo, useState } from "react";
+import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Invoice01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { useKinetikTheme } from "../../../src/lib/kinetik/tokens/theme";
 import { EmptyState } from "../../../src/components/kinetik/empty-state";
 import { NoticeBar } from "../../../src/components/kinetik/notice-bar";
-import { Card, Header, Screen, formatETB } from "../../../src/components/mesob";
+import { BarChart } from "../../../src/components/kinetik/bar-chart";
+import { DonutChart } from "../../../src/components/kinetik/donut-chart";
+import { LineChart } from "../../../src/components/kinetik/line-chart";
+import { MonthCalendar } from "../../../src/components/kinetik/month-calendar";
+import { Card, Header, Screen, SectionTitle, formatETB } from "../../../src/components/mesob";
 import {
   EntriesSkeleton, EntryRow, useLedgerEntries, type Entry,
 } from "../../../src/features/wallet/TransactionList";
@@ -31,6 +35,7 @@ export default function StatementsRoute() {
   const { colors } = useKinetikTheme();
   const { entries, isLoading, isError, refetch, isRefetching } = useLedgerEntries(100);
   const monthNames = t("activity.monthNames").split(",");
+  const [day, setDay] = useState<Date | null>(null);
 
   const groups = useMemo<MonthGroup[]>(() => {
     const map = new Map<string, MonthGroup>();
@@ -49,6 +54,18 @@ export default function StatementsRoute() {
     return [...map.values()].sort((a, b) => b.year - a.year || b.month - a.month);
   }, [entries]);
 
+  const marked = useMemo(
+    () => entries.map((e) => new Date(e.created_at)).filter((d) => !Number.isNaN(d.getTime())),
+    [entries],
+  );
+  const shown = day
+    ? groups.filter((g) => g.year === day.getFullYear() && g.month === day.getMonth())
+    : groups;
+  const focus = shown[0];
+  const chrono = [...groups].reverse();
+  const shortMonth = (m: number) => (monthNames[m] ?? "").slice(0, 3);
+  const fmt = (v: number) => `ETB ${formatETB(Math.round(v * 100), 0)}`;
+
   return (
     <Screen refreshControl={
       <RefreshControl refreshing={isRefetching} onRefresh={() => refetch()} tintColor={colors.azure} />
@@ -57,17 +74,77 @@ export default function StatementsRoute() {
         onBack={() => { if (router.canGoBack()) router.back(); }} />
       <NoticeBar tone="neutral" messages={[{ text: t("activity.noExport") }]} />
       <View style={{ height: 16 }} />
+      {entries.length ? (
+        <Card style={{ marginBottom: 16 }}>
+          <MonthCalendar
+            value={day}
+            onChange={setDay}
+            marked={marked}
+            maxDate={new Date()}
+            monthNames={monthNames}
+            dayNames={t("activity.dayNames").split(",")}
+          />
+          {day ? (
+            <View style={styles.dayRow}>
+              <Text style={[styles.dayText, { color: colors.textMuted }]}>
+                {t("activity.selectedDay", {
+                  date: `${monthNames[day.getMonth()] ?? ""} ${day.getFullYear()}`,
+                })}
+              </Text>
+              <Pressable onPress={() => setDay(null)} accessibilityRole="button"
+                accessibilityLabel={t("activity.clearDay")} hitSlop={8}>
+                <Text style={{ color: colors.azure, fontWeight: "800", fontSize: 13.5 }}>
+                  {t("activity.clearDay")}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </Card>
+      ) : null}
       {isLoading ? (
         <EntriesSkeleton rows={4} />
       ) : isError ? (
         <EmptyState title={t("activity.errorTitle")} description={t("activity.errorText")}
           action={{ label: t("common.retry"), onPress: () => refetch() }} />
-      ) : !groups.length ? (
+      ) : !shown.length ? (
         <EmptyState title={t("activity.emptyTitle")} description={t("activity.emptyText")}
           icon={<HugeiconsIcon icon={Invoice01Icon} size={28} color={colors.azure} strokeWidth={1.7} />} />
       ) : (
         <View style={{ gap: 22 }}>
-          {groups.map((g) => {
+          {focus ? (
+            <View style={{ gap: 10 }}>
+              <SectionTitle title={`${t("activity.inVsOut")} · ${monthNames[focus.month] ?? ""} ${focus.year}`} />
+              <Card>
+                <DonutChart
+                  data={[
+                    { label: t("activity.moneyIn"), value: focus.inMinor / 100 },
+                    { label: t("activity.moneyOut"), value: focus.outMinor / 100 },
+                  ].filter((d) => d.value > 0)}
+                  centerLabel={t("activity.net")}
+                  formatValue={fmt}
+                  accessibilityLabel={t("activity.inVsOut")}
+                />
+              </Card>
+              <SectionTitle title={t("activity.outByMonth")} />
+              <Card>
+                <BarChart
+                  data={chrono.map((g) => ({ label: shortMonth(g.month), value: g.outMinor / 100 }))}
+                  formatValue={fmt}
+                  accessibilityLabel={t("activity.outByMonth")}
+                />
+              </Card>
+              <SectionTitle title={t("activity.netByMonth")} />
+              <Card>
+                <LineChart
+                  data={chrono.map((g) => (g.inMinor - g.outMinor) / 100)}
+                  labels={chrono.map((g) => shortMonth(g.month))}
+                  formatValue={fmt}
+                  accessibilityLabel={t("activity.netByMonth")}
+                />
+              </Card>
+            </View>
+          ) : null}
+          {shown.map((g) => {
             const net = g.inMinor - g.outMinor;
             return (
               <View key={g.key} style={{ gap: 10 }}>
@@ -104,6 +181,10 @@ export default function StatementsRoute() {
 
 const styles = StyleSheet.create({
   month: { fontSize: 17, fontWeight: "800", letterSpacing: -0.3 },
+  dayRow: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 12,
+  },
+  dayText: { fontSize: 13.5, fontWeight: "600" },
   summaryRow: { flexDirection: "row", gap: 10 },
   label: { fontSize: 12.5, fontWeight: "700" },
   value: { fontSize: 15.5, fontWeight: "800", marginTop: 4 },

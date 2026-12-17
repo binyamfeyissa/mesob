@@ -1,7 +1,7 @@
-/** Iddir group card — Kinetik Phase 2. Clean card on theme tokens. */
+/** Iddir group card — reimagination. AvatarStack, status, premium, benefit. */
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowRight01Icon, Calendar03Icon, Coins01Icon, Shield01Icon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon, Shield01Icon } from "@hugeicons/core-free-icons";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { AvatarStack } from "../../components/kinetik/avatar-stack";
 import { StatusPill, formatETB } from "../../components/mesob";
@@ -40,6 +40,7 @@ export function IddirGroupCard({ item, isLeader, onPress, onPayPremium, onFileCl
     : "neutral";
   const memberCount = Number(item?.total_members ?? item?.member_count ?? item?.members_count ?? 0) || 0;
 
+  // AvatarStack only when the API actually sends member names.
   const people = Array.isArray(item?.members)
     ? item.members
         .filter((m: any) => m && (m.name || m.full_name))
@@ -48,6 +49,11 @@ export function IddirGroupCard({ item, isLeader, onPress, onPayPremium, onFileCl
           name: String(m.name ?? m.full_name),
         }))
     : [];
+
+  // Next premium date only if the API sends one — never invented.
+  const rawNext = item?.next_premium_at ?? item?.next_due_at ?? item?.next_due_date;
+  const nextDate = rawNext ? new Date(rawNext) : null;
+  const nextValid = nextDate && !Number.isNaN(nextDate.getTime());
 
   return (
     <Pressable
@@ -61,8 +67,8 @@ export function IddirGroupCard({ item, isLeader, onPress, onPayPremium, onFileCl
       ]}
     >
       <View style={styles.topRow}>
-        <View style={[styles.iconWrap, { backgroundColor: colors.azureSoft }]}>
-          <HugeiconsIcon icon={Shield01Icon} size={21} color={colors.azure} strokeWidth={1.8} />
+        <View style={[styles.iconWrap, { backgroundColor: "rgba(255, 200, 87, 0.16)" }]}>
+          <HugeiconsIcon icon={Shield01Icon} size={21} color={colors.warning} strokeWidth={1.8} />
         </View>
         <View style={styles.identity}>
           <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>
@@ -74,34 +80,34 @@ export function IddirGroupCard({ item, isLeader, onPress, onPayPremium, onFileCl
             {isLeader ? ` · ${t("groups.leader")}` : ""}
           </Text>
         </View>
-        {people.length > 0 ? (
-          <AvatarStack people={people} max={4} size={30} />
-        ) : (
-          <StatusPill label={statusLabel} tone={tone as any} />
-        )}
+        <StatusPill label={statusLabel} tone={tone as any} />
         <HugeiconsIcon icon={ArrowRight01Icon} size={17} color={colors.textSubtle} strokeWidth={2} />
       </View>
+
+      {people.length > 0 && (
+        <View style={styles.peopleRow}>
+          <AvatarStack people={people} max={5} size={30} />
+        </View>
+      )}
 
       <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
       <View style={styles.bottomRow}>
         <View style={styles.block}>
-          <View style={styles.labelRow}>
-            <HugeiconsIcon icon={Coins01Icon} size={13} color={colors.textSubtle} strokeWidth={1.7} />
-            <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.contribution")}</Text>
-          </View>
+          <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.premium")}</Text>
           <Text style={[styles.amount, { color: colors.text }]}>
             ETB {formatETB(Number(item?.premium_minor) || 0, 0)}
           </Text>
         </View>
         <View style={[styles.vDivider, { backgroundColor: colors.border }]} />
         <View style={styles.block}>
-          <View style={styles.labelRow}>
-            <HugeiconsIcon icon={Calendar03Icon} size={13} color={colors.textSubtle} strokeWidth={1.7} />
-            <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.benefitPayout")}</Text>
-          </View>
-          <Text style={[styles.amount, { color: colors.text }]}>
-            ETB {formatETB(Number(item?.benefit_minor) || 0, 0)}
+          <Text style={[styles.label, { color: colors.textMuted }]}>
+            {nextValid ? t("groups.nextDue") : t("groups.benefitPayout")}
+          </Text>
+          <Text numberOfLines={1} style={[styles.amount, { color: colors.text }]}>
+            {nextValid
+              ? nextDate!.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+              : `ETB ${formatETB(Number(item?.benefit_minor) || 0, 0)}`}
           </Text>
         </View>
       </View>
@@ -112,9 +118,9 @@ export function IddirGroupCard({ item, isLeader, onPress, onPayPremium, onFileCl
             <Pressable
               onPress={onPayPremium}
               accessibilityRole="button"
-              style={[styles.actionBtn, { backgroundColor: colors.ember }]}
+              style={[styles.actionBtn, { backgroundColor: colors.azure }]}
             >
-              <Text style={[styles.actionText, { color: colors.onEmber }]}>{t("groups.payPremium")}</Text>
+              <Text style={[styles.actionText, { color: colors.onAzure }]}>{t("groups.payPremium")}</Text>
             </Pressable>
           )}
           {onFileClaim && (
@@ -133,17 +139,17 @@ export function IddirGroupCard({ item, isLeader, onPress, onPayPremium, onFileCl
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 20, borderWidth: 1, padding: 16, marginBottom: 14 },
+  card: { borderRadius: 20, borderWidth: 1, padding: 16 },
   pressed: { opacity: 0.92, transform: [{ scale: 0.99 }] },
   topRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   iconWrap: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   identity: { flex: 1, gap: 2 },
   name: { fontSize: 16, fontWeight: "800", letterSpacing: -0.3 },
   meta: { fontSize: 12.5 },
+  peopleRow: { marginTop: 12 },
   divider: { height: 1, marginVertical: 14 },
   bottomRow: { flexDirection: "row", alignItems: "center" },
   block: { flex: 1, gap: 3 },
-  labelRow: { flexDirection: "row", alignItems: "center", gap: 5 },
   label: { fontSize: 11.5, fontWeight: "700" },
   amount: { fontSize: 16, fontWeight: "800" },
   vDivider: { width: 1, alignSelf: "stretch", marginHorizontal: 14 },

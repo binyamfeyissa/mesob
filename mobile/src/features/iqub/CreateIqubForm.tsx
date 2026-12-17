@@ -1,15 +1,19 @@
 /**
- * Create Iqub wizard — Kinetik Phase 2.
- * QuestionDeck for payout order, ChoiceCards for frequency / agent choice,
- * MoneyField amount, SeatPicker + RollStepper for member seats.
+ * Create Iqub — full Question Deck reimagination.
+ * Every question lives inside the deck card: name, SeatPicker member count,
+ * typed MoneyField amount, ChoiceCards frequency and payout order, agent
+ * will-contribute, and the review card. No X button, no duplicate header
+ * or step dots — one back button, deck dashes, StatusButton footer with
+ * clearance above the tab bar. Confetti on real success.
  * Payload unchanged: {name, cycle_minor, frequency, member_limit,
- * payout_order, will_contribute}. There is no payout-seat/share field in
- * the API, so SeatPicker sets member_limit (seats in the rotation).
+ * payout_order, will_contribute}. The API has no start-date field, so no
+ * calendar question is faked here.
  */
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
@@ -20,12 +24,11 @@ import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
 import { CopyChip } from "../../components/kinetik/copy-chip";
 import { MoneyField } from "../../components/kinetik/money-field";
 import { NoticeBar } from "../../components/kinetik/notice-bar";
-import { QuestionDeck } from "../../components/kinetik/question-deck";
-import { RollStepper } from "../../components/kinetik/roll-stepper";
 import { SeatPicker } from "../../components/kinetik/seat-picker";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
-import { Card, StatusPill, TAB_BAR_CLEARANCE, formatETB, useToast } from "../../components/mesob";
+import { StatusPill, formatETB, useToast } from "../../components/mesob";
 import { useT } from "../../i18n";
+import { DeckReviewRow, DeckShell } from "./deck-shell";
 
 interface CreateIqubPayload {
   name: string;
@@ -50,11 +53,12 @@ export function CreateIqubForm({ onDone }: Props) {
   const t = useT();
   const toast = useToast();
   const { colors } = useKinetikTheme();
+  const insets = useSafeAreaInsets();
   const isAgent = useAuthStore((s) => s.user?.role === "AGENT");
-  // Steps: 1 name, 2 members, 3 amount, 4 frequency, 5 payout deck,
+  // Deck cards: 1 name, 2 seats, 3 amount, 4 frequency, 5 payout order,
   // 6 agent will-contribute (agent only), last review.
-  const TOTAL_STEPS = isAgent ? 7 : 6;
-  const reviewStep = TOTAL_STEPS;
+  const TOTAL = isAgent ? 7 : 6;
+  const reviewStep = TOTAL;
   const willStep = isAgent ? 6 : -1;
 
   const [step, setStep] = useState(1);
@@ -115,7 +119,7 @@ export function CreateIqubForm({ onDone }: Props) {
       toast.show({ title: t("groups.required"), description: t("groups.amountRequired"), tone: "warning" });
       return;
     }
-    if (step < TOTAL_STEPS) setStep(step + 1);
+    if (step < TOTAL) setStep(step + 1);
     else if (status === "success") onDone(createdId || undefined);
     else submit();
   };
@@ -131,10 +135,30 @@ export function CreateIqubForm({ onDone }: Props) {
     : frequency === "MINUTE" ? t("groups.minute")
     : t("groups.monthly");
 
+  const deck =
+    step === 1
+      ? { title: t("groups.createIqubTitle"), hint: t("groups.createIqubSub") }
+      : step === 2
+        ? { title: t("groups.groupSize"), hint: t("groups.groupSizeSub") }
+        : step === 3
+          ? { title: t("groups.amountTitle"), hint: t("groups.amountSub") }
+          : step === 4
+            ? { title: t("groups.howOften"), hint: t("groups.howOftenSub") }
+            : step === 5
+              ? { title: t("groups.payoutOrder"), hint: t("groups.payoutOrderSub") }
+              : step === willStep
+                ? { title: t("groups.willContribute"), hint: t("groups.willContributeSub") }
+                : { title: t("groups.reviewTitle"), hint: t("groups.reviewIqubSub") };
+
   return (
     <ConfettiBurst trigger={burst || undefined} style={{ flex: 1 }}>
-      <View style={[styles.root, { backgroundColor: colors.background }]}>
-        <View style={styles.header}>
+      <View
+        style={[
+          styles.root,
+          { backgroundColor: colors.background, paddingTop: insets.top + 10 },
+        ]}
+      >
+        <View style={styles.backRow}>
           <Pressable
             onPress={handleBack}
             accessibilityRole="button"
@@ -143,31 +167,17 @@ export function CreateIqubForm({ onDone }: Props) {
           >
             <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
           </Pressable>
-          <View style={styles.dots}>
-            {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
-              <View
-                key={i}
-                style={[
-                  styles.dot,
-                  { backgroundColor: i + 1 <= step ? colors.azure : colors.surfaceSunken },
-                ]}
-              />
-            ))}
-          </View>
-          <Text style={[styles.stepText, { color: colors.textMuted }]}>
-            {t("groups.stepOf", { step, total: TOTAL_STEPS })}
-          </Text>
         </View>
 
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
+        <DeckShell
+          step={step}
+          total={TOTAL}
+          eyebrow={t("common.question")}
+          title={deck.title}
+          hint={deck.hint}
         >
           {step === 1 && (
-            <View style={styles.stepWrap}>
-              <Text style={[styles.title, { color: colors.text }]}>{t("groups.createIqubTitle")}</Text>
-              <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.createIqubSub")}</Text>
+            <>
               <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.iqubName")}</Text>
               <TextInput
                 value={name}
@@ -175,48 +185,35 @@ export function CreateIqubForm({ onDone }: Props) {
                 placeholder={t("groups.iqubNamePh")}
                 placeholderTextColor={colors.textSubtle}
                 accessibilityLabel={t("groups.iqubName")}
+                autoFocus
                 style={[
                   styles.input,
                   { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
                 ]}
               />
-            </View>
+            </>
           )}
 
           {step === 2 && (
-            <View style={styles.stepWrap}>
-              <Text style={[styles.title, { color: colors.text }]}>{t("groups.groupSize")}</Text>
-              <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.groupSizeSub")}</Text>
-              <SeatPicker
-                value={memberLimit}
-                onChange={setMemberLimit}
-                min={2}
-                max={MAX_SEATS}
-                title={t("groups.seats")}
-                caption={t("groups.seatsCaption")}
-              />
-              <RollStepper
-                value={memberLimit}
-                onValueChange={setMemberLimit}
-                min={2}
-                max={MAX_SEATS}
-                label={t("groups.maxMembers")}
-              />
-            </View>
+            <SeatPicker
+              value={memberLimit}
+              onChange={setMemberLimit}
+              min={2}
+              max={MAX_SEATS}
+              title={t("groups.seats")}
+              caption={t("groups.seatsCaption")}
+            />
           )}
 
           {step === 3 && (
-            <View style={styles.stepWrap}>
-              <Text style={[styles.title, { color: colors.text }]}>{t("groups.amountTitle")}</Text>
-              <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.amountSub")}</Text>
-              <Card>
-                <MoneyField
-                  value={amountMinor}
-                  onChangeValue={setAmountMinor}
-                  label={t("groups.eachContributes")}
-                  currency="ETB"
-                />
-              </Card>
+            <>
+              <MoneyField
+                value={amountMinor}
+                onChangeValue={setAmountMinor}
+                label={t("groups.eachContributes")}
+                currency="ETB "
+                textStyle={styles.moneyText}
+              />
               {amountMinor > 0 && (
                 <NoticeBar
                   messages={[
@@ -226,96 +223,63 @@ export function CreateIqubForm({ onDone }: Props) {
                   ]}
                 />
               )}
-            </View>
+            </>
           )}
 
           {step === 4 && (
-            <View style={styles.stepWrap}>
-              <Text style={[styles.title, { color: colors.text }]}>{t("groups.howOften")}</Text>
-              <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.howOftenSub")}</Text>
-              <ChoiceCards
-                accessibilityLabel={t("groups.frequency")}
-                value={frequency}
-                onValueChange={(v) => setFrequency(v as CreateIqubPayload["frequency"])}
-                options={[
-                  { value: "WEEKLY", title: t("groups.weekly"), description: t("groups.weeklyDesc") },
-                  { value: "BIWEEKLY", title: t("groups.biweekly"), description: t("groups.biweeklyDesc") },
-                  { value: "MONTHLY", title: t("groups.monthly"), description: t("groups.monthlyDesc") },
-                  { value: "MINUTE", title: t("groups.minute"), description: t("groups.minuteDesc") },
-                ]}
-              />
-            </View>
+            <ChoiceCards
+              accessibilityLabel={t("groups.frequency")}
+              value={frequency}
+              onValueChange={(v) => setFrequency(v as CreateIqubPayload["frequency"])}
+              options={[
+                { value: "WEEKLY", title: t("groups.weekly"), description: t("groups.weeklyDesc") },
+                { value: "BIWEEKLY", title: t("groups.biweekly"), description: t("groups.biweeklyDesc") },
+                { value: "MONTHLY", title: t("groups.monthly"), description: t("groups.monthlyDesc") },
+                { value: "MINUTE", title: t("groups.minute"), description: t("groups.minuteDesc") },
+              ]}
+            />
           )}
 
           {step === 5 && (
-            <View style={styles.stepWrap}>
-              <Text style={[styles.title, { color: colors.text }]}>{t("groups.payoutOrder")}</Text>
-              <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.payoutOrderSub")}</Text>
-              <QuestionDeck
-          questionLabel={t("common.question")}
-                questions={[
-                  {
-                    id: "payout",
-                    title: t("groups.payoutOrder"),
-                    hint: t("groups.payoutOrderSub"),
-                    options: [t("groups.sequential"), t("groups.random")],
-                  },
-                ]}
-                nextLabel={t("groups.continue")}
-                finishLabel={t("groups.continue")}
-                backLabel={t("groups.back")}
-                onComplete={(answers) => {
-                  setPayoutOrder(answers.payout === t("groups.random") ? "RANDOM" : "SEQUENTIAL");
-                  setStep(6);
-                }}
-              />
-              <Text style={[styles.hint, { color: colors.textMuted }]}>
-                {payoutOrder === "SEQUENTIAL" ? t("groups.sequentialDesc") : t("groups.randomDesc")}
-              </Text>
-            </View>
+            <ChoiceCards
+              accessibilityLabel={t("groups.payoutOrder")}
+              value={payoutOrder}
+              onValueChange={(v) => setPayoutOrder(v as CreateIqubPayload["payout_order"])}
+              options={[
+                { value: "SEQUENTIAL", title: t("groups.sequential"), description: t("groups.sequentialDesc") },
+                { value: "RANDOM", title: t("groups.random"), description: t("groups.randomDesc") },
+              ]}
+            />
           )}
 
           {step === willStep && (
-            <View style={styles.stepWrap}>
-              <Text style={[styles.title, { color: colors.text }]}>{t("groups.willContribute")}</Text>
-              <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.willContributeSub")}</Text>
-              <ChoiceCards
-                accessibilityLabel={t("groups.willContribute")}
-                value={willContribute ? "yes" : "no"}
-                onValueChange={(v) => setWillContribute(v === "yes")}
-                options={[
-                  { value: "yes", title: t("groups.willYes"), description: t("groups.willYesDesc") },
-                  { value: "no", title: t("groups.willNoIqub"), description: t("groups.willNoIqubDesc") },
-                ]}
-              />
-            </View>
+            <ChoiceCards
+              accessibilityLabel={t("groups.willContribute")}
+              value={willContribute ? "yes" : "no"}
+              onValueChange={(v) => setWillContribute(v === "yes")}
+              options={[
+                { value: "yes", title: t("groups.willYes"), description: t("groups.willYesDesc") },
+                { value: "no", title: t("groups.willNoIqub"), description: t("groups.willNoIqubDesc") },
+              ]}
+            />
           )}
 
           {step === reviewStep && (
-            <View style={styles.stepWrap}>
-              <Text style={[styles.title, { color: colors.text }]}>{t("groups.reviewTitle")}</Text>
-              <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.reviewIqubSub")}</Text>
-              <Card>
-                <View style={styles.reviewHead}>
-                  <Text style={[styles.reviewName, { color: colors.text }]} numberOfLines={1}>{name}</Text>
-                  <StatusPill label={t("groups.open")} tone="success" />
-                </View>
-                {[
-                  [t("groups.members"), String(memberLimit)],
-                  [t("groups.contribution"), `ETB ${formatETB(amountMinor, 0)}`],
-                  [t("groups.totalPool"), `ETB ${formatETB(amountMinor * memberLimit, 0)}`],
-                  [t("groups.frequency"), freqLabel],
-                  [
-                    t("groups.payoutOrder"),
-                    payoutOrder === "SEQUENTIAL" ? t("groups.sequential") : t("groups.random"),
-                  ],
-                ].map(([label, value]) => (
-                  <View key={label} style={styles.reviewRow}>
-                    <Text style={[styles.reviewLabel, { color: colors.textMuted }]}>{label}</Text>
-                    <Text style={[styles.reviewValue, { color: colors.text }]}>{value}</Text>
-                  </View>
-                ))}
-              </Card>
+            <>
+              <View style={styles.reviewHead}>
+                <Text style={[styles.reviewName, { color: colors.text }]} numberOfLines={1}>{name}</Text>
+                <StatusPill label={t("groups.open")} tone="success" />
+              </View>
+              <View>
+                <DeckReviewRow label={t("groups.members")} value={String(memberLimit)} />
+                <DeckReviewRow label={t("groups.contribution")} value={`ETB ${formatETB(amountMinor, 0)}`} />
+                <DeckReviewRow label={t("groups.totalPool")} value={`ETB ${formatETB(amountMinor * memberLimit, 0)}`} />
+                <DeckReviewRow label={t("groups.frequency")} value={freqLabel} />
+                <DeckReviewRow
+                  label={t("groups.payoutOrder")}
+                  value={payoutOrder === "SEQUENTIAL" ? t("groups.sequential") : t("groups.random")}
+                />
+              </View>
               {status === "success" && createdId ? (
                 <View style={styles.copyWrap}>
                   <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupId")}</Text>
@@ -329,28 +293,26 @@ export function CreateIqubForm({ onDone }: Props) {
                   />
                 </View>
               ) : null}
-            </View>
+            </>
           )}
-        </ScrollView>
+        </DeckShell>
 
-        {step !== 5 && (
-          <View style={styles.footer}>
-            <StatusButton
-              status={step === reviewStep ? status : "idle"}
-              disabled={isPending}
-              successLabel={t("common.done")}
-              errorLabel={t("groups.retry")}
-              onPress={handleNext}
-              style={styles.cta}
-            >
-              {step === reviewStep
-                ? status === "success"
-                  ? t("common.done")
-                  : t("groups.createIqub")
-                : t("groups.continue")}
-            </StatusButton>
-          </View>
-        )}
+        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) + 16 }]}>
+          <StatusButton
+            status={step === reviewStep ? status : "idle"}
+            disabled={isPending}
+            successLabel={t("common.done")}
+            errorLabel={t("groups.retry")}
+            onPress={handleNext}
+            style={styles.cta}
+          >
+            {step === reviewStep
+              ? status === "success"
+                ? t("common.done")
+                : t("groups.createIqub")
+              : t("groups.continue")}
+          </StatusButton>
+        </View>
       </View>
     </ConfettiBurst>
   );
@@ -358,24 +320,14 @@ export function CreateIqubForm({ onDone }: Props) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  header: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 20, paddingVertical: 12 },
+  backRow: { paddingHorizontal: 20, paddingBottom: 4 },
   backBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: "center", justifyContent: "center" },
-  dots: { flex: 1, flexDirection: "row", gap: 6, justifyContent: "center" },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  stepText: { fontSize: 12, fontWeight: "700" },
-  content: { paddingHorizontal: 20, paddingBottom: TAB_BAR_CLEARANCE, gap: 14 },
-  stepWrap: { gap: 14 },
-  title: { fontSize: 24, fontWeight: "800", letterSpacing: -0.4 },
-  sub: { fontSize: 14.5, lineHeight: 21 },
   label: { fontSize: 13, fontWeight: "700" },
   input: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 16, minHeight: 56, fontSize: 16 },
-  hint: { fontSize: 13, lineHeight: 18 },
-  reviewHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 8 },
+  moneyText: { fontSize: 32 },
+  reviewHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   reviewName: { flex: 1, fontSize: 18, fontWeight: "800" },
-  reviewRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 9, gap: 16 },
-  reviewLabel: { fontSize: 13.5 },
-  reviewValue: { fontSize: 14, fontWeight: "800" },
   copyWrap: { gap: 8 },
-  footer: { paddingHorizontal: 20, paddingBottom: 20, alignItems: "center" },
+  footer: { paddingHorizontal: 20, paddingTop: 4, alignItems: "center" },
   cta: { alignSelf: "center" },
 });

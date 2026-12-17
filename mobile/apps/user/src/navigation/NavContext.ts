@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 
-export type SubScreen = "send-money" | "pay-bills" | "merchant" | "notifications";
+export type SubScreen = "pay-bills" | "notifications";
 
 export interface NavContextType {
   push: (screen: SubScreen) => void;

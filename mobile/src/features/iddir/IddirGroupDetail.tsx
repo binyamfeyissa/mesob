@@ -1,9 +1,14 @@
 /**
- * Iddir group detail — Kinetik Phase 2.
- * ParallaxHeader, SegmentBar overview/claims/members, Timeline claims,
- * MonthCalendar claim dates, MorphSheet premium (MoneyField -> summary ->
- * PIN -> status -> confetti). Queries/mutations/payloads preserved.
- * Premium amount is fixed by the group (payload: {period, idempotency_key}).
+ * Iddir group detail — reimagination.
+ * Single back row, ParallaxHeader over a dark hero (no blue band), Donut of
+ * premium vs benefit, Pay Premium / File Claim actions in the layout,
+ * SegmentBar overview/claims/members, Timeline claims, MonthCalendar claim
+ * dates, AvatarStack members, group-code CopyChip, MorphSheet premium
+ * (MoneyField summary -> PIN -> StatusButton -> Confetti) and MorphSheet
+ * claim. No balance card, no progress bar, no duplicate titles.
+ * Queries/mutations/payloads preserved. Premium amount is fixed by the
+ * group (payload: {period, idempotency_key}); the API sends no premium
+ * due date, so no countdown is invented.
  */
 import { useState } from "react";
 import { Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
@@ -12,7 +17,7 @@ import * as Clipboard from "expo-clipboard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
-  Add01Icon, ArrowLeft01Icon, Calendar03Icon, Coins01Icon, Delete01Icon,
+  Add01Icon, ArrowLeft01Icon, Calendar03Icon, Delete01Icon,
   File01Icon, Share01Icon, Shield01Icon, UserGroupIcon, Wallet02Icon,
 } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
@@ -23,6 +28,7 @@ import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { AvatarStack } from "../../components/kinetik/avatar-stack";
 import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
 import { CopyChip } from "../../components/kinetik/copy-chip";
+import { DonutChart } from "../../components/kinetik/donut-chart";
 import { EmptyState } from "../../components/kinetik/empty-state";
 import { MoneyField } from "../../components/kinetik/money-field";
 import { MonthCalendar } from "../../components/kinetik/month-calendar";
@@ -36,8 +42,8 @@ import { StatusButton, type ButtonStatus } from "../../components/kinetik/status
 import { SwipeRow } from "../../components/kinetik/swipe-row";
 import { Timeline } from "../../components/kinetik/timeline";
 import {
-  Avatar, Card, Header, MesobRow, PhoneField, PinDots, PinPad, SectionTitle,
-  StatusPill, TAB_BAR_CLEARANCE, formatETB, isValidEthiopianMobile, toMsisdn, useToast,
+  Avatar, Card, MesobRow, PhoneField, PinDots, PinPad, SectionTitle,
+  StatusPill, formatETB, isValidEthiopianMobile, toMsisdn, useToast,
 } from "../../components/mesob";
 import { useT } from "../../i18n";
 import { FileClaimForm } from "./FileClaimForm";
@@ -314,7 +320,8 @@ export function IddirGroupDetail({ group, onBack }: Props) {
               value={group.premium_minor ?? 0}
               onChangeValue={() => {}}
               label={t("groups.premium")}
-              currency="ETB"
+              currency="ETB "
+              textStyle={styles.moneyText}
             />
             <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.amountFixed")}</Text>
             <Card>
@@ -371,47 +378,25 @@ export function IddirGroupDetail({ group, onBack }: Props) {
     </ConfettiBurst>
   );
 
-  if (filingClaim) {
-    return (
-      <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top + 12 }]}>
-        <View style={styles.headPad}>
-          <Header title={t("groups.fileClaim")} onBack={() => setFilingClaim(false)} />
-        </View>
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <Card>
-            <View style={styles.claimIntro}>
-              <View style={[styles.iconWrap, { backgroundColor: colors.azureSoft }]}>
-                <HugeiconsIcon icon={File01Icon} size={22} color={colors.azure} strokeWidth={1.7} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.cardTitle, { color: colors.text }]}>{t("groups.claimIntroTitle")}</Text>
-                <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.claimIntroText")}</Text>
-              </View>
-            </View>
-          </Card>
-          <Card>
-            <FileClaimForm
-              groupId={group.group_id}
-              onFiled={(claimId) => {
-                setFilingClaim(false);
-                refetchClaims();
-                setActiveTab("claims");
-                toast.show({
-                  title: t("groups.claimFiled"),
-                  description: t("groups.claimFiledText", { id: claimId.slice(-8) }),
-                  tone: "success",
-                });
-              }}
-            />
-          </Card>
-        </ScrollView>
-      </View>
-    );
-  }
+  const claimSheet = (
+    <ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
+      <Text style={[styles.sheetTitle, { color: colors.text }]}>{t("groups.claimIntroTitle")}</Text>
+      <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.claimIntroText")}</Text>
+      <FileClaimForm
+        groupId={group.group_id}
+        onFiled={(claimId) => {
+          setFilingClaim(false);
+          refetchClaims();
+          setActiveTab("claims");
+          toast.show({
+            title: t("groups.claimFiled"),
+            description: t("groups.claimFiledText", { id: claimId.slice(-8) }),
+            tone: "success",
+          });
+        }}
+      />
+    </ScrollView>
+  );
 
   return (
     <MorphSheet
@@ -421,410 +406,423 @@ export function IddirGroupDetail({ group, onBack }: Props) {
       snapPoints={[0.62, 0.94]}
       accessibilityLabel={t("groups.payPremium")}
     >
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
-        <ParallaxHeader
-          title={group.name}
-          subtitle={group.description || t("groups.communityProtection")}
-          headerHeight={210}
-          header={
-            <View style={[styles.heroArt, { backgroundColor: colors.azureSoft }]}>
-              <HugeiconsIcon icon={Shield01Icon} size={72} color={colors.azure} strokeWidth={1.2} />
-            </View>
-          }
-          contentContainerStyle={styles.content}
-        >
-          <Card>
-            <View style={styles.balanceRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.benefitPayout")}</Text>
-                <Text style={[styles.balance, { color: colors.text }]}>{benefitText}</Text>
+      <MorphSheet
+        open={filingClaim}
+        onOpenChange={setFilingClaim}
+        sheet={claimSheet}
+        snapPoints={[0.72, 0.94]}
+        accessibilityLabel={t("groups.fileClaim")}
+      >
+        <View style={{ flex: 1, backgroundColor: colors.background }}>
+          <View style={[styles.backRow, { paddingTop: insets.top + 10 }]}>
+            <Pressable
+              onPress={onBack}
+              accessibilityRole="button"
+              accessibilityLabel={t("groups.back")}
+              style={[styles.backBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
+              <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
+            </Pressable>
+            {people.length > 0 && <AvatarStack people={people} max={5} size={34} />}
+          </View>
+
+          <ParallaxHeader
+            title={group.name}
+            subtitle={group.description || t("groups.communityProtection")}
+            headerHeight={168}
+            topInset={0}
+            header={
+              <View style={[styles.heroArt, { backgroundColor: colors.surface }]}>
+                <View style={[styles.heroRing, { borderColor: colors.azure }]}>
+                  <HugeiconsIcon icon={Shield01Icon} size={44} color={colors.warning} strokeWidth={1.4} />
+                </View>
               </View>
-              {people.length > 0 ? (
-                <AvatarStack people={people} max={4} size={32} />
-              ) : (
+            }
+            contentContainerStyle={styles.content}
+          >
+            <Card>
+              <View style={styles.donutWrap}>
+                <DonutChart
+                  accessibilityLabel={t("groups.benefitPayout")}
+                  centerLabel={t("groups.benefitPayout")}
+                  size={176}
+                  thickness={17}
+                  formatValue={(v) => `ETB ${formatETB(v, 0)}`}
+                  data={[
+                    { label: t("groups.premium"), value: Number(group.premium_minor) || 0, color: colors.azure },
+                    { label: t("groups.benefit"), value: Number(group.benefit_minor) || 0, color: colors.warning },
+                  ]}
+                />
+              </View>
+              <View style={styles.pillRow}>
                 <StatusPill label={coverageLabel} tone={coverageTone as any} />
-              )}
-            </View>
-            <View style={[styles.divider, { backgroundColor: colors.border }]} />
-            <View style={styles.metricsRow}>
-              <View style={styles.metric}>
-                <HugeiconsIcon icon={Coins01Icon} size={16} color={colors.azure} strokeWidth={1.7} />
-                <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.contribution")}</Text>
-                <Text style={[styles.metricValue, { color: colors.text }]}>{premiumText}</Text>
-              </View>
-              <View style={styles.metric}>
-                <HugeiconsIcon icon={Calendar03Icon} size={16} color={colors.azure} strokeWidth={1.7} />
-                <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.frequency")}</Text>
-                <Text style={[styles.metricValue, { color: colors.text }]}>{freqLabel}</Text>
-              </View>
-              <View style={styles.metric}>
-                <HugeiconsIcon icon={UserGroupIcon} size={16} color={colors.azure} strokeWidth={1.7} />
-                <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.members")}</Text>
-                <Text style={[styles.metricValue, { color: colors.text }]}>
-                  {members.length || group.total_members || "—"}
+                <Text style={[styles.note, { color: colors.textMuted }]}>
+                  {freqLabel} · {members.length || group.total_members || "—"} {t("groups.members")}
                 </Text>
               </View>
-            </View>
+              <View style={styles.copyWrap}>
+                <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupCode")}</Text>
+                <CopyChip
+                  value={group.group_id}
+                  label={t("groups.copy")}
+                  onCopy={async (v) => {
+                    await Clipboard.setStringAsync(v);
+                    toast.show({ title: t("groups.copied"), tone: "success" });
+                  }}
+                />
+              </View>
+            </Card>
+
             <View style={styles.actionsRow}>
               {isMember && (
                 <Pressable
                   onPress={openPayPremium}
                   disabled={payingPremium}
                   accessibilityRole="button"
-                  style={[styles.primaryBtn, { backgroundColor: colors.ember }]}
+                  style={({ pressed }) => [
+                    styles.actionTile,
+                    { backgroundColor: colors.azure, opacity: pressed ? 0.88 : 1 },
+                  ]}
                 >
-                  <HugeiconsIcon icon={Wallet02Icon} size={16} color={colors.onEmber} strokeWidth={1.8} />
-                  <Text style={[styles.primaryText, { color: colors.onEmber }]}>{t("groups.payPremium")}</Text>
+                  <HugeiconsIcon icon={Wallet02Icon} size={20} color={colors.onAzure} strokeWidth={1.8} />
+                  <Text style={[styles.actionLabel, { color: colors.onAzure }]}>{t("groups.payPremium")}</Text>
+                  <Text style={[styles.actionSub, { color: colors.onAzure }]}>{premiumText}</Text>
                 </Pressable>
               )}
               <Pressable
                 onPress={() => setFilingClaim(true)}
                 accessibilityRole="button"
-                style={[styles.secondaryBtn, { backgroundColor: colors.surfaceSunken, borderColor: colors.border }]}
+                style={({ pressed }) => [
+                  styles.actionTile,
+                  { backgroundColor: colors.warning, opacity: pressed ? 0.88 : 1 },
+                ]}
               >
-                <HugeiconsIcon icon={File01Icon} size={16} color={colors.azure} strokeWidth={1.8} />
-                <Text style={[styles.secondaryText, { color: colors.text }]}>{t("groups.fileClaim")}</Text>
+                <HugeiconsIcon icon={File01Icon} size={20} color="#1A1200" strokeWidth={1.8} />
+                <Text style={[styles.actionLabel, { color: "#1A1200" }]}>{t("groups.fileClaim")}</Text>
+                <Text style={[styles.actionSub, { color: "#1A1200" }]}>{benefitText}</Text>
               </Pressable>
             </View>
-            <View style={styles.copyWrap}>
-              <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupCode")}</Text>
-              <CopyChip
-                value={group.group_id}
-                label={t("groups.copy")}
-                onCopy={async (v) => {
-                  await Clipboard.setStringAsync(v);
-                  toast.show({ title: t("groups.copied"), tone: "success" });
-                }}
+
+            {(isAgent || isLeader) && (
+              <Card>
+                <Text style={[styles.hubTitle, { color: colors.warning }]}>
+                  {isAgent ? t("groups.facilitatorHub") : t("groups.managementHub")}
+                </Text>
+                <View style={styles.pillRow}>
+                  <StatusPill label={t("groups.activeCount", { count: group.total_members || members.length || 0 })} tone="success" />
+                  <StatusPill label={t("groups.claimsTotal", { count: claims.length })} tone="neutral" />
+                  <StatusPill label={coverageLabel} tone={coverageTone as any} />
+                </View>
+                <View style={styles.actionsRow}>
+                  <Pressable
+                    onPress={() => setInviteVisible(true)}
+                    accessibilityRole="button"
+                    style={[styles.secondaryBtn, { backgroundColor: colors.surfaceSunken, borderColor: colors.border }]}
+                  >
+                    <HugeiconsIcon icon={Add01Icon} size={16} color={colors.azure} strokeWidth={1.8} />
+                    <Text style={[styles.secondaryText, { color: colors.text }]}>{t("groups.enrollMember")}</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={handleInviteLink}
+                    accessibilityRole="button"
+                    style={[styles.secondaryBtn, { backgroundColor: colors.surfaceSunken, borderColor: colors.border }]}
+                  >
+                    <HugeiconsIcon icon={Share01Icon} size={16} color={colors.azure} strokeWidth={1.8} />
+                    <Text style={[styles.secondaryText, { color: colors.text }]}>{t("groups.share")}</Text>
+                  </Pressable>
+                </View>
+              </Card>
+            )}
+
+            <SegmentBar
+              label={t("groups.overview")}
+              value={activeTab}
+              onChange={(v) => setActiveTab(v as DetailTab)}
+              options={[
+                { value: "overview", label: t("groups.overview") },
+                { value: "claims", label: t("groups.claimsCount", { count: claims.length }) },
+                {
+                  value: "members",
+                  label: t("groups.membersCount", {
+                    count: members.length || group.total_members || 0,
+                  }),
+                },
+              ]}
+            />
+
+            {activeTab === "overview" && (
+              <>
+                <NoticeBar messages={[{ text: `${coverageLabel} — ${coverageText}` }]} />
+                <SectionTitle title={t("groups.contributionRules")} />
+                <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.regularContrib")}</Text>
+                <MesobRow icon={Wallet02Icon} title={t("groups.amount")} subtitle={t("groups.requiredContrib")} trailing={<Text style={[styles.rowValue, { color: colors.text }]}>{premiumText}</Text>} />
+                <MesobRow icon={Calendar03Icon} title={t("groups.frequency")} subtitle={t("groups.paymentSchedule")} trailing={<Text style={[styles.rowValue, { color: colors.text }]}>{freqLabel}</Text>} />
+                <MesobRow icon={Calendar03Icon} title={t("groups.currentPeriod")} subtitle={t("groups.premiumPeriod")} trailing={<Text style={[styles.rowValue, { color: colors.text }]}>{currentPeriod()}</Text>} />
+                <SectionTitle title={t("groups.benefitRules")} />
+                <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.coverageProvides")}</Text>
+                <MesobRow icon={Shield01Icon} title={t("groups.maxPayout")} subtitle={t("groups.maxBenefit")} trailing={<Text style={[styles.rowValue, { color: colors.text }]}>{benefitText}</Text>} />
+                <MesobRow
+                  icon={Shield01Icon}
+                  title={t("groups.requirement")}
+                  subtitle={t("groups.requiredCoverage")}
+                  trailing={<StatusPill label={t("groups.activeCoverage")} tone="success" />}
+                />
+                {claimDates.length > 0 && (
+                  <>
+                    <SectionTitle title={t("groups.schedule")} />
+                    <Card>
+                      <MonthCalendar
+                        value={selectedDate ?? claimDates[0]!}
+                        onChange={setSelectedDate}
+                        initialMonth={claimDates[0]!}
+                        marked={claimDates}
+                      />
+                    </Card>
+                  </>
+                )}
+              </>
+            )}
+
+            {activeTab === "claims" && (
+              <>
+                <SectionTitle title={t("groups.claimsHistory")} />
+                <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.claimsTrack")}</Text>
+                {claimsLoading ? (
+                  <SkeletonGroup accessibilityLabel={t("common.loading")}>
+                    <View style={styles.skeletons}>
+                      {[0, 1, 2].map((i) => (
+                        <Skeleton key={i} height={64} radius={18} />
+                      ))}
+                    </View>
+                  </SkeletonGroup>
+                ) : claims.length === 0 ? (
+                  <EmptyState
+                    title={t("groups.noClaims")}
+                    description={t("groups.noClaimsText")}
+                    icon={<HugeiconsIcon icon={File01Icon} size={22} color={colors.warning} strokeWidth={1.7} />}
+                    action={{ label: t("groups.fileClaim"), onPress: () => setFilingClaim(true) }}
+                  />
+                ) : (
+                  <>
+                    <Card>
+                      <Timeline
+                        events={claims.map((claim) => ({
+                          key: claim.id,
+                          title: `${claimTypeLabel(claim.type)} · ${claimLabel(claim.status)}`,
+                          time: new Date(claim.created_at).toLocaleDateString("en-US", {
+                            month: "short", day: "numeric", year: "numeric",
+                          }),
+                          description:
+                            (claim.settled_minor ?? 0) > 0
+                              ? `+ETB ${formatETB(claim.settled_minor, 0)}`
+                              : undefined,
+                          state:
+                            claim.status === "SETTLED" || claim.status === "REJECTED"
+                              ? ("done" as const)
+                              : ("current" as const),
+                        }))}
+                      />
+                    </Card>
+                    {claims.map((claim) => (
+                      <MesobRow
+                        key={claim.id}
+                        icon={File01Icon}
+                        title={claimTypeLabel(claim.type)}
+                        subtitle={new Date(claim.created_at).toLocaleDateString("en-US", {
+                          month: "short", day: "numeric", year: "numeric",
+                        })}
+                        trailing={
+                          <View style={styles.claimRight}>
+                            {(claim.settled_minor ?? 0) > 0 && (
+                              <Text style={[styles.rowValue, { color: colors.success }]}>
+                                +ETB {formatETB(claim.settled_minor, 0)}
+                              </Text>
+                            )}
+                            <StatusPill label={claimLabel(claim.status)} tone={claimTone(claim.status) as any} />
+                          </View>
+                        }
+                      />
+                    ))}
+                  </>
+                )}
+              </>
+            )}
+
+            {activeTab === "members" && (
+              <>
+                <SectionTitle
+                  title={t("groups.members")}
+                  actionLabel={isAgent ? t("groups.enrollMember") : undefined}
+                  onAction={isAgent ? () => setInviteVisible(true) : undefined}
+                />
+                <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.membersProtected")}</Text>
+                {membersLoading ? (
+                  <SkeletonGroup accessibilityLabel={t("common.loading")}>
+                    <View style={styles.skeletons}>
+                      {[0, 1, 2].map((i) => (
+                        <Skeleton key={i} height={64} radius={18} />
+                      ))}
+                    </View>
+                  </SkeletonGroup>
+                ) : members.length === 0 ? (
+                  <EmptyState
+                    title={t("groups.noMembers")}
+                    description={t("groups.noMembersIddirText")}
+                    icon={<HugeiconsIcon icon={UserGroupIcon} size={22} color={colors.warning} strokeWidth={1.7} />}
+                    action={
+                      isAgent || isLeader
+                        ? { label: t("groups.enrollMember"), onPress: () => setInviteVisible(true) }
+                        : undefined
+                    }
+                  />
+                ) : (
+                  members.map((member, index) => {
+                    const isMe = member.user_id === user?.userId;
+                    const label =
+                      member.name || member.msisdn || t("groups.memberN", { n: index + 1 });
+                    const row = (
+                      <View
+                        style={[
+                          styles.memberRow,
+                          {
+                            backgroundColor: colors.surface,
+                            borderColor: isMe ? colors.azure : colors.border,
+                          },
+                        ]}
+                      >
+                        <Avatar name={label} size={40} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.memberName, { color: colors.text }]} numberOfLines={1}>
+                            {label}
+                            {isMe ? ` (${t("groups.you")})` : ""}
+                          </Text>
+                          <Text style={[styles.note, { color: colors.textMuted }]}>
+                            {member.msisdn || t("groups.activeMember")}
+                          </Text>
+                        </View>
+                        {member.coverage_status && (
+                          <StatusPill
+                            label={
+                              member.coverage_status === "ACTIVE" ? t("groups.active")
+                              : member.coverage_status === "PAYMENT_DUE" ? t("groups.paymentDue")
+                              : member.coverage_status === "LAPSED" ? t("groups.lapsed")
+                              : member.coverage_status
+                            }
+                            tone={
+                              member.coverage_status === "ACTIVE" ? "success"
+                              : member.coverage_status === "PAYMENT_DUE" ? "warning"
+                              : member.coverage_status === "LAPSED" ? "danger"
+                              : "neutral"
+                            }
+                          />
+                        )}
+                      </View>
+                    );
+                    return isLeader && !isMe ? (
+                      <SwipeRow
+                        key={member.user_id || index}
+                        accessibilityLabel={label}
+                        trailing={[
+                          {
+                            key: "remove",
+                            label: t("groups.remove"),
+                            tone: "danger",
+                            icon: (c) => <HugeiconsIcon icon={Delete01Icon} size={18} color={c} />,
+                            onPress: () => setRemoveTarget({ id: member.user_id, label }),
+                          },
+                        ]}
+                      >
+                        {row}
+                      </SwipeRow>
+                    ) : (
+                      <View key={member.user_id || index}>{row}</View>
+                    );
+                  })
+                )}
+              </>
+            )}
+          </ParallaxHeader>
+
+          <PopDialog
+            visible={inviteVisible}
+            onClose={() => !addMemberMutation.isPending && setInviteVisible(false)}
+            title={t("groups.enrollMember")}
+            message={t("groups.enrollSub")}
+            actions={[
+              { label: t("common.cancel"), onPress: () => setInviteVisible(false) },
+              { label: t("groups.enroll"), tone: "primary", onPress: handleAddMemberSubmit },
+            ]}
+          >
+            <View style={styles.dialogBody}>
+              <PhoneField
+                label={t("groups.phoneNumber")}
+                value={invitePhone}
+                onChangeText={setInvitePhone}
+                autoFocus
               />
+              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.enrollHint")}</Text>
             </View>
-          </Card>
+          </PopDialog>
 
-          {(isAgent || isLeader) && (
-            <Card>
-              <Text style={[styles.hubTitle, { color: colors.azure }]}>
-                {isAgent ? t("groups.facilitatorHub") : t("groups.managementHub")}
-              </Text>
-              <View style={styles.pillRow}>
-                <StatusPill label={t("groups.activeCount", { count: group.total_members || members.length || 0 })} tone="success" />
-                <StatusPill label={t("groups.claimsTotal", { count: claims.length })} tone="neutral" />
-                <StatusPill label={coverageLabel} tone={coverageTone as any} />
-              </View>
-              <View style={styles.actionsRow}>
-                <Pressable
-                  onPress={() => setInviteVisible(true)}
-                  accessibilityRole="button"
-                  style={[styles.primaryBtn, { backgroundColor: colors.ember }]}
-                >
-                  <HugeiconsIcon icon={Add01Icon} size={16} color={colors.onEmber} strokeWidth={1.8} />
-                  <Text style={[styles.primaryText, { color: colors.onEmber }]}>{t("groups.enrollMember")}</Text>
-                </Pressable>
-                <Pressable
-                  onPress={handleInviteLink}
-                  accessibilityRole="button"
-                  style={[styles.secondaryBtn, { backgroundColor: colors.surfaceSunken, borderColor: colors.border }]}
-                >
-                  <HugeiconsIcon icon={Share01Icon} size={16} color={colors.azure} strokeWidth={1.8} />
-                  <Text style={[styles.secondaryText, { color: colors.text }]}>{t("groups.share")}</Text>
-                </Pressable>
-              </View>
-            </Card>
-          )}
-
-          <SegmentBar
-            label={t("groups.overview")}
-            value={activeTab}
-            onChange={(v) => setActiveTab(v as DetailTab)}
-            options={[
-              { value: "overview", label: t("groups.overview") },
-              { value: "claims", label: t("groups.claimsCount", { count: claims.length }) },
+          <PopDialog
+            visible={removeTarget !== null}
+            onClose={() => setRemoveTarget(null)}
+            title={t("groups.removeMember")}
+            message={
+              removeTarget ? t("groups.removeConfirmGroup", { name: removeTarget.label }) : undefined
+            }
+            actions={[
+              { label: t("common.cancel"), onPress: () => setRemoveTarget(null) },
               {
-                value: "members",
-                label: t("groups.membersCount", {
-                  count: members.length || group.total_members || 0,
-                }),
+                label: t("groups.remove"),
+                tone: "danger",
+                onPress: () => removeTarget && removeMemberMutation.mutate(removeTarget.id),
               },
             ]}
           />
-
-          {activeTab === "overview" && (
-            <>
-              <NoticeBar messages={[{ text: `${coverageLabel} — ${coverageText}` }]} />
-              <SectionTitle title={t("groups.contributionRules")} />
-              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.regularContrib")}</Text>
-              <MesobRow icon={Wallet02Icon} title={t("groups.amount")} subtitle={t("groups.requiredContrib")} trailing={<Text style={[styles.rowValue, { color: colors.text }]}>{premiumText}</Text>} />
-              <MesobRow icon={Calendar03Icon} title={t("groups.frequency")} subtitle={t("groups.paymentSchedule")} trailing={<Text style={[styles.rowValue, { color: colors.text }]}>{freqLabel}</Text>} />
-              <MesobRow icon={Calendar03Icon} title={t("groups.currentPeriod")} subtitle={t("groups.premiumPeriod")} trailing={<Text style={[styles.rowValue, { color: colors.text }]}>{currentPeriod()}</Text>} />
-              <SectionTitle title={t("groups.benefitRules")} />
-              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.coverageProvides")}</Text>
-              <MesobRow icon={Shield01Icon} title={t("groups.maxPayout")} subtitle={t("groups.maxBenefit")} trailing={<Text style={[styles.rowValue, { color: colors.text }]}>{benefitText}</Text>} />
-              <MesobRow
-                icon={Shield01Icon}
-                title={t("groups.requirement")}
-                subtitle={t("groups.requiredCoverage")}
-                trailing={<StatusPill label={t("groups.activeCoverage")} tone="success" />}
-              />
-              {claimDates.length > 0 && (
-                <>
-                  <SectionTitle title={t("groups.schedule")} />
-                  <Card>
-                    <MonthCalendar
-                      value={selectedDate ?? claimDates[0]!}
-                      onChange={setSelectedDate}
-                      initialMonth={claimDates[0]!}
-                      marked={claimDates}
-                    />
-                  </Card>
-                </>
-              )}
-            </>
-          )}
-
-          {activeTab === "claims" && (
-            <>
-              <SectionTitle title={t("groups.claimsHistory")} />
-              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.claimsTrack")}</Text>
-              {claimsLoading ? (
-                <SkeletonGroup accessibilityLabel={t("common.loading")}>
-                  <View style={styles.skeletons}>
-                    {[0, 1, 2].map((i) => (
-                      <Skeleton key={i} height={64} radius={18} />
-                    ))}
-                  </View>
-                </SkeletonGroup>
-              ) : claims.length === 0 ? (
-                <EmptyState
-                  title={t("groups.noClaims")}
-                  description={t("groups.noClaimsText")}
-                  icon={<HugeiconsIcon icon={File01Icon} size={22} color={colors.azure} strokeWidth={1.7} />}
-                  action={{ label: t("groups.fileClaim"), onPress: () => setFilingClaim(true) }}
-                />
-              ) : (
-                <>
-                  <Card>
-                    <Timeline
-                      events={claims.map((claim) => ({
-                        key: claim.id,
-                        title: `${claimTypeLabel(claim.type)} · ${claimLabel(claim.status)}`,
-                        time: new Date(claim.created_at).toLocaleDateString("en-US", {
-                          month: "short", day: "numeric", year: "numeric",
-                        }),
-                        description:
-                          (claim.settled_minor ?? 0) > 0
-                            ? `+ETB ${formatETB(claim.settled_minor, 0)}`
-                            : undefined,
-                        state:
-                          claim.status === "SETTLED" || claim.status === "REJECTED"
-                            ? ("done" as const)
-                            : ("current" as const),
-                      }))}
-                    />
-                  </Card>
-                  {claims.map((claim) => (
-                    <MesobRow
-                      key={claim.id}
-                      icon={File01Icon}
-                      title={claimTypeLabel(claim.type)}
-                      subtitle={new Date(claim.created_at).toLocaleDateString("en-US", {
-                        month: "short", day: "numeric", year: "numeric",
-                      })}
-                      trailing={
-                        <View style={styles.claimRight}>
-                          {(claim.settled_minor ?? 0) > 0 && (
-                            <Text style={[styles.rowValue, { color: colors.success }]}>
-                              +ETB {formatETB(claim.settled_minor, 0)}
-                            </Text>
-                          )}
-                          <StatusPill label={claimLabel(claim.status)} tone={claimTone(claim.status) as any} />
-                        </View>
-                      }
-                    />
-                  ))}
-                </>
-              )}
-            </>
-          )}
-
-          {activeTab === "members" && (
-            <>
-              <SectionTitle
-                title={t("groups.members")}
-                actionLabel={isAgent ? t("groups.enrollMember") : undefined}
-                onAction={isAgent ? () => setInviteVisible(true) : undefined}
-              />
-              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.membersProtected")}</Text>
-              {membersLoading ? (
-                <SkeletonGroup accessibilityLabel={t("common.loading")}>
-                  <View style={styles.skeletons}>
-                    {[0, 1, 2].map((i) => (
-                      <Skeleton key={i} height={64} radius={18} />
-                    ))}
-                  </View>
-                </SkeletonGroup>
-              ) : members.length === 0 ? (
-                <EmptyState
-                  title={t("groups.noMembers")}
-                  description={t("groups.noMembersIddirText")}
-                  icon={<HugeiconsIcon icon={UserGroupIcon} size={22} color={colors.azure} strokeWidth={1.7} />}
-                  action={
-                    isAgent || isLeader
-                      ? { label: t("groups.enrollMember"), onPress: () => setInviteVisible(true) }
-                      : undefined
-                  }
-                />
-              ) : (
-                members.map((member, index) => {
-                  const isMe = member.user_id === user?.userId;
-                  const label =
-                    member.name || member.msisdn || t("groups.memberN", { n: index + 1 });
-                  const row = (
-                    <View
-                      style={[
-                        styles.memberRow,
-                        {
-                          backgroundColor: colors.surface,
-                          borderColor: isMe ? colors.azure : colors.border,
-                        },
-                      ]}
-                    >
-                      <Avatar name={label} size={40} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.memberName, { color: colors.text }]} numberOfLines={1}>
-                          {label}
-                          {isMe ? ` (${t("groups.you")})` : ""}
-                        </Text>
-                        <Text style={[styles.note, { color: colors.textMuted }]}>
-                          {member.msisdn || t("groups.activeMember")}
-                        </Text>
-                      </View>
-                      {member.coverage_status && (
-                        <StatusPill
-                          label={
-                            member.coverage_status === "ACTIVE" ? t("groups.active")
-                            : member.coverage_status === "PAYMENT_DUE" ? t("groups.paymentDue")
-                            : member.coverage_status === "LAPSED" ? t("groups.lapsed")
-                            : member.coverage_status
-                          }
-                          tone={
-                            member.coverage_status === "ACTIVE" ? "success"
-                            : member.coverage_status === "PAYMENT_DUE" ? "warning"
-                            : member.coverage_status === "LAPSED" ? "danger"
-                            : "neutral"
-                          }
-                        />
-                      )}
-                    </View>
-                  );
-                  return isLeader && !isMe ? (
-                    <SwipeRow
-                      key={member.user_id || index}
-                      accessibilityLabel={label}
-                      trailing={[
-                        {
-                          key: "remove",
-                          label: t("groups.remove"),
-                          tone: "danger",
-                          icon: (c) => <HugeiconsIcon icon={Delete01Icon} size={18} color={c} />,
-                          onPress: () => setRemoveTarget({ id: member.user_id, label }),
-                        },
-                      ]}
-                    >
-                      {row}
-                    </SwipeRow>
-                  ) : (
-                    <View key={member.user_id || index}>{row}</View>
-                  );
-                })
-              )}
-            </>
-          )}
-        </ParallaxHeader>
-
-        <Pressable
-          onPress={onBack}
-          accessibilityRole="button"
-          accessibilityLabel={t("groups.back")}
-          style={[
-            styles.backBtn,
-            { top: insets.top + 10, backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
-        </Pressable>
-
-        <PopDialog
-          visible={inviteVisible}
-          onClose={() => !addMemberMutation.isPending && setInviteVisible(false)}
-          title={t("groups.enrollMember")}
-          message={t("groups.enrollSub")}
-          actions={[
-            { label: t("common.cancel"), onPress: () => setInviteVisible(false) },
-            { label: t("groups.enroll"), tone: "primary", onPress: handleAddMemberSubmit },
-          ]}
-        >
-          <View style={styles.dialogBody}>
-            <PhoneField
-              label={t("groups.phoneNumber")}
-              value={invitePhone}
-              onChangeText={setInvitePhone}
-              autoFocus
-            />
-            <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.enrollHint")}</Text>
-          </View>
-        </PopDialog>
-
-        <PopDialog
-          visible={removeTarget !== null}
-          onClose={() => setRemoveTarget(null)}
-          title={t("groups.removeMember")}
-          message={
-            removeTarget ? t("groups.removeConfirmGroup", { name: removeTarget.label }) : undefined
-          }
-          actions={[
-            { label: t("common.cancel"), onPress: () => setRemoveTarget(null) },
-            {
-              label: t("groups.remove"),
-              tone: "danger",
-              onPress: () => removeTarget && removeMemberMutation.mutate(removeTarget.id),
-            },
-          ]}
-        />
-      </View>
+        </View>
+      </MorphSheet>
     </MorphSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
-  headPad: { paddingHorizontal: 20 },
-  heroArt: { flex: 1, alignItems: "center", justifyContent: "center" },
-  content: { paddingHorizontal: 20, paddingBottom: TAB_BAR_CLEARANCE + 60, gap: 12 },
-  backBtn: {
-    position: "absolute", left: 16, width: 44, height: 44, borderRadius: 22,
-    borderWidth: 1, alignItems: "center", justifyContent: "center", zIndex: 5,
+  backRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 20,
+    paddingBottom: 4,
   },
-  balanceRow: { flexDirection: "row", alignItems: "flex-start", gap: 14 },
+  backBtn: {
+    width: 44, height: 44, borderRadius: 22,
+    borderWidth: 1, alignItems: "center", justifyContent: "center",
+  },
+  heroArt: { flex: 1, alignItems: "flex-end", justifyContent: "center", paddingRight: 28 },
+  heroRing: {
+    width: 92, height: 92, borderRadius: 46, borderWidth: 2,
+    alignItems: "center", justifyContent: "center",
+  },
+  content: { paddingHorizontal: 20, paddingBottom: 128, gap: 12 },
+  donutWrap: { alignItems: "center" },
+  pillRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 12 },
   label: { fontSize: 12, fontWeight: "700" },
-  balance: { fontSize: 27, fontWeight: "800", letterSpacing: -0.5, marginTop: 3 },
   note: { fontSize: 12.5, lineHeight: 17 },
   center: { textAlign: "center" },
-  divider: { height: 1, marginVertical: 14 },
-  metricsRow: { flexDirection: "row", gap: 10 },
-  metric: { flex: 1, alignItems: "center", gap: 4 },
-  metricValue: { fontSize: 13.5, fontWeight: "800" },
-  actionsRow: { flexDirection: "row", gap: 10, marginTop: 14 },
-  primaryBtn: {
-    flex: 1, minHeight: 48, borderRadius: 14, flexDirection: "row",
-    alignItems: "center", justifyContent: "center", gap: 7,
+  copyWrap: { gap: 8, marginTop: 14 },
+  actionsRow: { flexDirection: "row", gap: 10 },
+  actionTile: {
+    flex: 1, minHeight: 86, borderRadius: 18, padding: 14,
+    justifyContent: "space-between", gap: 6,
   },
-  primaryText: { fontSize: 13, fontWeight: "800" },
+  actionLabel: { fontSize: 14, fontWeight: "800" },
+  actionSub: { fontSize: 12, fontWeight: "700", opacity: 0.85 },
+  hubTitle: { fontSize: 12, fontWeight: "800", letterSpacing: 0.8 },
   secondaryBtn: {
     flex: 1, minHeight: 48, borderRadius: 14, borderWidth: 1, flexDirection: "row",
     alignItems: "center", justifyContent: "center", gap: 7,
   },
   secondaryText: { fontSize: 13, fontWeight: "800" },
-  copyWrap: { gap: 8, marginTop: 14 },
-  hubTitle: { fontSize: 12, fontWeight: "800", letterSpacing: 0.8 },
-  pillRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },
   rowValue: { fontSize: 14, fontWeight: "800" },
   claimRight: { alignItems: "flex-end", gap: 5 },
   skeletons: { gap: 10 },
@@ -833,11 +831,9 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 10,
   },
   memberName: { fontSize: 15, fontWeight: "800" },
-  claimIntro: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
-  iconWrap: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" },
-  cardTitle: { fontSize: 16, fontWeight: "800", marginBottom: 3 },
-  sheetContent: { paddingHorizontal: 20, paddingBottom: 36, gap: 14 },
+  sheetContent: { paddingHorizontal: 20, paddingBottom: 40, gap: 14 },
   sheetTitle: { fontSize: 21, fontWeight: "800", letterSpacing: -0.3 },
+  moneyText: { fontSize: 32 },
   summaryRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 8, gap: 16 },
   summaryLabel: { fontSize: 13.5 },
   summaryValue: { fontSize: 14, fontWeight: "800" },

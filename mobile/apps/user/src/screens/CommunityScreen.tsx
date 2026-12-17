@@ -1,12 +1,16 @@
 /**
- * Groups (Community) — Kinetik Phase 2.
- * SegmentBar switches Iqub / Iddir lists; BloomMenu creates or joins.
- * Same internal views and props contracts as before.
+ * Groups — reimagination.
+ * One quiet head: title, simple Iqub/Iddir segment, and the three actions
+ * (Create Iqub / Create Iddir / Join with code) as tiles in the layout.
+ * No floating menu, no search/filter stack. Detail, create and join views
+ * own their single back button; this screen adds no second header.
+ * Internal routing preserved: list -> detail / create / join.
  */
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
+import type { IconSvgElement } from "@hugeicons/react-native";
 import { Login02Icon, Shield01Icon, UserGroupIcon } from "@hugeicons/core-free-icons";
 import { IqubGroupList } from "../../../../src/features/iqub/IqubGroupList";
 import { IddirDashboard } from "../../../../src/features/iddir/IddirDashboard";
@@ -18,8 +22,7 @@ import { JoinGroupForm } from "../../../../src/features/iqub/JoinGroupForm";
 import { useAuthStore } from "../../../../src/lib/authStore";
 import { useKinetikTheme } from "../../../../src/lib/kinetik/tokens/theme";
 import { SegmentBar } from "../../../../src/components/kinetik/segment-bar";
-import { BloomMenu } from "../../../../src/components/kinetik/bloom-menu";
-import { Header, TAB_BAR_CLEARANCE } from "../../../../src/components/mesob";
+import { WordCascade } from "../../../../src/components/kinetik/word-cascade";
 import { useT } from "../../../../src/i18n";
 
 type CommView =
@@ -43,38 +46,97 @@ export function CommunityScreen() {
   const isList = view.tag === "iqub-list" || view.tag === "iddir-list";
   const segment = view.tag === "iddir-list" ? "iddir" : "iqub";
 
-  const title =
-    view.tag === "create-iqub" ? t("groups.createIqub")
-    : view.tag === "create-iddir" ? t("groups.createIddir")
-    : view.tag === "join-iqub" ? t("groups.joinTitle")
-    : view.tag === "iqub-detail" || view.tag === "iddir-detail" ? view.group.name
-    : t("groups.title");
+  if (!isList) {
+    return (
+      <View style={[styles.root, { backgroundColor: colors.background }]}>
+        {view.tag === "create-iqub" && <CreateIqubForm onDone={goIqubList} />}
+        {view.tag === "create-iddir" && <CreateIddirForm onDone={goIddirList} />}
+        {view.tag === "join-iqub" && (
+          <JoinGroupForm groupId="" onJoined={goIqubList} onBack={goIqubList} />
+        )}
+        {view.tag === "iqub-detail" && (
+          <IqubGroupDetail group={view.group} currentUserId={user?.userId ?? ""} onBack={goIqubList} />
+        )}
+        {view.tag === "iddir-detail" && (
+          <IddirGroupDetail group={view.group} onBack={goIddirList} />
+        )}
+      </View>
+    );
+  }
 
-  const onBack = () => {
-    if (view.tag === "iddir-detail" || view.tag === "create-iddir") goIddirList();
-    else goIqubList();
-  };
+  const actions: { key: string; label: string; icon: IconSvgElement; gold?: boolean; onPress: () => void }[] = [
+    {
+      key: "create-iqub",
+      label: t("groups.createIqub"),
+      icon: UserGroupIcon,
+      onPress: () => setView({ tag: "create-iqub" }),
+    },
+    {
+      key: "create-iddir",
+      label: t("groups.createIddir"),
+      icon: Shield01Icon,
+      gold: true,
+      onPress: () => setView({ tag: "create-iddir" }),
+    },
+    {
+      key: "join",
+      label: t("groups.joinWithCode"),
+      icon: Login02Icon,
+      onPress: () => setView({ tag: "join-iqub" }),
+    },
+  ];
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top + 12 }]}>
+    <View
+      style={[
+        styles.root,
+        { backgroundColor: colors.background, paddingTop: insets.top + 14 },
+      ]}
+    >
       <View style={styles.head}>
-        {isList ? (
-          <>
-            <Text style={[styles.title, { color: colors.text }]}>{t("groups.title")}</Text>
-            <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.chooseSub")}</Text>
-            <SegmentBar
-              label={t("groups.choose")}
-              value={segment}
-              onChange={(v) => (v === "iddir" ? goIddirList() : goIqubList())}
-              options={[
-                { value: "iqub", label: t("groups.iqub") },
-                { value: "iddir", label: t("groups.iddir") },
+        <WordCascade
+          text={t("groups.title")}
+          style={[styles.title, { color: colors.text }]}
+        />
+        <SegmentBar
+          label={t("groups.choose")}
+          value={segment}
+          onChange={(v) => (v === "iddir" ? goIddirList() : goIqubList())}
+          options={[
+            { value: "iqub", label: t("groups.iqub") },
+            { value: "iddir", label: t("groups.iddir") },
+          ]}
+        />
+        <View style={styles.actions}>
+          {actions.map((a) => (
+            <Pressable
+              key={a.key}
+              onPress={a.onPress}
+              accessibilityRole="button"
+              accessibilityLabel={a.label}
+              style={({ pressed }) => [
+                styles.tile,
+                {
+                  backgroundColor: a.gold ? colors.warning : colors.azure,
+                  opacity: pressed ? 0.88 : 1,
+                },
               ]}
-            />
-          </>
-        ) : (
-          <Header title={title} onBack={onBack} />
-        )}
+            >
+              <HugeiconsIcon
+                icon={a.icon}
+                size={21}
+                color={a.gold ? "#1A1200" : colors.onAzure}
+                strokeWidth={1.9}
+              />
+              <Text
+                numberOfLines={2}
+                style={[styles.tileLabel, { color: a.gold ? "#1A1200" : colors.onAzure }]}
+              >
+                {a.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
       </View>
 
       <View style={{ flex: 1 }}>
@@ -88,54 +150,27 @@ export function CommunityScreen() {
         {view.tag === "iddir-list" && (
           <IddirDashboard
             onCreateIddir={() => setView({ tag: "create-iddir" })}
-            onSelectGroup={(groupId, groupName) =>
-              setView({ tag: "iddir-detail", group: { group_id: groupId, name: groupName } as IddirGroupData })
-            }
+            onSelectGroup={(group) => setView({ tag: "iddir-detail", group })}
           />
         )}
-        {view.tag === "create-iqub" && <CreateIqubForm onDone={goIqubList} />}
-        {view.tag === "create-iddir" && <CreateIddirForm onDone={goIddirList} />}
-        {view.tag === "join-iqub" && <JoinGroupForm groupId="" onJoined={goIqubList} />}
-        {view.tag === "iqub-detail" && (
-          <IqubGroupDetail group={view.group} currentUserId={user?.userId ?? ""} onBack={goIqubList} />
-        )}
-        {view.tag === "iddir-detail" && <IddirGroupDetail group={view.group} onBack={goIddirList} />}
       </View>
-
-      {isList && (
-        <BloomMenu
-          accessibilityLabel={t("groups.createIqub")}
-          style={[styles.bloom, { bottom: insets.bottom + TAB_BAR_CLEARANCE - 44 }]}
-          actions={[
-            {
-              key: "create-iqub",
-              label: t("groups.createIqub"),
-              icon: <HugeiconsIcon icon={UserGroupIcon} size={20} color={colors.azure} strokeWidth={1.8} />,
-              onPress: () => setView({ tag: "create-iqub" }),
-            },
-            {
-              key: "create-iddir",
-              label: t("groups.createIddir"),
-              icon: <HugeiconsIcon icon={Shield01Icon} size={20} color={colors.azure} strokeWidth={1.8} />,
-              onPress: () => setView({ tag: "create-iddir" }),
-            },
-            {
-              key: "join",
-              label: t("groups.joinWithCode"),
-              icon: <HugeiconsIcon icon={Login02Icon} size={20} color={colors.azure} strokeWidth={1.8} />,
-              onPress: () => setView({ tag: "join-iqub" }),
-            },
-          ]}
-        />
-      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  head: { paddingHorizontal: 20, gap: 10, paddingBottom: 8 },
-  title: { fontSize: 26, fontWeight: "800", letterSpacing: -0.5 },
-  sub: { fontSize: 13.5, lineHeight: 19 },
-  bloom: { position: "absolute", right: 16 },
+  head: { paddingHorizontal: 20, gap: 14, paddingBottom: 6 },
+  title: { fontSize: 30, fontWeight: "800", letterSpacing: -0.7 },
+  actions: { flexDirection: "row", gap: 10 },
+  tile: {
+    flex: 1,
+    minHeight: 74,
+    borderRadius: 18,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  tileLabel: { fontSize: 13, fontWeight: "800", lineHeight: 16 },
 });

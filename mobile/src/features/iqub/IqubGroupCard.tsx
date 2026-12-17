@@ -1,11 +1,10 @@
-/** Iqub group card — Kinetik Phase 2. Clean card, no gradient/balance-card. */
+/** Iqub group card — reimagination. AvatarStack, status, next date, amount. */
 import { useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowRight01Icon, Calendar03Icon, UserGroupIcon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon, UserGroupIcon } from "@hugeicons/core-free-icons";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { AvatarStack } from "../../components/kinetik/avatar-stack";
-import { Countdown } from "../../components/kinetik/countdown";
 import { StatusPill, formatETB } from "../../components/mesob";
 import { useT } from "../../i18n";
 
@@ -83,22 +82,21 @@ export function IqubGroupCard({ item, isLeader, onPress }: IqubGroupCardProps) {
             {isLeader ? ` · ${t("groups.leader")}` : ""}
           </Text>
         </View>
-        {people.length > 0 ? (
-          <AvatarStack people={people} max={4} size={30} />
-        ) : (
-          <StatusPill label={statusLabel} tone={isActive ? "success" : "neutral"} />
-        )}
+        <StatusPill label={statusLabel} tone={isActive ? "success" : "neutral"} />
         <HugeiconsIcon icon={ArrowRight01Icon} size={17} color={colors.textSubtle} strokeWidth={2} />
       </View>
+
+      {people.length > 0 && (
+        <View style={styles.peopleRow}>
+          <AvatarStack people={people} max={5} size={30} />
+        </View>
+      )}
 
       <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
       <View style={styles.bottomRow}>
         <View style={styles.block}>
-          <View style={styles.labelRow}>
-            <HugeiconsIcon icon={Calendar03Icon} size={13} color={colors.textSubtle} strokeWidth={1.7} />
-            <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.nextCollection")}</Text>
-          </View>
+          <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.nextCollection")}</Text>
           <Text numberOfLines={1} style={[styles.value, { color: colors.text }]}>
             {dueValid
               ? dueDate!.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
@@ -113,41 +111,24 @@ export function IqubGroupCard({ item, isLeader, onPress }: IqubGroupCardProps) {
           </Text>
         </View>
       </View>
-
-      {dueValid && dueDate!.getTime() > Date.now() && (
-        <View style={styles.countdown}>
-          <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.nextDue")}</Text>
-          <Countdown
-            to={dueDate!}
-            labels={{
-              days: t("countdown.days"),
-              hours: t("countdown.hours"),
-              minutes: t("countdown.minutes"),
-              seconds: t("countdown.seconds"),
-            }}
-            liveLabel={t("countdown.dueNow")}
-          />
-        </View>
-      )}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 20, borderWidth: 1, padding: 16, marginBottom: 14 },
+  card: { borderRadius: 20, borderWidth: 1, padding: 16 },
   pressed: { opacity: 0.92, transform: [{ scale: 0.99 }] },
   topRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   iconWrap: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   identity: { flex: 1, gap: 2 },
   name: { fontSize: 16, fontWeight: "800", letterSpacing: -0.3 },
   meta: { fontSize: 12.5 },
+  peopleRow: { marginTop: 12 },
   divider: { height: 1, marginVertical: 14 },
   bottomRow: { flexDirection: "row", alignItems: "center" },
   block: { flex: 1, gap: 3 },
-  labelRow: { flexDirection: "row", alignItems: "center", gap: 5 },
   label: { fontSize: 11.5, fontWeight: "700" },
   value: { fontSize: 14, fontWeight: "700" },
   amount: { fontSize: 16, fontWeight: "800" },
   vDivider: { width: 1, alignSelf: "stretch", marginHorizontal: 14 },
-  countdown: { marginTop: 14, gap: 6, alignItems: "flex-start" },
 });

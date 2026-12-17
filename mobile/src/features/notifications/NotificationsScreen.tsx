@@ -12,12 +12,12 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import { CheckmarkCircle02Icon, Notification01Icon } from "@hugeicons/core-free-icons";
 import {
   useMarkNotificationRead, useNotifications, useUnreadNotificationsCount,
-  type Notification,
 } from "../../api/notification";
 import { apiFetch } from "../../api/client";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { EmptyState } from "../../components/kinetik/empty-state";
 import { SwipeRow } from "../../components/kinetik/swipe-row";
+import { Timeline } from "../../components/kinetik/timeline";
 import { Header, Screen, StatusPill, useToast } from "../../components/mesob";
 import { EntriesSkeleton } from "../wallet/TransactionList";
 import { useNav } from "../../../apps/user/src/navigation/NavContext";
@@ -94,7 +94,9 @@ export function NotificationsScreen({ onBack }: { onBack?: () => void }) {
     }
   };
 
-  const renderItem = (item: Notification) => {
+  // Timeline centre: rail events (unread = current node), SwipeRow to
+  // mark read, invitation accept/reject kept as event actions.
+  const events = notifications.map((item) => {
     const isUnread = item.status === "UNREAD";
     const title = item.title || t("activity.notifications");
     const body =
@@ -106,27 +108,8 @@ export function NotificationsScreen({ onBack }: { onBack?: () => void }) {
       item.type === "iqub.invitation-created" && item.status !== "ACTION_TAKEN"
         ? (item.metadata?.invitation_id as string | undefined)
         : undefined;
-
-    const card = (
-      <Pressable
-        onPress={() => { if (isUnread) markRead.mutate(item.id); }}
-        accessibilityRole="button"
-        accessibilityLabel={title}
-        style={[styles.card, {
-          backgroundColor: colors.surface,
-          borderColor: isUnread ? colors.azure : colors.border,
-        }]}
-      >
-        <View style={styles.cardHead}>
-          <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{title}</Text>
-          {isUnread ? <View style={[styles.dot, { backgroundColor: colors.azure }]} /> : null}
-        </View>
-        {body ? <Text style={[styles.body, { color: colors.textMuted }]}>{body}</Text> : null}
-        <Text style={[styles.date, { color: colors.textSubtle }]}>
-          {Number.isNaN(when.getTime()) ? "" : when.toLocaleString("en-US", {
-            month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
-          })}
-        </Text>
+    const actions = (
+      <View style={{ gap: 10 }}>
         {invitationId ? (
           <View style={styles.actionRow}>
             <Pressable
@@ -147,28 +130,43 @@ export function NotificationsScreen({ onBack }: { onBack?: () => void }) {
             </Pressable>
           </View>
         ) : null}
-      </Pressable>
+        {isUnread ? (
+          <SwipeRow
+            accessibilityLabel={title}
+            trailing={[{
+              key: "read",
+              label: t("activity.markRead"),
+              tone: "azure",
+              icon: (color) => (
+                <HugeiconsIcon icon={CheckmarkCircle02Icon} size={20} color={color} strokeWidth={1.9} />
+              ),
+              onPress: () => markRead.mutate(item.id),
+            }]}
+          >
+            <Pressable
+              onPress={() => markRead.mutate(item.id)}
+              accessibilityRole="button"
+              accessibilityLabel={t("activity.markRead")}
+              style={[styles.readStrip, { backgroundColor: colors.azureSoft, borderColor: colors.border }]}
+            >
+              <HugeiconsIcon icon={CheckmarkCircle02Icon} size={17} color={colors.azure} strokeWidth={1.9} />
+              <Text style={[styles.readText, { color: colors.azure }]}>{t("activity.markRead")}</Text>
+            </Pressable>
+          </SwipeRow>
+        ) : null}
+      </View>
     );
-
-    if (!isUnread) return <View key={item.id}>{card}</View>;
-    return (
-      <SwipeRow
-        key={item.id}
-        accessibilityLabel={title}
-        trailing={[{
-          key: "read",
-          label: t("activity.markRead"),
-          tone: "azure",
-          icon: (color) => (
-            <HugeiconsIcon icon={CheckmarkCircle02Icon} size={20} color={color} strokeWidth={1.9} />
-          ),
-          onPress: () => markRead.mutate(item.id),
-        }]}
-      >
-        {card}
-      </SwipeRow>
-    );
-  };
+    return {
+      key: item.id,
+      title,
+      time: Number.isNaN(when.getTime()) ? "" : when.toLocaleString("en-US", {
+        month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+      }),
+      description: body || undefined,
+      state: isUnread ? ("current" as const) : ("done" as const),
+      children: invitationId || isUnread ? actions : undefined,
+    };
+  });
 
   return (
     <Screen refreshControl={
@@ -204,7 +202,7 @@ export function NotificationsScreen({ onBack }: { onBack?: () => void }) {
               <StatusPill label={t("activity.allRead")} tone="success" />
             </View>
           ) : null}
-          {notifications.map(renderItem)}
+          <Timeline playKey={notifications.length} events={events} />
         </View>
       )}
     </Screen>
@@ -212,12 +210,11 @@ export function NotificationsScreen({ onBack }: { onBack?: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: 1, borderRadius: 18, padding: 14, gap: 5 },
-  cardHead: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-  title: { flex: 1, fontSize: 15, fontWeight: "800" },
-  dot: { width: 9, height: 9, borderRadius: 5, marginTop: 5 },
-  body: { fontSize: 13.5, lineHeight: 19 },
-  date: { fontSize: 12, marginTop: 2 },
+  readStrip: {
+    flexDirection: "row", alignItems: "center", gap: 8,
+    borderWidth: 1, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 14,
+  },
+  readText: { fontSize: 13.5, fontWeight: "800" },
   actionRow: { flexDirection: "row", gap: 10, marginTop: 10 },
   acceptBtn: { flex: 1, borderRadius: 13, paddingVertical: 12, alignItems: "center" },
   acceptText: { fontSize: 14.5, fontWeight: "800" },

@@ -10,7 +10,8 @@ import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@mesob/api/client";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
-  ArrowLeft01Icon, Briefcase02Icon, Calendar01Icon, HistoryIcon, Wallet01Icon,
+  ArrowLeft01Icon, Book01Icon, Briefcase02Icon, Calendar01Icon, HeartCheckIcon,
+  HistoryIcon, Home01Icon, Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { useKinetikTheme } from "../../../../../src/lib/kinetik/tokens/theme";
 import { ParallaxHeader } from "../../../../../src/components/kinetik/parallax-header";
@@ -92,7 +93,15 @@ export function LoanDetails({
         headerHeight={250}
         header={
           <View style={[styles.artwork, { backgroundColor: colors.azureSoft }]}>
-            <HugeiconsIcon icon={Briefcase02Icon} size={120} color={colors.azure} strokeWidth={0.8} />
+            <HugeiconsIcon
+              icon={
+                loan.purpose?.toLowerCase() === "education" ? Book01Icon
+                : loan.purpose?.toLowerCase() === "emergency" ? HeartCheckIcon
+                : loan.purpose?.toLowerCase() === "personal" ? Home01Icon
+                : Briefcase02Icon
+              }
+              size={120} color={colors.azure} strokeWidth={0.8}
+            />
           </View>
         }
         contentContainerStyle={{ paddingBottom: TAB_BAR_CLEARANCE }}

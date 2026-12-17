@@ -127,6 +127,8 @@ export const en: Record<string, string> = {
   "loans.statusDefaulted": "Defaulted",
   "loans.months": "January,February,March,April,May,June,July,August,September,October,November,December",
   "loans.weekdays": "Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday",
+  "loans.durationQuestion": "How long do you need it for?",
+  "loans.amountHint": "Type the amount. No slider, just the number.",
 };
 export const am: Record<string, string> = {
   "loans.scoreSentence": "የብድር ነጥብዎ",
@@ -256,6 +258,8 @@ export const am: Record<string, string> = {
   "loans.statusDefaulted": "አልተከፈለም",
   "loans.months": "ጃንዋሪ,ፌብሩዋሪ,ማርች,ኤፕሪል,ሜይ,ጁን,ጁላይ,ኦገስት,ሴፕቴምበር,ኦክቶበር,ኖቬምበር,ዲሴምበር",
   "loans.weekdays": "እሑድ,ሰኞ,ማክሰኞ,ረቡዕ,ሐሙስ,ዓርብ,ቅዳሜ",
+  "loans.durationQuestion": "ለምን ያህል ጊዜ ይፈልጋሉ?",
+  "loans.amountHint": "መጠኑን ይጻፉ። ቁጥሩ ብቻ።",
 };
 export const om: Record<string, string> = {
   "loans.scoreSentence": "Qabxiin liqii kee",
@@ -385,6 +389,8 @@ export const om: Record<string, string> = {
   "loans.statusDefaulted": "Hin kaffalamne",
   "loans.months": "Amajjii,Guraandhala,Bitootessa,Ebla,Caamsaa,Waxabajjii,Adoolessa,Hagayya,Fulbaana,Onkoloolessa,Sadaasa,Muddee",
   "loans.weekdays": "Dilbata,Wiixata,Kibxata,Roobii,Kamisa,Jimaata,Sanbata",
+  "loans.durationQuestion": "Yeroo hammamiif barbaadda?",
+  "loans.amountHint": "Hanga barreessi. Lakkoofsa qofa.",
 };
 export const ti: Record<string, string> = {
   "loans.scoreSentence": "ነጥቢ ልቓሕካ",
@@ -514,4 +520,6 @@ export const ti: Record<string, string> = {
   "loans.statusDefaulted": "ኣይተኸፍለን",
   "loans.months": "ጥሪ,ለካቲት,መጋቢት,ሚያዝያ,ግንቦት,ሰነ,ሓምለ,ነሓሰ,መስከረም,ጥቅምቲ,ሕዳር,ታሕሳስ",
   "loans.weekdays": "ሰንበት,ሰኑይ,ሰሉስ,ረቡዕ,ሓሙስ,ዓርቢ,ቀዳም",
+  "loans.durationQuestion": "ንኽንደይ ግዜ የድልየካ?",
+  "loans.amountHint": "መጠን ጽሓፍ። ቁጽሪ ጥራይ።",
 };

@@ -70,7 +70,7 @@ export default function AllTransactionsScreen() {
   }), [filtered]);
 
   return (
-    <Screen refreshControl={
+    <Screen contentStyle={{ paddingBottom: 140 }} refreshControl={
       <RefreshControl refreshing={isRefetching} onRefresh={() => refetch()} tintColor={colors.azure} />
     }>
       <Header

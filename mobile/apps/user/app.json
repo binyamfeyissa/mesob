@@ -31,7 +31,7 @@
       [
         "expo-contacts",
         {
-          "contactsPermission": "Mesob Wallet uses your contacts only to help you send money to people you know."
+          "contactsPermission": "Mesob Wallet uses your contacts only to help you invite people you know to your groups."
         }
       ],
       "expo-notifications",

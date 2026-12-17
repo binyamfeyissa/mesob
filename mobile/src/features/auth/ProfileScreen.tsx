@@ -1,31 +1,41 @@
 /**
- * Profile — Kinetik redesign. Real data only:
- * GET /identity/me (thin: may omit name/tier/status), PATCH
- * /identity/me/language, POST /identity/pin/change,
+ * Profile — Kinetik Profile template structure: avatar in a turning
+ * blue/gold ring, real stat tiles, grouped settings cards (not a flat
+ * list). Real data only: GET /identity/me (thin: may omit name/tier),
+ * PATCH /identity/me/language, POST /identity/pin/change,
  * POST /identity/kyc/upgrade, POST /identity/logout.
- * No fake name, "Verified", version, KYC limits or dead toggles.
+ * Theme Switch: the WHOLE row is the press target (before, only the
+ * 48pt icon was pressable and tapping the label/row did nothing);
+ * choice persists via useThemeStore -> AsyncStorage.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import Animated, {
+  Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming,
+} from "react-native-reanimated";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
 import {
-  HelpCircleIcon, Invoice01Icon, LockIcon, Logout01Icon,
-  Notification01Icon, ShieldUserIcon,
+  ArrowRight01Icon, HelpCircleIcon, Invoice01Icon, LockIcon,
+  Moon02Icon, Notification01Icon, ShieldUserIcon, Sun01Icon,
 } from "@hugeicons/core-free-icons";
 import { apiFetch, clearAccessToken } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
-import { MorphSheet } from "../../components/kinetik/morph-sheet";
+import { useReduceMotion } from "../../lib/kinetik/hooks/use-reduce-motion";
 import { NoticeBar } from "../../components/kinetik/notice-bar";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
+import { ThemeSwitch } from "../../components/kinetik/theme-switch";
+import { TwoStepButton } from "../../components/kinetik/two-step-button";
 import {
-  Avatar, Header, LanguagePicker, MesobRow, PinDots, PinPad, Screen,
-  SectionTitle, ServerUrlSetting, StatusPill, ThemeRow, isWeakPin, useToast,
+  Header, LanguagePicker, PinDots, PinPad, Screen, ServerUrlSetting,
+  StatusPill, isWeakPin, useToast,
 } from "../../components/mesob";
 import { EntriesSkeleton } from "../wallet/TransactionList";
 import { PrimaryButton, TextField } from "../payments/PaymentFlow";
-import { useLanguageStore, useT } from "../../i18n";
+import { useMesobScheme } from "../../theme/mesob";
+import { LANGUAGES, useLanguageStore, useT } from "../../i18n";
 
 interface ProfileResponse {
   data: {
@@ -41,6 +51,19 @@ interface ProfileResponse {
 
 type SubView = "main" | "pin" | "kyc";
 
+/**
+ * Real initials from the real name. With no name on file the avatar
+ * shows the last two phone digits — never "+" from "+251...".
+ */
+export function avatarInitials(fullName: string, msisdn: string): string {
+  const words = fullName.trim().split(/\s+/).filter((w) => /[^\d+]/.test(w));
+  if (words.length > 0) {
+    return words.slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+  }
+  const digits = msisdn.replace(/\D/g, "");
+  return digits.length >= 2 ? digits.slice(-2) : "M";
+}
+
 export function ProfileScreen() {
   const t = useT();
   const toast = useToast();
@@ -49,9 +72,9 @@ export function ProfileScreen() {
   const { user, logout } = useAuthStore();
   const queryClient = useQueryClient();
   const lang = useLanguageStore((s) => s.lang);
+  const { scheme, toggleScheme } = useMesobScheme();
 
   const [subView, setSubView] = useState<SubView>("main");
-  const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
   const profileQuery = useQuery({
@@ -63,6 +86,7 @@ export function ProfileScreen() {
   const fullName = profile?.full_name?.trim() || "";
   // Tier only when the server/session actually reports one (>0).
   const tier = profile?.kyc_tier ?? (user && user.kycTier > 0 ? user.kycTier : undefined);
+  const langLabel = LANGUAGES.find((l) => l.code === lang)?.nativeLabel ?? lang;
 
   // LanguagePicker changes the app language locally; also save it server-side.
   const firstLang = useRef(true);
@@ -90,98 +114,251 @@ export function ProfileScreen() {
   if (subView === "kyc") return <KycUpgrade tier={tier} onBack={() => setSubView("main")} />;
 
   return (
-    <MorphSheet
-      open={logoutOpen}
-      onOpenChange={(open) => { if (!loggingOut) setLogoutOpen(open); }}
-      snapPoints={[0.42, 0.6]}
-      accessibilityLabel={t("profile.logoutTitle")}
-      sheet={
-        <View style={styles.sheetContent}>
-          <Text style={[styles.sheetTitle, { color: colors.text }]}>{t("profile.logoutTitle")}</Text>
-          <Text style={[styles.sheetText, { color: colors.textMuted }]}>{t("profile.logoutText")}</Text>
-          <Pressable onPress={doLogout} disabled={loggingOut} accessibilityRole="button"
-            accessibilityLabel={t("profile.logout")}
-            style={[styles.dangerBtn, { backgroundColor: colors.danger, opacity: loggingOut ? 0.6 : 1 }]}>
-            <Text style={[styles.dangerText, { color: colors.onEmber }]}>{t("profile.logout")}</Text>
-          </Pressable>
-          <Pressable onPress={() => setLogoutOpen(false)} disabled={loggingOut}
-            accessibilityRole="button" accessibilityLabel={t("common.cancel")}
-            style={{ alignItems: "center", paddingVertical: 10 }}>
-            <Text style={{ color: colors.azure, fontWeight: "700", fontSize: 15 }}>{t("common.cancel")}</Text>
-          </Pressable>
+    <Screen refreshControl={
+      <RefreshControl refreshing={profileQuery.isRefetching}
+        onRefresh={() => profileQuery.refetch()} tintColor={colors.azure} />
+    }>
+      {/* Hero: turning-ring avatar, name, phone, KYC tier (template head). */}
+      {profileQuery.isLoading ? (
+        <EntriesSkeleton rows={2} />
+      ) : (
+        <View style={styles.hero}>
+          <RingAvatar initials={avatarInitials(fullName, msisdn)} />
+          {fullName ? (
+            <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>{fullName}</Text>
+          ) : null}
+          <Text
+            style={[fullName ? styles.phone : styles.name, { color: fullName ? colors.textMuted : colors.text }]}
+            numberOfLines={1}
+          >
+            {msisdn || "—"}
+          </Text>
+          <StatusPill
+            label={tier != null
+              ? `${t("profile.kyc")} · ${t("profile.kycTier", { tier })}`
+              : t("profile.kycUnknown")}
+            tone={tier != null ? "success" : "neutral"}
+          />
         </View>
-      }
-    >
-      <Screen refreshControl={
-        <RefreshControl refreshing={profileQuery.isRefetching}
-          onRefresh={() => profileQuery.refetch()} tintColor={colors.azure} />
-      }>
-        <Header title={t("profile.title")} subtitle={t("profile.sub")} />
-
-        {profileQuery.isLoading ? (
-          <EntriesSkeleton rows={2} />
-        ) : (
-          <View style={[styles.identity, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Avatar name={fullName || msisdn || "M"} size={56} />
-            <View style={{ flex: 1, gap: 4 }}>
-              {fullName ? (
-                <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>{fullName}</Text>
-              ) : null}
-              <Text style={[fullName ? styles.phone : styles.name, { color: fullName ? colors.textMuted : colors.text }]}
-                numberOfLines={1}>
-                {msisdn || "—"}
-              </Text>
-              <View style={{ flexDirection: "row" }}>
-                {tier != null ? (
-                  <StatusPill label={`${t("profile.kyc")} · ${t("profile.kycTier", { tier })}`} tone="success" />
-                ) : (
-                  <StatusPill label={t("profile.kycUnknown")} tone="neutral" />
-                )}
-              </View>
-            </View>
-          </View>
-        )}
-        {profileQuery.isError ? (
-          <View style={{ marginTop: 12 }}>
-            <NoticeBar tone="neutral" messages={[{ text: t("profile.loadError") }]} />
-          </View>
-        ) : null}
-
-        <SectionTitle title={t("profile.security")} />
-        <View style={{ gap: 10 }}>
-          <MesobRow icon={ShieldUserIcon} title={t("profile.kyc")} subtitle={t("profile.kycSub")}
-            trailing={tier != null
-              ? <Text style={{ color: colors.textMuted, fontWeight: "700" }}>{t("profile.kycTier", { tier })}</Text>
-              : undefined}
-            onPress={() => setSubView("kyc")} />
-          <MesobRow icon={LockIcon} title={t("profile.changePin")} subtitle={t("profile.changePinSub")}
-            onPress={() => setSubView("pin")} />
+      )}
+      {profileQuery.isError ? (
+        <View style={{ marginTop: 12 }}>
+          <NoticeBar tone="neutral" messages={[{ text: t("profile.loadError") }]} />
         </View>
+      ) : null}
 
-        <SectionTitle title={t("profile.preferences")} />
-        <View style={{ gap: 10 }}>
-          <ThemeRow />
+      {/* Real stat tiles: tier, language, appearance. Nothing invented. */}
+      <View style={styles.tiles}>
+        <StatTile
+          label={t("profile.kyc")}
+          value={tier != null ? t("profile.kycTier", { tier }) : "—"}
+        />
+        <StatTile label={t("settings.language")} value={langLabel} />
+        <StatTile
+          label={t("settings.darkMode")}
+          value={scheme === "dark" ? t("profile.themeDark") : t("profile.themeLight")}
+        />
+      </View>
+
+      <GroupTitle>{t("profile.security")}</GroupTitle>
+      <Group>
+        <GroupRow
+          icon={ShieldUserIcon}
+          title={t("profile.kyc")}
+          subtitle={t("profile.kycSub")}
+          trailing={tier != null
+            ? <Text style={{ color: colors.textMuted, fontWeight: "700" }}>{t("profile.kycTier", { tier })}</Text>
+            : undefined}
+          onPress={() => setSubView("kyc")}
+        />
+        <Divider />
+        <GroupRow
+          icon={LockIcon}
+          title={t("profile.changePin")}
+          subtitle={t("profile.changePinSub")}
+          onPress={() => setSubView("pin")}
+        />
+      </Group>
+
+      <GroupTitle>{t("profile.preferences")}</GroupTitle>
+      <Group>
+        {/* Whole row toggles; the switch itself is the visual. */}
+        <Pressable
+          onPress={toggleScheme}
+          accessibilityRole="switch"
+          accessibilityLabel={t("settings.darkMode")}
+          accessibilityState={{ checked: scheme === "dark" }}
+          style={({ pressed }) => [styles.groupRow, { opacity: pressed ? 0.75 : 1 }]}
+        >
+          <View style={[styles.rowIcon, { backgroundColor: colors.iceSoft }]}>
+            <HugeiconsIcon
+              icon={scheme === "dark" ? Moon02Icon : Sun01Icon}
+              size={20}
+              color={colors.ice}
+              strokeWidth={1.8}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.rowTitle, { color: colors.text }]}>{t("settings.darkMode")}</Text>
+            <Text style={[styles.rowSub, { color: colors.textMuted }]}>
+              {scheme === "dark" ? t("profile.themeDark") : t("profile.themeLight")}
+            </Text>
+          </View>
+          <View pointerEvents="none">
+            <ThemeSwitch
+              value={scheme}
+              onValueChange={() => toggleScheme()}
+              accessibilityLabel={t("settings.darkMode")}
+            />
+          </View>
+        </Pressable>
+        <Divider />
+        <View style={styles.groupPad}>
           <LanguagePicker />
-          <ServerUrlSetting />
           <Text style={[styles.hint, { color: colors.textMuted }]}>{t("profile.languageSub")}</Text>
         </View>
-
-        <SectionTitle title={t("profile.support")} />
-        <View style={{ gap: 10 }}>
-          <MesobRow icon={Notification01Icon} title={t("profile.notifications")}
-            subtitle={t("profile.notificationsSub")}
-            onPress={() => router.push("/notifications" as never)} />
-          <MesobRow icon={Invoice01Icon} title={t("activity.statements")}
-            subtitle={t("profile.statementsSub")}
-            onPress={() => router.push("/statements" as never)} />
-          <MesobRow icon={HelpCircleIcon} title={t("profile.help")} subtitle={t("profile.helpSub")}
-            onPress={() => router.push("/help" as never)} />
-          <MesobRow icon={Logout01Icon} title={t("profile.logout")}
-            iconColor={colors.danger} iconBg={colors.surfaceSunken}
-            onPress={() => setLogoutOpen(true)} />
+        <Divider />
+        <View style={styles.groupPad}>
+          <ServerUrlSetting />
         </View>
-      </Screen>
-    </MorphSheet>
+      </Group>
+
+      <GroupTitle>{t("profile.support")}</GroupTitle>
+      <Group>
+        <GroupRow
+          icon={Notification01Icon}
+          title={t("profile.notifications")}
+          subtitle={t("profile.notificationsSub")}
+          onPress={() => router.push("/notifications" as never)}
+        />
+        <Divider />
+        <GroupRow
+          icon={Invoice01Icon}
+          title={t("activity.statements")}
+          subtitle={t("profile.statementsSub")}
+          onPress={() => router.push("/statements" as never)}
+        />
+        <Divider />
+        <GroupRow
+          icon={HelpCircleIcon}
+          title={t("profile.help")}
+          subtitle={t("profile.helpSub")}
+          onPress={() => router.push("/help" as never)}
+        />
+      </Group>
+
+      <View style={{ marginTop: 28 }}>
+        <TwoStepButton
+          tone="danger"
+          disabled={loggingOut}
+          confirmLabel={t("profile.logoutConfirm")}
+          cancelLabel={t("common.cancel")}
+          onConfirm={doLogout}
+        >
+          {t("profile.logout")}
+        </TwoStepButton>
+        <Text style={[styles.hint, { color: colors.textMuted, textAlign: "center", marginTop: 10 }]}>
+          {t("profile.logoutText")}
+        </Text>
+      </View>
+    </Screen>
+  );
+}
+
+/** Avatar inside a slowly turning blue/gold ring (Kinetik Profile head). */
+function RingAvatar({ initials }: { initials: string }) {
+  const { colors } = useKinetikTheme();
+  const reduced = useReduceMotion();
+  const turn = useSharedValue(0);
+  useEffect(() => {
+    if (reduced) return;
+    turn.set(withRepeat(withTiming(360, { duration: 14000, easing: Easing.linear }), -1, false));
+  }, [reduced, turn]);
+  const ring = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get()}deg` }] }));
+  return (
+    <View style={styles.avatarWrap}>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.ring,
+          {
+            borderTopColor: colors.azure,
+            borderRightColor: colors.ice,
+            borderBottomColor: colors.azureSoft,
+            borderLeftColor: colors.iceSoft,
+          },
+          ring,
+        ]}
+      />
+      <View style={[styles.avatar, { backgroundColor: colors.azureSoft, borderColor: colors.border }]}>
+        <Text style={[styles.initials, { color: colors.azure }]}>{initials}</Text>
+      </View>
+    </View>
+  );
+}
+
+function StatTile({ label, value }: { label: string; value: string }) {
+  const { colors } = useKinetikTheme();
+  return (
+    <View style={[styles.tile, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <Text style={[styles.tileValue, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      <Text style={[styles.tileLabel, { color: colors.textMuted }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+function GroupTitle({ children }: { children: string }) {
+  const { colors } = useKinetikTheme();
+  return <Text style={[styles.groupTitle, { color: colors.text }]}>{children}</Text>;
+}
+
+function Group({ children }: { children: ReactNode }) {
+  const { colors } = useKinetikTheme();
+  return (
+    <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      {children}
+    </View>
+  );
+}
+
+function Divider() {
+  const { colors } = useKinetikTheme();
+  return <View style={[styles.divider, { backgroundColor: colors.border }]} />;
+}
+
+function GroupRow({
+  icon, title, subtitle, trailing, onPress,
+}: {
+  icon: IconSvgElement;
+  title: string;
+  subtitle?: string;
+  trailing?: ReactNode;
+  onPress: () => void;
+}) {
+  const { colors } = useKinetikTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      style={({ pressed }) => [styles.groupRow, { opacity: pressed ? 0.75 : 1 }]}
+    >
+      <View style={[styles.rowIcon, { backgroundColor: colors.azureSoft }]}>
+        <HugeiconsIcon icon={icon} size={20} color={colors.azure} strokeWidth={1.8} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.rowTitle, { color: colors.text }]} numberOfLines={1}>{title}</Text>
+        {subtitle ? (
+          <Text style={[styles.rowSub, { color: colors.textMuted }]} numberOfLines={1}>{subtitle}</Text>
+        ) : null}
+      </View>
+      {trailing}
+      <HugeiconsIcon icon={ArrowRight01Icon} size={16} color={colors.textSubtle} strokeWidth={2} />
+    </Pressable>
   );
 }
 
@@ -300,7 +477,7 @@ function KycUpgrade({ tier, onBack }: { tier?: number; onBack: () => void }) {
             <StatusPill label={`${t("profile.kyc")} · ${t("profile.kycTier", { tier })}`} tone="success" />
           </View>
         ) : null}
-        <Text style={[styles.sheetText, { color: colors.textMuted }]}>{t("profile.kycUpgradeSub")}</Text>
+        <Text style={[styles.bodyText, { color: colors.textMuted }]}>{t("profile.kycUpgradeSub")}</Text>
         <TextField label={t("profile.fan")} value={fan} onChangeText={setFan}
           placeholder={t("profile.fan")} keyboardType="number-pad" />
         <TextField label={t("profile.fullName")} value={fullName} onChangeText={setFullName}
@@ -321,18 +498,40 @@ function KycUpgrade({ tier, onBack }: { tier?: number; onBack: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  identity: {
-    flexDirection: "row", alignItems: "center", gap: 14, borderWidth: 1,
-    borderRadius: 20, padding: 16,
+  hero: { alignItems: "center", gap: 8, paddingTop: 10, paddingBottom: 6 },
+  avatarWrap: { width: 112, height: 112, alignItems: "center", justifyContent: "center" },
+  ring: {
+    position: "absolute", width: 112, height: 112, borderRadius: 56, borderWidth: 3,
   },
-  name: { fontSize: 19, fontWeight: "800", letterSpacing: -0.3 },
-  phone: { fontSize: 14, fontWeight: "600" },
+  avatar: {
+    width: 96, height: 96, borderRadius: 48, borderWidth: 1,
+    alignItems: "center", justifyContent: "center",
+  },
+  initials: { fontSize: 34, fontWeight: "800", letterSpacing: 0.5 },
+  name: { fontSize: 24, fontWeight: "800", letterSpacing: -0.4, textAlign: "center" },
+  phone: { fontSize: 15, fontWeight: "600" },
+  tiles: { flexDirection: "row", gap: 10, marginTop: 18 },
+  tile: {
+    flex: 1, borderWidth: 1, borderRadius: 18, paddingVertical: 14, paddingHorizontal: 10,
+    alignItems: "center", gap: 3,
+  },
+  tileValue: { fontSize: 17, fontWeight: "800" },
+  tileLabel: { fontSize: 11.5, fontWeight: "600" },
+  groupTitle: { fontSize: 17, fontWeight: "800", letterSpacing: -0.3, marginTop: 26, marginBottom: 10 },
+  group: { borderWidth: 1, borderRadius: 20, overflow: "hidden" },
+  groupRow: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    paddingHorizontal: 16, paddingVertical: 14, minHeight: 64,
+  },
+  groupPad: { padding: 16, gap: 8 },
+  divider: { height: StyleSheet.hairlineWidth, marginLeft: 68 },
+  rowIcon: {
+    width: 40, height: 40, borderRadius: 13, alignItems: "center", justifyContent: "center",
+  },
+  rowTitle: { fontSize: 15.5, fontWeight: "700" },
+  rowSub: { fontSize: 13, marginTop: 1 },
   hint: { fontSize: 12.5 },
-  sheetContent: { paddingHorizontal: 20, paddingBottom: 32, gap: 12 },
-  sheetTitle: { fontSize: 20, fontWeight: "800", letterSpacing: -0.3 },
-  sheetText: { fontSize: 14, lineHeight: 20 },
-  dangerBtn: { borderRadius: 16, paddingVertical: 16, alignItems: "center", marginTop: 8 },
-  dangerText: { fontSize: 16, fontWeight: "800" },
+  bodyText: { fontSize: 14, lineHeight: 20 },
   pinLabel: { fontSize: 17, fontWeight: "800", textAlign: "center", marginTop: 8 },
   error: { fontSize: 13, fontWeight: "600", textAlign: "center" },
 });

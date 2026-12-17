@@ -44,6 +44,10 @@ export const en: Record<string, string> = {
   "profile.preferences": "Preferences",
   "profile.support": "Support",
   "profile.loadError": "Could not load your profile. Showing what this phone knows.",
+  "profile.themeDark": "Dark",
+  "profile.themeLight": "Light",
+  "profile.logoutConfirm": "Confirm log out",
+  "profile.account": "Account",
 };
 export const am: Record<string, string> = {
   "profile.title": "መገለጫ",
@@ -90,6 +94,10 @@ export const am: Record<string, string> = {
   "profile.preferences": "ምርጫዎች",
   "profile.support": "ድጋፍ",
   "profile.loadError": "መገለጫህን መጫን አልተቻለም። ይህ ስልክ የሚያውቀውን እያሳየ ነው።",
+  "profile.themeDark": "ጨለማ",
+  "profile.themeLight": "ብርሃን",
+  "profile.logoutConfirm": "መውጣት አረጋግጥ",
+  "profile.account": "ሂሳብ",
 };
 export const om: Record<string, string> = {
   "profile.title": "Profaayilii",
@@ -136,6 +144,10 @@ export const om: Record<string, string> = {
   "profile.preferences": "Filannoowwan",
   "profile.support": "Deeggarsa",
   "profile.loadError": "Profaayilii kee fe'uun hin danda'amne. Waan bilbilli kun beeku agarsiisaa jira.",
+  "profile.themeDark": "Dukkana",
+  "profile.themeLight": "Ifa",
+  "profile.logoutConfirm": "Ba'uu mirkaneessi",
+  "profile.account": "Herrega",
 };
 export const ti: Record<string, string> = {
   "profile.title": "መገለጺ",
@@ -182,4 +194,8 @@ export const ti: Record<string, string> = {
   "profile.preferences": "ምርጫታት",
   "profile.support": "ደገፍ",
   "profile.loadError": "መገለጺኻ ምጽዓን ኣይተኻእለን። እዚ ስልኪ ዝፈልጦ የርኢ ኣሎ።",
+  "profile.themeDark": "ጸልማት",
+  "profile.themeLight": "ብርሃን",
+  "profile.logoutConfirm": "ምውጻእ ኣረጋግጽ",
+  "profile.account": "ሕሳብ",
 };
