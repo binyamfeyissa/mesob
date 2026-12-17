@@ -11,3 +11,12 @@ Everything else is upstream source; update with `npx kinetik-ui add <name>
 --overwrite` from an app folder, then re-apply the liquid-tabs adaptation.
 Also adapted for SDK 54 Skia 2.2.12: `Skia.PathBuilder` -> `Skia.Path.Make()`
 (no `.detach()`), and `StyleSheet.absoluteFillObject` spreads.
+
+Phase 2/3 additions (2026-12-17, same registry route): question-deck,
+seat-picker, month-calendar, password-meter, letter-morph, word-cascade,
+parallax-header, choice-cards, glide-radio, ink-check, pulse-toggle,
+morph-select, search-morph, swipe-row, slide-confirm, hold-to-confirm,
+credit-score, gauge-meter, bar-chart, line-chart, pop-dialog, action-sheet,
+dot-loader, ring-spinner, grow-area, reveal-field, roll-stepper,
+elastic-slider, two-step-button, bloom-menu, copy-chip, page-dots,
+onboarding.

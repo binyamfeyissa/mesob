@@ -1,334 +1,303 @@
-import React, { useState } from "react";
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  TouchableOpacity, 
-  TextInput, 
-  ActivityIndicator, 
-  ScrollView, 
-  Keyboard, 
-  TouchableWithoutFeedback, 
-  KeyboardAvoidingView, 
-  Platform 
-} from "react-native";
-import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
+/**
+ * Apply for a loan — Kinetik wizard. Same API as before:
+ * GET /loans/eligibility (ceiling), POST /loans/apply
+ * { amount_minor, term_days, purpose } with Idempotency-Key.
+ * Purpose is a categorical field, so it is a QuestionDeck choice, not
+ * free text. The server can answer DECLINED with HTTP 201 — only an
+ * APPROVED decision shows success/confetti. No PIN step existed here.
+ */
+import React, { useMemo, useState } from "react";
+import { Keyboard, StyleSheet, Text, View } from "react-native";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@mesob/api/client";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { 
-  ArrowLeft01Icon, 
-  Briefcase02Icon, 
-  UserCircleIcon, 
-  Alert01Icon, 
-  BookOpen01Icon, 
-  CheckmarkCircle02Icon 
-} from "@hugeicons/core-free-icons";
+import { Alert01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import { generateCaptureKey } from "../../../../../src/sync/idempotency";
-import { colors, spacing, radius, typography, shadow } from "../../../../../src/theme/tokens";
+import { useKinetikTheme } from "../../../../../src/lib/kinetik/tokens/theme";
+import { QuestionDeck } from "../../../../../src/components/kinetik/question-deck";
+import { MoneyField } from "../../../../../src/components/kinetik/money-field";
+import { ElasticSlider } from "../../../../../src/components/kinetik/elastic-slider";
+import { ChoiceCards } from "../../../../../src/components/kinetik/choice-cards";
+import { StatusButton, type ButtonStatus } from "../../../../../src/components/kinetik/status-button";
+import { ConfettiBurst } from "../../../../../src/components/kinetik/confetti-burst";
+import { NoticeBar } from "../../../../../src/components/kinetik/notice-bar";
+import {
+  Card, Header, MesobRow, Screen, useToast,
+} from "../../../../../src/components/mesob";
+import { useT } from "../../../../../src/i18n";
+import {
+  Gap, LoanSkeleton, PrimaryButton, etb, fmtDate, purposeLabel, type Eligibility,
+} from "./shared";
 
-interface ApplyLoanData {
-  amount_minor: number;
-  term_days: number;
-  purpose: string;
-}
-
-interface EligibilityResponse {
-  data: {
-    eligible: boolean;
-    tier: string;
-    score: number;
-    ceiling_minor: number;
+interface ApplyResult {
+  data?: {
+    decision?: string;
+    principal_minor?: number;
+    fee_minor?: number;
+    due_date?: string;
+    reasons?: string[];
   };
 }
 
-const PURPOSES = [
-  { id: "Business", title: "Business", icon: Briefcase02Icon, desc: "Inventory, equipment, etc." },
-  { id: "Personal", title: "Personal", icon: UserCircleIcon, desc: "Daily expenses, travel, etc." },
-  { id: "Emergency", title: "Emergency", icon: Alert01Icon, desc: "Medical, urgent repairs." },
-  { id: "Education", title: "Education", icon: BookOpen01Icon, desc: "Tuition, supplies, etc." },
-];
+const PURPOSE_IDS = ["Business", "Personal", "Emergency", "Education"] as const;
+const TERMS = [15, 30, 60] as const;
 
-export function ApplyLoanFlow({ onCancel, onComplete }: { onCancel: () => void, onComplete: () => void }) {
+export function ApplyLoanFlow({
+  onCancel, onComplete,
+}: {
+  onCancel: () => void;
+  onComplete: () => void;
+}) {
+  const t = useT();
+  const { colors } = useKinetikTheme();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [purpose, setPurpose] = useState<string>("");
-  const [amountStr, setAmountStr] = useState<string>("");
-  const [duration, setDuration] = useState<number>(30); // Default 30 days
+  const [amountMinor, setAmountMinor] = useState(0);
+  const [duration, setDuration] = useState<number>(30);
+  const [result, setResult] = useState<ApplyResult["data"]>(undefined);
+  const [btnStatus, setBtnStatus] = useState<ButtonStatus>("idle");
 
-  const queryClient = useQueryClient();
-  const { data: eligData, isLoading: eligLoading } = useQuery({ 
-    queryKey: ["loan-eligibility"], 
-    queryFn: () => apiFetch<EligibilityResponse>("/loans/eligibility")
+  const eligibility = useQuery({
+    queryKey: ["loan-eligibility"],
+    queryFn: () => apiFetch<{ data: Eligibility }>("/loans/eligibility"),
   });
+  const ceilingMinor = eligibility.data?.data?.ceiling_minor ?? 0;
+  // Server fee: amount_minor / 20 (5%, integer minor units).
+  const feeMinor = Math.floor(amountMinor / 20);
 
   const applyMutation = useMutation({
-    mutationFn: (data: ApplyLoanData) =>
-      apiFetch("/loans/apply", {
+    mutationFn: () =>
+      apiFetch<ApplyResult>("/loans/apply", {
         method: "POST",
-        headers: {
-          "Idempotency-Key": `apply-${generateCaptureKey()}`,
-        },
-        body: JSON.stringify(data),
+        headers: { "Idempotency-Key": `apply-${generateCaptureKey()}` },
+        body: JSON.stringify({
+          amount_minor: amountMinor,
+          term_days: duration,
+          purpose,
+        }),
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["loans"] });
+      setResult(res?.data);
+      setBtnStatus(res?.data?.decision === "APPROVED" ? "success" : "error");
       setStep(4);
     },
-    onError: (err: any) => {
-      alert("Failed to apply for loan: " + err.message);
+    onError: (err: Error) => {
+      setBtnStatus("error");
+      toast.show({ title: t("loans.applyFailed"), description: err.message, tone: "danger" });
     },
   });
 
-  const ceiling = (eligData?.data?.ceiling_minor ?? 0) / 100;
-  const amount = parseInt(amountStr) || 0;
-  const fee = amount * 0.05; // 5% fee
-  const totalRepayment = amount + fee;
+  const purposeOptions = useMemo(
+    () => PURPOSE_IDS.map((id) => ({ id, label: purposeLabel(t, id) })),
+    [t],
+  );
 
   const handleNextAmount = () => {
     Keyboard.dismiss();
-    if (amount <= 0) return alert("Please enter a valid amount.");
-    if (amount > ceiling) return alert(`Maximum allowed is ${ceiling.toLocaleString()}`);
+    if (amountMinor <= 0) {
+      toast.show({ title: t("loans.invalidAmount"), tone: "warning" });
+      return;
+    }
+    if (amountMinor > ceilingMinor) {
+      toast.show({
+        title: t("loans.maxAmount", { amount: etb(ceilingMinor).replace("ETB ", "") }),
+        tone: "warning",
+      });
+      return;
+    }
+    setBtnStatus("idle");
     setStep(3);
   };
 
-  const handleConfirm = () => {
-    applyMutation.mutate({
-      amount_minor: amount * 100,
-      term_days: duration,
-      purpose,
-    });
-  };
+  const back = () => (step > 1 && step < 4 ? setStep((step - 1) as 1 | 2 | 3) : onCancel());
 
-  if (eligLoading) return <ActivityIndicator style={{flex:1}} color={colors.primary} size="large" />;
-
-  const Header = ({ title }: { title: string }) => (
-    <View style={styles.header}>
-      <TouchableOpacity onPress={() => step > 1 ? setStep((step - 1) as any) : onCancel()} style={styles.backBtn}>
-        <HugeiconsIcon icon={ArrowLeft01Icon} size={24} color={colors.textPrimary} />
-      </TouchableOpacity>
-      <Text style={styles.headerTitle}>{title}</Text>
-      <View style={{ width: 40 }} />
-    </View>
-  );
+  if (eligibility.isLoading) {
+    return (
+      <Screen>
+        <Header title={t("loans.applyTitle")} onBack={onCancel} />
+        <LoanSkeleton label={t("loans.loading")} />
+      </Screen>
+    );
+  }
 
   if (step === 1) {
     return (
-      <View style={styles.container}>
-        <Header title="Apply for Loan" />
-        <Text style={styles.questionTitle}>What is the purpose of your loan?</Text>
-        <ScrollView style={styles.content}>
-          {PURPOSES.map((p) => {
-            const isSelected = purpose === p.id;
-            return (
-              <TouchableOpacity 
-                key={p.id} 
-                style={[styles.purposeCard, isSelected && styles.purposeCardSelected]} 
-                onPress={() => setPurpose(p.id)}
-              >
-                <View style={[styles.iconBox, isSelected && styles.iconBoxSelected]}>
-                  <HugeiconsIcon icon={p.icon} size={24} color={isSelected ? colors.primary : colors.textSecondary} />
-                </View>
-                <View style={styles.purposeTextContainer}>
-                  <Text style={[styles.purposeTitle, isSelected && { color: colors.primary }]}>{p.title}</Text>
-                  <Text style={styles.purposeDesc}>{p.desc}</Text>
-                </View>
-                <View style={[styles.radio, isSelected && styles.radioSelected]}>
-                  {isSelected && <View style={styles.radioInner} />}
-                </View>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-        <View style={styles.footer}>
-          <TouchableOpacity 
-            style={[styles.primaryBtn, !purpose && styles.btnDisabled]} 
-            disabled={!purpose} 
-            onPress={() => setStep(2)}
-          >
-            <Text style={styles.primaryBtnText}>Continue</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
+      <Screen>
+        <Header title={t("loans.applyTitle")} onBack={onCancel} />
+        {eligibility.isError ? (
+          <>
+            <NoticeBar
+              messages={[{
+                text: t("loans.creditUnavailableTitle"),
+                action: { label: t("loans.retry"), onPress: () => eligibility.refetch() },
+              }]}
+              leading={<HugeiconsIcon icon={Alert01Icon} size={18} color={colors.warning} strokeWidth={1.8} />}
+            />
+            <Gap />
+          </>
+        ) : null}
+        <QuestionDeck
+          questionLabel={t("common.question")}
+          questions={[{
+            id: "purpose",
+            title: t("loans.purposeQuestion"),
+            options: purposeOptions.map((p) => p.label),
+            hint: t("loans.selectOne"),
+          }]}
+          nextLabel={t("loans.next")}
+          finishLabel={t("loans.continue")}
+          backLabel={t("loans.back")}
+          onClose={onCancel}
+          onComplete={(answers) => {
+            const picked = purposeOptions.find((p) => p.label === answers.purpose);
+            if (!picked) return;
+            setPurpose(picked.id);
+            setStep(2);
+          }}
+        />
+      </Screen>
     );
   }
 
   if (step === 2) {
+    const sliderStep = ceilingMinor >= 100_000 ? 10_000 : 100;
     return (
-      <KeyboardAvoidingView 
-        style={{ flex: 1 }} 
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <View style={styles.container}>
-          <Header title="Loan Amount" />
-          <ScrollView 
-            style={styles.content} 
-            contentContainerStyle={{ flexGrow: 1 }}
-            keyboardShouldPersistTaps="handled" 
-            keyboardDismissMode="interactive"
-            showsVerticalScrollIndicator={false}
-          >
-            <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.questionTitle}>How much do you need?</Text>
-                <Text style={styles.subText}>You can borrow up to ETB {ceiling.toLocaleString()}</Text>
-                
-                <View style={styles.inputContainer}>
-                  <Text style={styles.currencyPrefix}>ETB</Text>
-                  <TextInput
-                    style={styles.amountInput}
-                    keyboardType="numeric"
-                    returnKeyType="done"
-                    onSubmitEditing={Keyboard.dismiss}
-                    value={amountStr}
-                    onChangeText={setAmountStr}
-                    placeholder="0.00"
-                    placeholderTextColor={colors.textTertiary}
-                    autoFocus
-                  />
-                </View>
-                
-                <Text style={styles.durationTitle}>Duration</Text>
-                <View style={styles.durationRow}>
-                  {[15, 30, 60].map(d => (
-                    <TouchableOpacity 
-                      key={d} 
-                      style={[styles.durationChip, duration === d && styles.durationChipSelected]} 
-                      onPress={() => {
-                        Keyboard.dismiss();
-                        setDuration(d);
-                      }}
-                    >
-                      <Text style={[styles.durationText, duration === d && styles.durationTextSelected]}>{d} Days</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </View>
-            </TouchableWithoutFeedback>
-          </ScrollView>
-          <View style={styles.footer}>
-            <TouchableOpacity 
-              style={[styles.primaryBtn, (!amountStr || amount <= 0) && styles.btnDisabled]} 
-              disabled={!amountStr || amount <= 0} 
-              onPress={handleNextAmount}
-            >
-              <Text style={styles.primaryBtnText}>Continue</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
+      <Screen>
+        <Header title={t("loans.amountLabel")} onBack={back} />
+        <Text style={[styles.question, { color: colors.text }]}>{t("loans.amountQuestion")}</Text>
+        <Text style={[styles.sub, { color: colors.textMuted }]}>
+          {t("loans.borrowUpTo", { amount: etb(ceilingMinor).replace("ETB ", "") })}
+        </Text>
+        <Gap h={20} />
+        <Card>
+          <MoneyField
+            value={amountMinor}
+            onChangeValue={setAmountMinor}
+            label={t("loans.amountLabel")}
+            currency="ETB"
+            max={ceilingMinor > 0 ? ceilingMinor : undefined}
+          />
+          {ceilingMinor > 0 ? (
+            <>
+              <Gap h={18} />
+              <ElasticSlider
+                value={amountMinor}
+                onValueChange={(v) => setAmountMinor(Math.round(v))}
+                min={0}
+                max={ceilingMinor}
+                step={sliderStep}
+                label={t("loans.amountLabel")}
+                showLabel={false}
+                formatValue={(v) => etb(v)}
+              />
+            </>
+          ) : (
+            <>
+              <Gap />
+              <NoticeBar messages={[{ text: t("loans.notEligible") }]} tone="neutral" />
+            </>
+          )}
+        </Card>
+        <Gap h={22} />
+        <Text style={[styles.label, { color: colors.text }]}>{t("loans.duration")}</Text>
+        <ChoiceCards
+          options={TERMS.map((d) => ({ value: String(d), title: t("loans.days", { days: d }) }))}
+          value={String(duration)}
+          onValueChange={(v) => setDuration(Number(v))}
+          accessibilityLabel={t("loans.duration")}
+        />
+        <Gap h={24} />
+        <PrimaryButton
+          label={t("loans.continue")}
+          disabled={amountMinor <= 0}
+          onPress={handleNextAmount}
+        />
+      </Screen>
     );
   }
 
   if (step === 3) {
     return (
-      <View style={styles.container}>
-        <Header title="Review & Confirm" />
-        <View style={styles.content}>
-          <Text style={styles.questionTitle}>Confirm Loan Details</Text>
-          
-          <View style={styles.reviewCard}>
-            <View style={styles.reviewRow}>
-              <Text style={styles.reviewLabel}>Loan Amount</Text>
-              <Text style={styles.reviewValue}>ETB {amount.toLocaleString(undefined, {minimumFractionDigits: 2})}</Text>
-            </View>
-            <View style={styles.reviewRow}>
-              <Text style={styles.reviewLabel}>Duration</Text>
-              <Text style={styles.reviewValue}>{duration} Days</Text>
-            </View>
-            <View style={styles.reviewRow}>
-              <Text style={styles.reviewLabel}>Purpose</Text>
-              <Text style={styles.reviewValue}>{purpose}</Text>
-            </View>
-            <View style={styles.divider} />
-            <View style={styles.reviewRow}>
-              <Text style={styles.reviewLabel}>Interest Fee (5%)</Text>
-              <Text style={styles.reviewValue}>ETB {fee.toLocaleString(undefined, {minimumFractionDigits: 2})}</Text>
-            </View>
-            <View style={styles.reviewRowBold}>
-              <Text style={styles.reviewLabelBold}>Total Repayment</Text>
-              <Text style={styles.reviewValueBold}>ETB {totalRepayment.toLocaleString(undefined, {minimumFractionDigits: 2})}</Text>
-            </View>
-          </View>
-          
-          <Text style={styles.disclaimer}>
-            By confirming, you agree to the Mesob Wallet terms and conditions regarding loan repayments.
-          </Text>
+      <Screen>
+        <Header title={t("loans.reviewTitle")} onBack={back} />
+        <Text style={[styles.question, { color: colors.text }]}>{t("loans.confirmTitle")}</Text>
+        <Gap h={18} />
+        <View style={{ gap: 10 }}>
+          <MesobRow title={t("loans.loanAmount")} trailing={<Text style={[styles.value, { color: colors.text }]}>{etb(amountMinor, 2)}</Text>} />
+          <MesobRow title={t("loans.duration")} trailing={<Text style={[styles.value, { color: colors.text }]}>{t("loans.days", { days: duration })}</Text>} />
+          <MesobRow title={t("loans.purpose")} trailing={<Text style={[styles.value, { color: colors.text }]}>{purposeLabel(t, purpose)}</Text>} />
+          <MesobRow title={t("loans.fee")} trailing={<Text style={[styles.value, { color: colors.text }]}>{etb(feeMinor, 2)}</Text>} />
+          <MesobRow
+            title={t("loans.totalRepayment")}
+            trailing={<Text style={[styles.value, { color: colors.azure }]}>{etb(amountMinor + feeMinor, 2)}</Text>}
+          />
         </View>
-        <View style={styles.footer}>
-          <TouchableOpacity 
-            style={styles.primaryBtn} 
-            onPress={handleConfirm}
-            disabled={applyMutation.isPending}
-          >
-            {applyMutation.isPending ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.primaryBtnText}>Confirm & Apply</Text>
-            )}
-          </TouchableOpacity>
-        </View>
-      </View>
+        <Text style={[styles.sub, { color: colors.textMuted, textAlign: "center", marginTop: 18 }]}>
+          {t("loans.termsText")}
+        </Text>
+        <Gap h={24} />
+        <StatusButton
+          status={applyMutation.isPending ? "loading" : btnStatus}
+          successLabel={t("loans.approvedTitle")}
+          errorLabel={t("loans.retry")}
+          onPress={() => {
+            if (applyMutation.isPending) return;
+            setBtnStatus("loading");
+            applyMutation.mutate();
+          }}
+        >
+          {t("loans.confirmApply")}
+        </StatusButton>
+      </Screen>
     );
   }
 
+  const approved = result?.decision === "APPROVED";
   return (
-    <View style={styles.container}>
-      <View style={styles.successContent}>
-        <HugeiconsIcon icon={CheckmarkCircle02Icon} size={80} color={colors.success} />
-        <Text style={styles.successTitle}>Loan Approved!</Text>
-        <Text style={styles.successDesc}>
-          Your loan of ETB {amount.toLocaleString()} has been approved and added to your wallet balance.
-        </Text>
-      </View>
-      <View style={styles.footer}>
-        <TouchableOpacity style={styles.primaryBtn} onPress={onComplete}>
-          <Text style={styles.primaryBtnText}>Go to Dashboard</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
+    <Screen scroll={false}>
+      <ConfettiBurst trigger={approved ? "approved" : undefined} style={{ flex: 1 }}>
+        <View style={styles.successWrap}>
+          <HugeiconsIcon
+            icon={approved ? CheckmarkCircle02Icon : Alert01Icon}
+            size={80}
+            color={approved ? colors.success : colors.warning}
+            strokeWidth={1.4}
+          />
+          <Text style={[styles.successTitle, { color: colors.text }]}>
+            {approved ? t("loans.approvedTitle") : t("loans.declinedTitle")}
+          </Text>
+          <Text style={[styles.successText, { color: colors.textMuted }]}>
+            {approved
+              ? t("loans.approvedText", {
+                  amount: etb(result?.principal_minor ?? amountMinor).replace("ETB ", ""),
+                })
+              : result?.reasons?.length
+                ? result.reasons.join("\n")
+                : t("loans.declinedText")}
+          </Text>
+          {approved && result?.due_date ? (
+            <Text style={[styles.successText, { color: colors.textMuted }]}>
+              {t("loans.dueOn", { date: fmtDate(result.due_date) })}
+            </Text>
+          ) : null}
+        </View>
+      </ConfettiBurst>
+      <PrimaryButton label={t("loans.goDashboard")} onPress={onComplete} />
+      <Gap h={28} />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.surface },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 16 },
-  backBtn: { width: 40, height: 40, justifyContent: "center" },
-  headerTitle: { ...typography.bodyBold, fontSize: 18 },
-  content: { flex: 1, padding: 16 },
-  questionTitle: { ...typography.heading, fontSize: 24, marginBottom: 24 },
-  subText: { fontSize: 14, color: colors.textSecondary, marginTop: -16, marginBottom: 24 },
-  purposeCard: { flexDirection: "row", alignItems: "center", padding: 16, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, marginBottom: 16 },
-  purposeCardSelected: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
-  iconBox: { width: 48, height: 48, borderRadius: 24, backgroundColor: "#F3F4F6", alignItems: "center", justifyContent: "center" },
-  iconBoxSelected: { backgroundColor: "#FFF" },
-  purposeTextContainer: { flex: 1, marginLeft: 16 },
-  purposeTitle: { fontSize: 16, fontWeight: "600", color: colors.textPrimary },
-  purposeDesc: { fontSize: 13, color: colors.textSecondary, marginTop: 4 },
-  radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
-  radioSelected: { borderColor: colors.primary },
-  radioInner: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.primary },
-  inputContainer: { flexDirection: "row", alignItems: "center", borderBottomWidth: 2, borderBottomColor: colors.primary, paddingBottom: 8, marginBottom: 32 },
-  currencyPrefix: { fontSize: 24, fontWeight: "600", color: colors.textPrimary, marginRight: 8 },
-  amountInput: { flex: 1, fontSize: 32, fontWeight: "700", color: colors.textPrimary },
-  durationTitle: { fontSize: 16, fontWeight: "600", color: colors.textPrimary, marginBottom: 12 },
-  durationRow: { flexDirection: "row", gap: 12 },
-  durationChip: { flex: 1, paddingVertical: 12, alignItems: "center", borderWidth: 1, borderColor: colors.border, borderRadius: radius.md },
-  durationChipSelected: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
-  durationText: { fontSize: 14, fontWeight: "600", color: colors.textPrimary },
-  durationTextSelected: { color: colors.primary },
-  reviewCard: { backgroundColor: "#F9FAFB", borderRadius: radius.lg, padding: 16, marginBottom: 24 },
-  reviewRow: { flexDirection: "row", justifyContent: "space-between", marginBottom: 12 },
-  reviewLabel: { fontSize: 14, color: colors.textSecondary },
-  reviewValue: { fontSize: 14, fontWeight: "600", color: colors.textPrimary },
-  divider: { height: 1, backgroundColor: colors.border, marginVertical: 12 },
-  reviewRowBold: { flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
-  reviewLabelBold: { fontSize: 16, fontWeight: "700", color: colors.textPrimary },
-  reviewValueBold: { fontSize: 16, fontWeight: "700", color: colors.primary },
-  disclaimer: { fontSize: 13, color: colors.textSecondary, textAlign: "center", paddingHorizontal: 16 },
-  successContent: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32 },
-  successTitle: { fontSize: 28, fontWeight: "800", color: colors.textPrimary, marginTop: 24, marginBottom: 12 },
-  successDesc: { fontSize: 15, color: colors.textSecondary, textAlign: "center", lineHeight: 22 },
-  footer: { padding: 16, paddingBottom: 32 },
-  primaryBtn: { backgroundColor: colors.primary, paddingVertical: 16, borderRadius: radius.lg, alignItems: "center" },
-  btnDisabled: { opacity: 0.5 },
-  primaryBtnText: { color: "#FFF", fontSize: 16, fontWeight: "700" },
+  question: { fontSize: 24, fontWeight: "800", letterSpacing: -0.4 },
+  sub: { fontSize: 14, lineHeight: 20, marginTop: 6 },
+  label: { fontSize: 16, fontWeight: "700", marginBottom: 12 },
+  value: { fontSize: 15, fontWeight: "700" },
+  successWrap: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, gap: 14 },
+  successTitle: { fontSize: 28, fontWeight: "800", textAlign: "center" },
+  successText: { fontSize: 15, lineHeight: 22, textAlign: "center" },
 });

@@ -1,42 +1,74 @@
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from "react-native";
+import { useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
+import { HelpCircleIcon } from "@hugeicons/core-free-icons";
+import { useKinetikTheme } from "../../../src/lib/kinetik/tokens/theme";
+import { useT } from "../../../src/i18n";
+import { Header, MesobRow, Screen } from "../../../src/components/mesob";
+import { QuestionDeck } from "../../../src/components/kinetik/question-deck";
+import { EmptyState } from "../../../src/components/kinetik/empty-state";
+
+const FAQ_KEYS = ["Iqub", "Iddir", "Loan", "Agent", "Pin", "Send"] as const;
 
 export default function HelpScreen() {
+  const t = useT();
+  const { colors } = useKinetikTheme();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const [done, setDone] = useState(false);
+  const [round, setRound] = useState(0);
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <HugeiconsIcon icon={ArrowLeft01Icon} size={24} color="#111827" />
-        </TouchableOpacity>
-        <Text style={styles.title}>Help & FAQ</Text>
-        <View style={{ width: 24 }} />
+    <Screen>
+      <Header title={t("auth.helpTitle")} onBack={() => router.back()} />
+      <Text style={[styles.subtitle, { color: colors.textMuted }]}>{t("auth.helpSub")}</Text>
+
+      {done ? (
+        <EmptyState
+          title={t("auth.faqDoneTitle")}
+          description={t("auth.faqDoneBody")}
+          icon={<HugeiconsIcon icon={HelpCircleIcon} size={30} color={colors.azure} strokeWidth={1.7} />}
+          action={{
+            label: t("auth.faqRestart"),
+            onPress: () => {
+              setRound((r) => r + 1);
+              setDone(false);
+            },
+          }}
+          playKey={round}
+        />
+      ) : (
+        <QuestionDeck
+          questionLabel={t("common.question")}
+          key={round}
+          questions={FAQ_KEYS.map((k) => ({
+            id: k,
+            title: t(`auth.q${k}`),
+            hint: t("auth.faqAnswer"),
+            options: [t(`auth.a${k}`)],
+          }))}
+          onComplete={() => setDone(true)}
+          accent={colors.azure}
+          nextLabel={t("auth.next")}
+          finishLabel={t("auth.finish")}
+          backLabel={t("auth.back")}
+          style={styles.deck}
+        />
+      )}
+
+      <View style={styles.contact}>
+        <MesobRow
+          icon={HelpCircleIcon}
+          title={t("auth.helpContactTitle")}
+          subtitle={t("auth.helpContactBody")}
+        />
       </View>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.text}>Welcome to the Help center. FAQ content will appear here.</Text>
-      </ScrollView>
-    </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#FFF" },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#E5E7EB",
-  },
-  backBtn: { padding: 4 },
-  title: { fontSize: 18, fontWeight: "600", color: "#111827" },
-  content: { padding: 20 },
-  text: { fontSize: 16, color: "#4B5563" },
+  subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 20 },
+  deck: { marginHorizontal: -6 },
+  contact: { marginTop: 24 },
 });

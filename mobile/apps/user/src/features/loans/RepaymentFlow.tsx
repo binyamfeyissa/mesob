@@ -1,278 +1,286 @@
+/**
+ * Repay a loan — Kinetik MorphSheet flow. Same logic as before:
+ * amount (<= outstanding) -> review -> 6-digit PIN (verifyPin) ->
+ * POST /loans/:id/repay { amount_minor } with Idempotency-Key.
+ * Errors shown as toasts; PIN entry uses PinPad/PinDots.
+ */
 import React, { useState } from "react";
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  TouchableOpacity, 
-  TextInput, 
-  ActivityIndicator, 
-  KeyboardAvoidingView, 
-  Platform, 
-  Keyboard, 
-  TouchableWithoutFeedback, 
-  ScrollView 
-} from "react-native";
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@mesob/api/client";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, CheckmarkCircle02Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
 import { verifyPin } from "../../../../../src/utils/pin";
 import { generateCaptureKey } from "../../../../../src/sync/idempotency";
-import { colors, spacing, radius, typography } from "../../../../../src/theme/tokens";
+import { useKinetikTheme } from "../../../../../src/lib/kinetik/tokens/theme";
+import { MorphSheet } from "../../../../../src/components/kinetik/morph-sheet";
+import { MoneyField } from "../../../../../src/components/kinetik/money-field";
+import { ElasticSlider } from "../../../../../src/components/kinetik/elastic-slider";
+import { StatusButton, type ButtonStatus } from "../../../../../src/components/kinetik/status-button";
+import {
+  Card, Header, MesobRow, PinDots, PinPad, Screen, useToast,
+} from "../../../../../src/components/mesob";
+import { useT } from "../../../../../src/i18n";
+import { Gap, PrimaryButton, etb } from "./shared";
 
-export function RepaymentFlow({ loanId, outstandingMinor, onCancel, onComplete }: { loanId: string, outstandingMinor: number, onCancel: () => void, onComplete: () => void }) {
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
-  const [amountStr, setAmountStr] = useState<string>("");
-  const [pin, setPin] = useState<string>("");
-
+export function RepaymentFlow({
+  loanId, outstandingMinor, onCancel, onComplete,
+}: {
+  loanId: string;
+  outstandingMinor: number;
+  onCancel: () => void;
+  onComplete: () => void;
+}) {
+  const t = useT();
+  const { colors } = useKinetikTheme();
+  const toast = useToast();
   const queryClient = useQueryClient();
+
+  const [open, setOpen] = useState(true);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [amountMinor, setAmountMinor] = useState(0);
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState(false);
+  const [btnStatus, setBtnStatus] = useState<ButtonStatus>("idle");
+
   const repayMutation = useMutation({
-    mutationFn: (amountMinor: number) =>
+    mutationFn: () =>
       apiFetch(`/loans/${loanId}/repay`, {
         method: "POST",
-        headers: {
-          "Idempotency-Key": `repay-${generateCaptureKey()}`,
-        },
+        headers: { "Idempotency-Key": `repay-${generateCaptureKey()}` },
         body: JSON.stringify({ amount_minor: amountMinor }),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["loans"] });
+      setBtnStatus("success");
       setStep(4);
+      toast.show({ title: t("loans.paymentSuccessful"), tone: "success" });
     },
-    onError: (err: any) => {
-      alert("Failed to process repayment: " + err.message);
+    onError: (err: Error) => {
+      setBtnStatus("error");
+      toast.show({ title: t("loans.repayFailed"), description: err.message, tone: "danger" });
     },
   });
 
-  const amount = parseInt(amountStr) || 0;
-  const outstanding = outstandingMinor / 100;
-
   const handleNextAmount = () => {
     Keyboard.dismiss();
-    if (amount <= 0) return alert("Please enter a valid amount.");
-    if (amount > outstanding) return alert(`Maximum you can repay is ETB ${outstanding.toLocaleString()}`);
+    if (amountMinor <= 0) {
+      toast.show({ title: t("loans.invalidAmount"), tone: "warning" });
+      return;
+    }
+    if (amountMinor > outstandingMinor) {
+      toast.show({
+        title: t("loans.maxAmount", { amount: etb(outstandingMinor).replace("ETB ", "") }),
+        tone: "warning",
+      });
+      return;
+    }
     setStep(2);
   };
 
-  const handleConfirm = () => {
-    setStep(3); // Go to PIN
-  };
-
   const handleSubmitPin = async () => {
-    Keyboard.dismiss();
     if (pin.length < 6) {
-      alert("Please enter your 6-digit PIN.");
+      toast.show({ title: t("loans.pinIncomplete"), tone: "warning" });
       return;
     }
     const pinOk = await verifyPin(pin);
     if (!pinOk) {
-      alert("Incorrect PIN. Please check your PIN and try again.");
+      setPinError(true);
+      setPin("");
+      toast.show({ title: t("loans.pinIncorrect"), tone: "danger" });
       return;
     }
-    repayMutation.mutate(amount * 100);
+    setBtnStatus("loading");
+    repayMutation.mutate();
   };
 
-  const Header = ({ title }: { title: string }) => (
-    <View style={styles.header}>
-      <TouchableOpacity onPress={() => step > 1 ? setStep((step - 1) as any) : onCancel()} style={styles.backBtn}>
-        <HugeiconsIcon icon={ArrowLeft01Icon} size={24} color={colors.textPrimary} />
-      </TouchableOpacity>
-      <Text style={styles.headerTitle}>{title}</Text>
-      <View style={{ width: 40 }} />
+  const back = () => {
+    if (step > 1 && step < 4) setStep((step - 1) as 1 | 2 | 3);
+    else onCancel();
+  };
+
+  const sheetHeader = (title: string) => (
+    <View style={styles.sheetHeader}>
+      <Pressable
+        onPress={back}
+        accessibilityRole="button"
+        accessibilityLabel={t("loans.back")}
+        style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+      >
+        <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
+      </Pressable>
+      <Text style={[styles.sheetTitle, { color: colors.text }]}>{title}</Text>
+      <View style={{ width: 44 }} />
     </View>
   );
 
-  if (step === 1) {
-    return (
-      <KeyboardAvoidingView 
-        style={{ flex: 1 }} 
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <View style={styles.container}>
-          <Header title="Repay Loan" />
-          <ScrollView 
-            style={styles.content} 
-            contentContainerStyle={{ flexGrow: 1 }}
-            keyboardShouldPersistTaps="handled" 
-            keyboardDismissMode="interactive"
-            showsVerticalScrollIndicator={false}
-          >
-            <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.questionTitle}>How much do you want to repay?</Text>
-                <Text style={styles.subText}>Outstanding Balance: ETB {outstanding.toLocaleString(undefined, {minimumFractionDigits: 2})}</Text>
-                
-                <View style={styles.inputContainer}>
-                  <Text style={styles.currencyPrefix}>ETB</Text>
-                  <TextInput
-                    style={styles.amountInput}
-                    keyboardType="numeric"
-                    returnKeyType="done"
-                    onSubmitEditing={Keyboard.dismiss}
-                    value={amountStr}
-                    onChangeText={setAmountStr}
-                    placeholder="0.00"
-                    placeholderTextColor={colors.textTertiary}
-                    autoFocus
-                  />
-                </View>
+  const quick = [0.25, 0.5, 1].map((f) => Math.round(outstandingMinor * f));
 
-                <View style={styles.quickAmounts}>
-                  {[outstanding * 0.25, outstanding * 0.5, outstanding].map((val, idx) => {
-                    const rounded = Math.round(val);
-                    if (rounded <= 0) return null;
-                    return (
-                      <TouchableOpacity 
-                        key={idx} 
-                        style={styles.quickAmountBtn} 
-                        onPress={() => {
-                          Keyboard.dismiss();
-                          setAmountStr(rounded.toString());
-                        }}
-                      >
-                        <Text style={styles.quickAmountText}>{idx === 2 ? "Full" : `ETB ${rounded}`}</Text>
-                      </TouchableOpacity>
-                    )
-                  })}
-                </View>
-              </View>
-            </TouchableWithoutFeedback>
-          </ScrollView>
-          <View style={styles.footer}>
-            <TouchableOpacity 
-              style={[styles.primaryBtn, (!amountStr || amount <= 0) && styles.btnDisabled]} 
-              disabled={!amountStr || amount <= 0} 
-              onPress={handleNextAmount}
-            >
-              <Text style={styles.primaryBtnText}>Continue</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    );
-  }
-
-  if (step === 2) {
-    return (
-      <View style={styles.container}>
-        <Header title="Review Repayment" />
-        <View style={styles.content}>
-          <View style={styles.reviewCard}>
-            <View style={styles.reviewRow}>
-              <Text style={styles.reviewLabel}>Payment Amount</Text>
-              <Text style={styles.reviewValueBold}>ETB {amount.toLocaleString(undefined, {minimumFractionDigits: 2})}</Text>
-            </View>
-            <View style={styles.divider} />
-            <View style={styles.reviewRow}>
-              <Text style={styles.reviewLabel}>Remaining Balance</Text>
-              <Text style={styles.reviewValue}>ETB {(outstanding - amount).toLocaleString(undefined, {minimumFractionDigits: 2})}</Text>
-            </View>
-            <View style={styles.reviewRow}>
-              <Text style={styles.reviewLabel}>Payment Method</Text>
-              <Text style={styles.reviewValue}>Wallet Balance</Text>
-            </View>
-          </View>
-        </View>
-        <View style={styles.footer}>
-          <TouchableOpacity style={styles.primaryBtn} onPress={handleConfirm}>
-            <Text style={styles.primaryBtnText}>Confirm Repayment</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    );
-  }
-
-  if (step === 3) {
-    return (
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-          <View style={styles.container}>
-            <Header title="Enter PIN" />
-            <ScrollView 
-              style={styles.content} 
-              contentContainerStyle={{ flexGrow: 1 }}
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="interactive"
-            >
-              <Text style={styles.questionTitle}>Confirm with PIN</Text>
-              <Text style={styles.subText}>Enter your 6-digit security PIN to authorize this payment.</Text>
-              
-              <View style={styles.pinContainer}>
-                <TextInput
-                  style={styles.pinInput}
-                  keyboardType="numeric"
-                  secureTextEntry
-                  maxLength={6}
-                  value={pin}
-                  onChangeText={setPin}
-                  autoFocus
+  const sheetBody = (
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 36 }}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    >
+      {step === 1 ? (
+        <>
+          {sheetHeader(t("loans.repayTitle"))}
+          <Text style={[styles.question, { color: colors.text }]}>{t("loans.repayQuestion")}</Text>
+          <Text style={[styles.sub, { color: colors.textMuted }]}>
+            {t("loans.outstandingBalance", { amount: etb(outstandingMinor, 2).replace("ETB ", "") })}
+          </Text>
+          <Gap h={20} />
+          <Card>
+            <MoneyField
+              value={amountMinor}
+              onChangeValue={setAmountMinor}
+              label={t("loans.amountToRepay")}
+              currency="ETB"
+              max={outstandingMinor > 0 ? outstandingMinor : undefined}
+            />
+            {outstandingMinor > 0 ? (
+              <>
+                <Gap h={18} />
+                <ElasticSlider
+                  value={amountMinor}
+                  onValueChange={(v) => setAmountMinor(Math.round(v))}
+                  min={0}
+                  max={outstandingMinor}
+                  step={outstandingMinor >= 100_000 ? 10_000 : 100}
+                  label={t("loans.amountToRepay")}
+                  showLabel={false}
+                  formatValue={(v) => etb(v)}
                 />
-              </View>
-            </ScrollView>
-            <View style={styles.footer}>
-              <TouchableOpacity 
-                style={[styles.primaryBtn, pin.length < 6 && styles.btnDisabled]} 
-                disabled={pin.length < 6 || repayMutation.isPending} 
-                onPress={handleSubmitPin}
-              >
-                {repayMutation.isPending ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <Text style={styles.primaryBtnText}>Submit</Text>
-                )}
-              </TouchableOpacity>
-            </View>
+              </>
+            ) : null}
+          </Card>
+          <Gap h={16} />
+          <View style={styles.quickRow}>
+            {quick.map((val, i) =>
+              val > 0 ? (
+                <Pressable
+                  key={i}
+                  onPress={() => setAmountMinor(val)}
+                  accessibilityRole="button"
+                  style={[styles.quickBtn, { backgroundColor: colors.azureSoft, borderColor: colors.border }]}
+                >
+                  <Text style={[styles.quickText, { color: colors.azure }]}>
+                    {i === 2 ? t("loans.full") : etb(val)}
+                  </Text>
+                </Pressable>
+              ) : null,
+            )}
           </View>
-        </TouchableWithoutFeedback>
-      </KeyboardAvoidingView>
-    );
-  }
+          <Gap h={24} />
+          <PrimaryButton
+            label={t("loans.continue")}
+            disabled={amountMinor <= 0}
+            onPress={handleNextAmount}
+          />
+        </>
+      ) : step === 2 ? (
+        <>
+          {sheetHeader(t("loans.reviewRepayment"))}
+          <View style={{ gap: 10 }}>
+            <MesobRow
+              title={t("loans.paymentAmount")}
+              trailing={<Text style={[styles.value, { color: colors.azure }]}>{etb(amountMinor, 2)}</Text>}
+            />
+            <MesobRow
+              title={t("loans.remainingBalance")}
+              trailing={<Text style={[styles.value, { color: colors.text }]}>{etb(outstandingMinor - amountMinor, 2)}</Text>}
+            />
+            <MesobRow
+              title={t("loans.paymentMethod")}
+              trailing={<Text style={[styles.value, { color: colors.text }]}>{t("loans.walletBalance")}</Text>}
+            />
+          </View>
+          <Gap h={24} />
+          <PrimaryButton label={t("loans.confirmRepayment")} onPress={() => setStep(3)} />
+        </>
+      ) : step === 3 ? (
+        <>
+          {sheetHeader(t("loans.enterPin"))}
+          <Text style={[styles.question, { color: colors.text }]}>{t("loans.pinTitle")}</Text>
+          <Text style={[styles.sub, { color: colors.textMuted }]}>{t("loans.pinSubtitle")}</Text>
+          <PinDots length={6} filled={pin.length} error={pinError} />
+          <PinPad
+            deleteLabel={t("loans.delete")}
+            disabled={repayMutation.isPending}
+            onDigit={(d) => {
+              setPinError(false);
+              setPin((p) => (p.length < 6 ? p + d : p));
+            }}
+            onDelete={() => setPin((p) => p.slice(0, -1))}
+          />
+          <Gap h={24} />
+          <StatusButton
+            status={repayMutation.isPending ? "loading" : btnStatus}
+            successLabel={t("loans.paymentSuccessful")}
+            errorLabel={t("loans.retry")}
+            disabled={pin.length < 6}
+            onPress={handleSubmitPin}
+          >
+            {t("loans.submit")}
+          </StatusButton>
+        </>
+      ) : (
+        <View style={styles.successWrap}>
+          <HugeiconsIcon icon={CheckmarkCircle02Icon} size={80} color={colors.success} strokeWidth={1.4} />
+          <Text style={[styles.successTitle, { color: colors.text }]}>{t("loans.paymentSuccessful")}</Text>
+          <Text style={[styles.successText, { color: colors.textMuted }]}>
+            {t("loans.paymentSuccessfulText", { amount: etb(amountMinor).replace("ETB ", "") })}
+          </Text>
+          <Gap h={10} />
+          <View style={{ alignSelf: "stretch" }}>
+            <PrimaryButton label={t("loans.backToLoans")} onPress={onComplete} />
+          </View>
+        </View>
+      )}
+    </ScrollView>
+  );
 
   return (
-    <View style={styles.container}>
-      <View style={styles.successContent}>
-        <HugeiconsIcon icon={CheckmarkCircle02Icon} size={80} color={colors.success} />
-        <Text style={styles.successTitle}>Payment Successful!</Text>
-        <Text style={styles.successDesc}>
-          You have successfully repaid ETB {amount.toLocaleString()} towards your loan.
-        </Text>
-      </View>
-      <View style={styles.footer}>
-        <TouchableOpacity style={styles.primaryBtn} onPress={onComplete}>
-          <Text style={styles.primaryBtnText}>Back to Loans</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
+    <MorphSheet
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) onCancel();
+      }}
+      snapPoints={[0.92]}
+      accessibilityLabel={t("loans.repayTitle")}
+      sheet={sheetBody}
+    >
+      <Screen scroll={false}>
+        <Header title={t("loans.repayTitle")} onBack={onCancel} />
+        <MesobRow
+          icon={Wallet01Icon}
+          title={t("loans.outstanding")}
+          subtitle={etb(outstandingMinor, 2)}
+        />
+      </Screen>
+    </MorphSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.surface },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 16 },
-  backBtn: { width: 40, height: 40, justifyContent: "center" },
-  headerTitle: { ...typography.bodyBold, fontSize: 18 },
-  content: { flex: 1, padding: 16 },
-  questionTitle: { ...typography.heading, fontSize: 24, marginBottom: 8 },
-  subText: { fontSize: 14, color: colors.textSecondary, marginBottom: 32 },
-  inputContainer: { flexDirection: "row", alignItems: "center", borderBottomWidth: 2, borderBottomColor: colors.primary, paddingBottom: 8, marginBottom: 24 },
-  currencyPrefix: { fontSize: 24, fontWeight: "600", color: colors.textPrimary, marginRight: 8 },
-  amountInput: { flex: 1, fontSize: 32, fontWeight: "700", color: colors.textPrimary },
-  quickAmounts: { flexDirection: "row", gap: 12 },
-  quickAmountBtn: { paddingVertical: 8, paddingHorizontal: 16, backgroundColor: colors.primaryLight, borderRadius: radius.full },
-  quickAmountText: { color: colors.primary, fontWeight: "600", fontSize: 14 },
-  reviewCard: { backgroundColor: "#F9FAFB", borderRadius: radius.lg, padding: 16, marginBottom: 24 },
-  reviewRow: { flexDirection: "row", justifyContent: "space-between", marginBottom: 12 },
-  reviewLabel: { fontSize: 14, color: colors.textSecondary },
-  reviewValue: { fontSize: 14, fontWeight: "600", color: colors.textPrimary },
-  reviewValueBold: { fontSize: 18, fontWeight: "700", color: colors.primary },
-  divider: { height: 1, backgroundColor: colors.border, marginVertical: 12 },
-  pinContainer: { alignItems: "center", marginTop: 20 },
-  pinInput: { fontSize: 32, letterSpacing: 10, borderBottomWidth: 2, borderBottomColor: colors.textPrimary, paddingBottom: 8, width: 260, textAlign: "center" },
-  successContent: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32 },
-  successTitle: { fontSize: 28, fontWeight: "800", color: colors.textPrimary, marginTop: 24, marginBottom: 12 },
-  successDesc: { fontSize: 15, color: colors.textSecondary, textAlign: "center", lineHeight: 22 },
-  footer: { padding: 16, paddingBottom: 32 },
-  primaryBtn: { backgroundColor: colors.primary, paddingVertical: 16, borderRadius: radius.lg, alignItems: "center" },
-  btnDisabled: { opacity: 0.5 },
-  primaryBtnText: { color: "#FFF", fontSize: 16, fontWeight: "700" },
+  sheetHeader: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    paddingVertical: 14,
+  },
+  sheetTitle: { fontSize: 18, fontWeight: "800" },
+  iconBtn: {
+    width: 44, height: 44, borderRadius: 22, alignItems: "center",
+    justifyContent: "center", borderWidth: 1,
+  },
+  question: { fontSize: 24, fontWeight: "800", letterSpacing: -0.4 },
+  sub: { fontSize: 14, lineHeight: 20, marginTop: 6 },
+  value: { fontSize: 15, fontWeight: "700" },
+  quickRow: { flexDirection: "row", gap: 10, flexWrap: "wrap" },
+  quickBtn: { paddingVertical: 9, paddingHorizontal: 16, borderRadius: 999, borderWidth: 1 },
+  quickText: { fontSize: 14, fontWeight: "700" },
+  successWrap: { alignItems: "center", paddingTop: 48, paddingHorizontal: 12, gap: 14 },
+  successTitle: { fontSize: 28, fontWeight: "800", textAlign: "center" },
+  successText: { fontSize: 15, lineHeight: 22, textAlign: "center" },
 });

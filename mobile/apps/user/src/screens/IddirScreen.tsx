@@ -1,14 +1,12 @@
-import { View, StyleSheet } from "react-native";
+import { View } from "react-native";
 import { IddirGroupList } from "../../../../src/features/iddir/IddirGroupList";
+import { useKinetikTheme } from "../../../../src/lib/kinetik/tokens/theme";
 
 export function IddirScreen() {
+  const { colors } = useKinetikTheme();
   return (
-    <View style={styles.container}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
       <IddirGroupList />
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#F5F6FA" },
-});

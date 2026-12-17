@@ -1,160 +1,210 @@
-import React from "react";
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator } from "react-native";
+/**
+ * Loan detail — Kinetik redesign. Same query as before: GET /loans,
+ * find by loan_id. Donut paid vs remaining replaces the old progress bar;
+ * timeline/calendar use the real created / due / repaid dates only.
+ */
+import React, { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@mesob/api/client";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft01Icon, Briefcase02Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
-import { colors, spacing, radius, typography, shadow } from "../../../../../src/theme/tokens";
+import {
+  ArrowLeft01Icon, Briefcase02Icon, Calendar01Icon, HistoryIcon, Wallet01Icon,
+} from "@hugeicons/core-free-icons";
+import { useKinetikTheme } from "../../../../../src/lib/kinetik/tokens/theme";
+import { ParallaxHeader } from "../../../../../src/components/kinetik/parallax-header";
+import { DonutChart } from "../../../../../src/components/kinetik/donut-chart";
+import { Countdown } from "../../../../../src/components/kinetik/countdown";
+import { Timeline } from "../../../../../src/components/kinetik/timeline";
+import { MonthCalendar } from "../../../../../src/components/kinetik/month-calendar";
+import { EmptyState } from "../../../../../src/components/kinetik/empty-state";
+import { NoticeBar } from "../../../../../src/components/kinetik/notice-bar";
+import {
+  Card, Header, MesobRow, Screen, StatusPill, TAB_BAR_CLEARANCE,
+} from "../../../../../src/components/mesob";
+import { useT } from "../../../../../src/i18n";
+import {
+  Gap, LoanSkeleton, PrimaryButton, SectionLabel, etb, fmtDate, isActiveLoan,
+  lifecycleEvents, markedDates, paidMinor, parseDate, purposeLabel, statusLabel,
+  statusTone, totalMinor, type Loan,
+} from "./shared";
 
-interface Loan {
-  loan_id: string;
-  status: string;
-  principal_minor: number;
-  fee_minor: number;
-  outstanding_minor: number;
-  created_at: string;
-  due_date: string;
-  purpose: string;
-}
+export function LoanDetails({
+  loanId, onBack, onViewTransactions, onRepay,
+}: {
+  loanId: string;
+  onBack: () => void;
+  onViewTransactions: () => void;
+  onRepay: (id: string, out: number) => void;
+}) {
+  const t = useT();
+  const { colors } = useKinetikTheme();
+  const insets = useSafeAreaInsets();
+  const [pickedDay, setPickedDay] = useState<Date | null>(null);
 
-export function LoanDetails({ loanId, onBack, onViewTransactions, onRepay }: { loanId: string, onBack: () => void, onViewTransactions: () => void, onRepay: (id: string, out: number) => void }) {
-  const { data: loansData, isLoading } = useQuery({ 
-    queryKey: ["loans"], 
-    queryFn: () => apiFetch<{ data: Loan[] }>("/loans") 
+  const loansQuery = useQuery({
+    queryKey: ["loans"],
+    queryFn: () => apiFetch<{ data: Loan[] }>("/loans"),
   });
+  const loan = loansQuery.data?.data?.find((l) => l.loan_id === loanId);
 
-  const loan = loansData?.data?.find(l => l.loan_id === loanId);
-
-  if (isLoading) {
+  if (loansQuery.isLoading) {
     return (
-      <View style={[styles.container, { justifyContent: "center", alignItems: "center" }]}>
-        <ActivityIndicator size="large" color={colors.primary} />
-      </View>
+      <Screen>
+        <Header title={t("loans.loanDetails")} onBack={onBack} />
+        <LoanSkeleton label={t("loans.loading")} />
+      </Screen>
     );
   }
 
   if (!loan) {
     return (
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-            <HugeiconsIcon icon={ArrowLeft01Icon} size={24} color={colors.textPrimary} />
-          </TouchableOpacity>
-        </View>
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-          <Text style={{ color: colors.textSecondary }}>Loan not found</Text>
-        </View>
-      </View>
+      <Screen>
+        <Header title={t("loans.loanDetails")} onBack={onBack} />
+        {loansQuery.isError ? (
+          <NoticeBar
+            messages={[{
+              text: t("loans.loansUnavailable"),
+              action: { label: t("loans.retry"), onPress: () => loansQuery.refetch() },
+            }]}
+          />
+        ) : (
+          <EmptyState
+            title={t("loans.loanNotFound")}
+            icon={<HugeiconsIcon icon={Wallet01Icon} size={26} color={colors.azure} strokeWidth={1.7} />}
+            action={{ label: t("loans.back"), onPress: onBack }}
+          />
+        )}
+      </Screen>
     );
   }
 
-  const isActive = loan.status === "ACTIVE" || loan.status === "OVERDUE";
-  const totalRepayment = (loan.principal_minor + loan.fee_minor) / 100;
-  const outstanding = loan.outstanding_minor / 100;
-  const paid = totalRepayment - outstanding;
-  const progress = Math.min(Math.max(paid / totalRepayment, 0), 1);
+  const active = isActiveLoan(loan);
+  const overdue = loan.status?.toUpperCase() === "OVERDUE";
+  const due = parseDate(loan.due_date);
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-          <HugeiconsIcon icon={ArrowLeft01Icon} size={24} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Loan Details</Text>
-        <View style={{ width: 40 }} />
-      </View>
-
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={[styles.card, shadow.sm, { alignItems: "center", paddingVertical: 24 }]}>
-          <View style={styles.iconBg}>
-            <HugeiconsIcon icon={Briefcase02Icon} size={32} color={colors.primary} />
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <ParallaxHeader
+        title={purposeLabel(t, loan.purpose)}
+        subtitle={`${statusLabel(t, loan.status)} · ${t("loans.dueOn", { date: fmtDate(loan.due_date) })}`}
+        headerHeight={250}
+        header={
+          <View style={[styles.artwork, { backgroundColor: colors.azureSoft }]}>
+            <HugeiconsIcon icon={Briefcase02Icon} size={120} color={colors.azure} strokeWidth={0.8} />
           </View>
-          <Text style={styles.loanPurpose}>{loan.purpose || "Loan"}</Text>
-          <View style={[styles.badge, isActive ? styles.badgeActive : styles.badgeInactive]}>
-            <Text style={[styles.badgeText, isActive ? { color: colors.success } : { color: colors.textSecondary }]}>
-              {loan.status}
-            </Text>
-          </View>
-
-          <Text style={styles.amountLabel}>Outstanding Balance</Text>
-          <Text style={styles.amountValue}>ETB {outstanding.toLocaleString(undefined, {minimumFractionDigits: 2})}</Text>
-          
-          <View style={styles.progressContainer}>
-            <View style={styles.progressBarBg}>
-              <View style={[styles.progressBarFill, { width: `${progress * 100}%` }]} />
+        }
+        contentContainerStyle={{ paddingBottom: TAB_BAR_CLEARANCE }}
+      >
+        <View style={{ paddingHorizontal: 20, paddingTop: 20 }}>
+          <Card>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{t("loans.outstanding")}</Text>
+              <StatusPill label={statusLabel(t, loan.status)} tone={statusTone(loan.status)} />
             </View>
-            <View style={styles.progressTextRow}>
-              <Text style={styles.progressText}>ETB {paid.toLocaleString()} Paid</Text>
-              <Text style={styles.progressText}>ETB {totalRepayment.toLocaleString()} Total</Text>
-            </View>
+            <DonutChart
+              data={[
+                { label: t("loans.paid"), value: paidMinor(loan), color: colors.success },
+                {
+                  label: t("loans.remaining"), value: loan.outstanding_minor,
+                  color: overdue ? colors.danger : colors.azure,
+                },
+              ]}
+              centerLabel={t("loans.outstanding")}
+              formatValue={(v) => etb(v)}
+              accessibilityLabel={t("loans.loanDetails")}
+              style={{ alignSelf: "center", marginTop: 8 }}
+            />
+            {active && due && due.getTime() > Date.now() ? (
+              <View style={{ marginTop: 14 }}>
+                <Text style={[styles.muted, { color: colors.textMuted, marginBottom: 8 }]}>
+                  {t("loans.nextDue")}
+                </Text>
+                <Countdown
+                  to={due}
+                  labels={{
+                    days: t("countdown.days"), hours: t("countdown.hours"),
+                    minutes: t("countdown.minutes"), seconds: t("countdown.seconds"),
+                  }}
+                  liveLabel={t("countdown.dueNow")}
+                  accessibilityLabel={t("loans.nextDue")}
+                />
+              </View>
+            ) : null}
+          </Card>
+
+          <SectionLabel>{t("loans.details")}</SectionLabel>
+          <View style={{ gap: 10 }}>
+            <MesobRow icon={Wallet01Icon} title={t("loans.principal")} trailing={<Text style={[styles.value, { color: colors.text }]}>{etb(loan.principal_minor)}</Text>} />
+            <MesobRow icon={Wallet01Icon} title={t("loans.fee")} trailing={<Text style={[styles.value, { color: colors.text }]}>{etb(loan.fee_minor)}</Text>} />
+            <MesobRow icon={Wallet01Icon} title={t("loans.totalRepayment")} trailing={<Text style={[styles.value, { color: colors.text }]}>{etb(totalMinor(loan))}</Text>} />
+            <MesobRow icon={Calendar01Icon} title={t("loans.createdOn")} trailing={<Text style={[styles.value, { color: colors.text }]}>{fmtDate(loan.created_at)}</Text>} />
+            <MesobRow icon={Calendar01Icon} title={t("loans.dueDate")} trailing={<Text style={[styles.value, { color: overdue ? colors.danger : colors.text }]}>{fmtDate(loan.due_date)}</Text>} />
+            {loan.repaid_at ? (
+              <MesobRow icon={Calendar01Icon} title={t("loans.repaidOn")} trailing={<Text style={[styles.value, { color: colors.text }]}>{fmtDate(loan.repaid_at)}</Text>} />
+            ) : null}
           </View>
+
+          <SectionLabel>{t("loans.lifecycle")}</SectionLabel>
+          <Card>
+            <Timeline events={lifecycleEvents(t, loan)} />
+          </Card>
+
+          <SectionLabel>{t("loans.repaymentDate")}</SectionLabel>
+          <Card>
+            <MonthCalendar
+              value={pickedDay ?? due}
+              onChange={setPickedDay}
+              marked={markedDates(loan)}
+              initialMonth={due ?? undefined}
+              monthNames={t("loans.months").split(",")}
+              dayNames={t("loans.weekdays").split(",")}
+            />
+          </Card>
+
+          <Gap h={20} />
+          <MesobRow icon={HistoryIcon} title={t("loans.viewTransactions")} onPress={onViewTransactions} />
+          {active ? (
+            <>
+              <Gap h={14} />
+              <PrimaryButton
+                label={t("loans.makeRepayment")}
+                danger={overdue}
+                onPress={() => onRepay(loan.loan_id, loan.outstanding_minor)}
+              />
+            </>
+          ) : null}
         </View>
+      </ParallaxHeader>
 
-        <View style={[styles.detailsCard, shadow.sm]}>
-          <Text style={styles.sectionTitle}>Details</Text>
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Loan Amount</Text>
-            <Text style={styles.detailValue}>ETB {(loan.principal_minor / 100).toLocaleString()}</Text>
-          </View>
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Fee (5%)</Text>
-            <Text style={styles.detailValue}>ETB {(loan.fee_minor / 100).toLocaleString()}</Text>
-          </View>
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Created On</Text>
-            <Text style={styles.detailValue}>{new Date(loan.created_at).toLocaleDateString()}</Text>
-          </View>
-          <View style={[styles.detailRow, { borderBottomWidth: 0 }]}>
-            <Text style={styles.detailLabel}>Due Date</Text>
-            <Text style={styles.detailValue}>{new Date(loan.due_date).toLocaleDateString()}</Text>
-          </View>
-        </View>
-
-        <TouchableOpacity style={[styles.transactionsBtn, shadow.sm]} onPress={onViewTransactions}>
-          <Text style={styles.transactionsBtnText}>View Transactions</Text>
-          <HugeiconsIcon icon={ArrowRight01Icon} size={20} color={colors.primary} />
-        </TouchableOpacity>
-
-        {isActive && (
-          <TouchableOpacity 
-            style={styles.primaryBtn} 
-            onPress={() => onRepay(loan.loan_id, loan.outstanding_minor)}
-          >
-            <Text style={styles.primaryBtnText}>Make Repayment</Text>
-          </TouchableOpacity>
-        )}
-      </ScrollView>
+      <Pressable
+        onPress={onBack}
+        accessibilityRole="button"
+        accessibilityLabel={t("loans.back")}
+        style={[
+          styles.backBtn,
+          {
+            top: insets.top + 8,
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+          },
+        ]}
+      >
+        <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
+      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.surface },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 16 },
-  backBtn: { width: 40, height: 40, justifyContent: "center" },
-  headerTitle: { ...typography.bodyBold, fontSize: 18 },
-  content: { padding: 16, paddingBottom: 100 },
-  card: { backgroundColor: "#FFF", borderRadius: radius.lg, padding: 16, marginBottom: 16 },
-  iconBg: { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.primaryLight, alignItems: "center", justifyContent: "center", marginBottom: 12 },
-  loanPurpose: { fontSize: 20, fontWeight: "700", color: colors.textPrimary, marginBottom: 8 },
-  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.sm, marginBottom: 24 },
-  badgeActive: { backgroundColor: colors.successLight },
-  badgeInactive: { backgroundColor: "#F3F4F6" },
-  badgeText: { fontSize: 12, fontWeight: "700" },
-  amountLabel: { fontSize: 14, color: colors.textSecondary, marginBottom: 4 },
-  amountValue: { fontSize: 32, fontWeight: "800", color: colors.textPrimary, marginBottom: 24 },
-  progressContainer: { width: "100%", paddingHorizontal: 16 },
-  progressBarBg: { height: 8, backgroundColor: "#E5E7EB", borderRadius: 4, width: "100%", overflow: "hidden" },
-  progressBarFill: { height: 8, backgroundColor: colors.success, borderRadius: 4 },
-  progressTextRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
-  progressText: { fontSize: 12, color: colors.textSecondary, fontWeight: "500" },
-  detailsCard: { backgroundColor: "#FFF", borderRadius: radius.lg, padding: 16, marginBottom: 16 },
-  sectionTitle: { ...typography.bodyBold, marginBottom: 16 },
-  detailRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
-  detailLabel: { fontSize: 14, color: colors.textSecondary },
-  detailValue: { fontSize: 14, fontWeight: "600", color: colors.textPrimary },
-  transactionsBtn: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#FFF", padding: 16, borderRadius: radius.lg, marginBottom: 24 },
-  transactionsBtnText: { fontSize: 15, fontWeight: "600", color: colors.primary },
-  primaryBtn: { backgroundColor: colors.primaryDark, paddingVertical: 16, borderRadius: radius.lg, alignItems: "center" },
-  primaryBtnText: { color: "#FFF", fontSize: 16, fontWeight: "700" },
+  artwork: { flex: 1, alignItems: "flex-end", justifyContent: "flex-start", padding: 24, opacity: 0.9 },
+  backBtn: {
+    position: "absolute", left: 16, width: 44, height: 44, borderRadius: 22,
+    alignItems: "center", justifyContent: "center", borderWidth: 1,
+  },
+  cardTitle: { fontSize: 17, fontWeight: "800", flex: 1 },
+  muted: { fontSize: 13, textAlign: "center" },
+  rowBetween: { flexDirection: "row", alignItems: "center", gap: 10 },
+  value: { fontSize: 15, fontWeight: "700" },
 });

@@ -1,4 +1,4 @@
-import { BlurTargetView, BlurView } from 'expo-blur';
+import { BlurView } from 'expo-blur';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Pressable,
@@ -72,7 +72,6 @@ export function MorphSheet({
   const theme = useKinetikTheme();
   const reduced = useReduceMotion();
   const haptic = useHaptic(haptics);
-  const target = useRef<View>(null);
   const [height, setHeight] = useState(0);
   const snaps = [...snapPoints].sort((a, b) => a - b);
   const tops = snaps.map((s) => height * (1 - s));
@@ -221,9 +220,7 @@ export function MorphSheet({
         importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}
         accessibilityElementsHidden={open}
       >
-        <BlurTargetView ref={target} style={styles.fill}>
-          {children}
-        </BlurTargetView>
+        <View style={styles.fill}>{children}</View>
       </Animated.View>
 
       <Animated.View
@@ -233,8 +230,6 @@ export function MorphSheet({
         {blur ? (
           <AnimatedBlurView
             style={StyleSheet.absoluteFill}
-            blurTarget={target}
-            blurMethod="dimezisBlurViewSdk31Plus"
             tint={theme.scheme === 'dark' ? 'dark' : 'light'}
             animatedProps={blurProps}
           />

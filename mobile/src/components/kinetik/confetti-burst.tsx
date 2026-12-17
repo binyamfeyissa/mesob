@@ -229,7 +229,6 @@ export function ConfettiBurst({
             sprites={sprites}
             transforms={transforms}
             colors={tints}
-            colorBlendMode="modulate"
           />
         </Canvas>
       </View>

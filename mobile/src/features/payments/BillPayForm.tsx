@@ -1,86 +1,167 @@
-import { useState } from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert } from "react-native";
+/**
+ * Pay a bill — real endpoint POST /payments/bill.
+ * Server expects `account_ref` (not `reference`) and holds the payment
+ * PENDING until the biller confirms; never shown as paid before that.
+ */
+import { useRef, useState } from "react";
+import { ScrollView, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
 import { generateCaptureKey } from "../../sync/idempotency";
 import { verifyPin } from "../../utils/pin";
+import { MorphSheet } from "../../components/kinetik/morph-sheet";
+import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
+import type { ButtonStatus } from "../../components/kinetik/status-button";
+import { StatusPill, formatETB, useToast } from "../../components/mesob";
+import { useWalletBalance } from "../wallet/BalanceCard";
+import { AmountStep, ConfirmPinSheet, TextField } from "./PaymentFlow";
+import { useT } from "../../i18n";
 
 export function BillPayForm() {
+  const t = useT();
+  const toast = useToast();
   const queryClient = useQueryClient();
+  const { balanceMinor, hasBalance } = useWalletBalance();
+
   const [billerId, setBillerId] = useState("");
   const [accountRef, setAccountRef] = useState("");
-  const [amountETB, setAmountETB] = useState("");
+  const [amountMinor, setAmountMinor] = useState(0);
   const [pin, setPin] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [pinError, setPinError] = useState<string | undefined>();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [status, setStatus] = useState<ButtonStatus>("idle");
+  const [confetti, setConfetti] = useState(0);
+  const idemRef = useRef<string | null>(null);
 
-  const handlePay = async () => {
-    const amount = parseFloat(amountETB);
-    if (!billerId || !accountRef || isNaN(amount) || amount <= 0 || !pin) {
-      Alert.alert("Fill in all fields");
+  const amountError =
+    amountMinor > 0 && hasBalance && amountMinor > balanceMinor ? t("money.insufficient") : undefined;
+  const canContinue =
+    billerId.trim().length > 0 && accountRef.trim().length > 0 && amountMinor > 0 && !amountError;
+
+  const openConfirm = () => {
+    setPin("");
+    setPinError(undefined);
+    setStatus("idle");
+    idemRef.current = generateCaptureKey();
+    setSheetOpen(true);
+  };
+
+  const pay = async () => {
+    if (status === "loading" || status === "success") return;
+    if (!(await verifyPin(pin))) {
+      setPinError(t("money.wrongPin"));
+      setPin("");
       return;
     }
-    const pinOk = await verifyPin(pin);
-    if (!pinOk) {
-      Alert.alert("Incorrect PIN", "Please check your PIN and try again.");
-      return;
-    }
-    setLoading(true);
-    const idemKey = generateCaptureKey();
+    setPinError(undefined);
+    setStatus("loading");
+    const idemKey = idemRef.current ?? generateCaptureKey();
     try {
-      // Bill payment holds PENDING until biller confirms — never optimistically completed
-      const res = await apiFetch<{ data: { transaction_id: string; status: string; biller_ref: string } }>(
+      const res = await apiFetch<{ data: { transaction_id?: string; status?: string; biller_ref?: string } }>(
         "/payments/bill",
         {
           method: "POST",
           headers: { "Idempotency-Key": idemKey },
           body: JSON.stringify({
-            biller_id: billerId,
-            reference: accountRef,
-            amount_minor: Math.round(amount * 100),
-            idempotency_key: idemKey, // also sending in body as per OpenAPI schema
+            biller_id: billerId.trim(),
+            account_ref: accountRef.trim(),
+            amount_minor: amountMinor,
+            idempotency_key: idemKey,
           }),
-        }
+        },
       );
-      const msg = res.data.status === "COMPLETED"
-        ? `Bill paid. Ref: ${res.data.biller_ref}`
-        : `Payment submitted. Status: PENDING — awaiting biller confirmation.`;
       queryClient.invalidateQueries({ queryKey: ["balance"] });
       queryClient.invalidateQueries({ queryKey: ["entries"] });
-      Alert.alert("Done", msg);
-      setBillerId(""); setAccountRef(""); setAmountETB(""); setPin("");
-    } catch (e: any) {
-      Alert.alert("Payment failed", e.message);
-    } finally {
-      setLoading(false);
+      const completed = res?.data?.status === "COMPLETED";
+      setStatus("success");
+      if (completed) setConfetti((c) => c + 1);
+      toast.show({
+        title: completed ? t("money.statusCompleted") : t("money.billSubmitted"),
+        description: completed
+          ? t("money.billPaidSub", {
+              amount: formatETB(amountMinor),
+              ref: res?.data?.biller_ref || res?.data?.transaction_id || "—",
+            })
+          : t("money.billPendingSub"),
+        tone: completed ? "success" : "warning",
+      });
+      setTimeout(() => {
+        setSheetOpen(false);
+        setBillerId("");
+        setAccountRef("");
+        setAmountMinor(0);
+        setPin("");
+        setStatus("idle");
+      }, 900);
+    } catch (e) {
+      setStatus("error");
+      idemRef.current = generateCaptureKey();
+      toast.show({
+        title: t("money.paymentFailed"),
+        description: e instanceof Error ? e.message : undefined,
+        tone: "danger",
+      });
     }
   };
 
   return (
-    <View style={styles.form}>
-      <Text style={styles.title}>Pay Bill</Text>
-      <Text style={styles.note}>Status stays PENDING until the biller confirms receipt.</Text>
-      <Text style={styles.label}>Biller ID</Text>
-      <TextInput style={styles.input} value={billerId} onChangeText={setBillerId} placeholder="Biller ID" accessibilityLabel="Biller ID" />
-      <Text style={styles.label}>Account / Bill Reference</Text>
-      <TextInput style={styles.input} value={accountRef} onChangeText={setAccountRef} placeholder="Account number" accessibilityLabel="Bill account reference" />
-      <Text style={styles.label}>Amount (ETB)</Text>
-      <TextInput style={styles.input} value={amountETB} onChangeText={setAmountETB} keyboardType="decimal-pad" placeholder="0.00" accessibilityLabel="Amount" />
-      <Text style={styles.label}>Your PIN</Text>
-      <TextInput style={styles.input} value={pin} onChangeText={setPin} keyboardType="number-pad" secureTextEntry maxLength={6} placeholder="••••" accessibilityLabel="PIN" />
-      <TouchableOpacity style={[styles.btn, loading && styles.disabled]} onPress={handlePay} disabled={loading} accessibilityRole="button">
-        <Text style={styles.btnText}>{loading ? "Submitting..." : "Pay Bill"}</Text>
-      </TouchableOpacity>
-    </View>
+    <ConfettiBurst trigger={confetti} style={{ flex: 1 }}>
+      <MorphSheet
+        open={sheetOpen}
+        onOpenChange={(open) => { if (status !== "loading") setSheetOpen(open); }}
+        snapPoints={[0.78, 0.94]}
+        accessibilityLabel={t("money.confirmTitle")}
+        sheet={
+          <ConfirmPinSheet
+            title={t("money.confirmTitle")}
+            rows={[
+              { label: t("money.to"), value: billerId.trim() },
+              { label: t("money.accountRef"), value: accountRef.trim() },
+              { label: t("money.amount"), value: `ETB ${formatETB(amountMinor)}` },
+            ]}
+            pin={pin}
+            onPinChange={(p) => { setPin(p); setPinError(undefined); }}
+            pinError={pinError}
+            status={status}
+            confirmLabel={t("money.pay")}
+            onConfirm={pay}
+            onBack={() => setSheetOpen(false)}
+          />
+        }
+      >
+        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <View style={{ gap: 18 }}>
+            <View style={{ flexDirection: "row" }}>
+              <StatusPill label={t("money.statusPending")} tone="warning" />
+            </View>
+            <AmountStep
+              amountMinor={amountMinor}
+              onAmountChange={setAmountMinor}
+              balanceMinor={hasBalance ? balanceMinor : undefined}
+              error={amountError}
+              canContinue={canContinue}
+              onContinue={openConfirm}
+            >
+              <View style={{ gap: 18 }}>
+                <TextField
+                  label={t("money.billerId")}
+                  value={billerId}
+                  onChangeText={setBillerId}
+                  placeholder={t("money.billerId")}
+                  hint={t("money.billerIdHint")}
+                />
+                <TextField
+                  label={t("money.accountRef")}
+                  value={accountRef}
+                  onChangeText={setAccountRef}
+                  placeholder={t("money.accountRef")}
+                  hint={t("money.accountRefHint")}
+                />
+              </View>
+            </AmountStep>
+          </View>
+        </ScrollView>
+      </MorphSheet>
+    </ConfettiBurst>
   );
 }
-
-const styles = StyleSheet.create({
-  form: { padding: 16 },
-  title: { fontSize: 20, fontWeight: "700", color: "#0F1B3D", marginBottom: 8 },
-  note: { fontSize: 12, color: "#6B7280", marginBottom: 20, fontStyle: "italic" },
-  label: { fontSize: 13, color: "#6B7280", marginBottom: 6 },
-  input: { borderWidth: 1, borderColor: "#D1D5DB", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 14, fontSize: 16, marginBottom: 14, backgroundColor: "#FFF" },
-  btn: { backgroundColor: "#1B4FDE", borderRadius: 10, paddingVertical: 16, alignItems: "center", marginTop: 8 },
-  disabled: { opacity: 0.5 },
-  btnText: { color: "#FFF", fontWeight: "700", fontSize: 16 },
-});

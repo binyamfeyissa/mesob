@@ -1,72 +1,146 @@
-import { useState } from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert } from "react-native";
+/**
+ * Pay a merchant — real endpoint POST /payments/merchant.
+ * This debits the wallet to a merchant; it is NOT a deposit/top-up.
+ */
+import { useRef, useState } from "react";
+import { ScrollView, View } from "react-native";
+import { useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
 import { generateCaptureKey } from "../../sync/idempotency";
 import { verifyPin } from "../../utils/pin";
+import { MorphSheet } from "../../components/kinetik/morph-sheet";
+import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
+import type { ButtonStatus } from "../../components/kinetik/status-button";
+import { formatETB, useToast } from "../../components/mesob";
+import { useWalletBalance } from "../wallet/BalanceCard";
+import { AmountStep, ConfirmPinSheet, TextField } from "./PaymentFlow";
+import { useT } from "../../i18n";
 
 export function MerchantPayForm() {
-  const [merchantId, setMerchantId] = useState("");
-  const [amountETB, setAmountETB] = useState("");
-  const [pin, setPin] = useState("");
-  const [loading, setLoading] = useState(false);
+  const t = useT();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const { balanceMinor, hasBalance } = useWalletBalance();
 
-  const handlePay = async () => {
-    const amount = parseFloat(amountETB);
-    if (!merchantId || isNaN(amount) || amount <= 0 || !pin) {
-      Alert.alert("Fill in all fields including your PIN");
+  const [merchantId, setMerchantId] = useState("");
+  const [amountMinor, setAmountMinor] = useState(0);
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState<string | undefined>();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [status, setStatus] = useState<ButtonStatus>("idle");
+  const [confetti, setConfetti] = useState(0);
+  const idemRef = useRef<string | null>(null);
+
+  const amountError =
+    amountMinor > 0 && hasBalance && amountMinor > balanceMinor ? t("money.insufficient") : undefined;
+  const canContinue = merchantId.trim().length > 0 && amountMinor > 0 && !amountError;
+
+  const openConfirm = () => {
+    setPin("");
+    setPinError(undefined);
+    setStatus("idle");
+    idemRef.current = generateCaptureKey();
+    setSheetOpen(true);
+  };
+
+  const pay = async () => {
+    if (status === "loading" || status === "success") return;
+    if (!(await verifyPin(pin))) {
+      setPinError(t("money.wrongPin"));
+      setPin("");
       return;
     }
-    const pinOk = await verifyPin(pin);
-    if (!pinOk) {
-      Alert.alert("Incorrect PIN", "Please check your PIN and try again.");
-      return;
-    }
-    setLoading(true);
-    const idemKey = generateCaptureKey();
+    setPinError(undefined);
+    setStatus("loading");
+    const idemKey = idemRef.current ?? generateCaptureKey();
     try {
-      const res = await apiFetch<{ data: { transaction_id: string; status: string; receipt_ref: string } }>(
+      const res = await apiFetch<{ data: { transaction_id?: string; status?: string; receipt_ref?: string } }>(
         "/payments/merchant",
         {
           method: "POST",
           headers: { "Idempotency-Key": idemKey },
           body: JSON.stringify({
-            merchant_id: merchantId,
-            amount_minor: Math.round(amount * 100),
-            idempotency_key: idemKey, // also sending in body as per OpenAPI schema
+            merchant_id: merchantId.trim(),
+            amount_minor: amountMinor,
+            idempotency_key: idemKey,
           }),
-        }
+        },
       );
-      Alert.alert("Paid", `Receipt: ${res.data.receipt_ref}`);
-      setMerchantId(""); setAmountETB(""); setPin("");
-    } catch (e: any) {
-      Alert.alert("Payment failed", e.message);
-    } finally {
-      setLoading(false);
+      queryClient.invalidateQueries({ queryKey: ["balance"] });
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
+      setStatus("success");
+      setConfetti((c) => c + 1);
+      toast.show({
+        title: t("money.merchantPaid"),
+        description: t("money.merchantPaidSub", {
+          amount: formatETB(amountMinor),
+          ref: res?.data?.receipt_ref || res?.data?.transaction_id || "—",
+        }),
+        tone: "success",
+      });
+      setTimeout(() => {
+        setSheetOpen(false);
+        setMerchantId("");
+        setAmountMinor(0);
+        setPin("");
+        setStatus("idle");
+      }, 900);
+    } catch (e) {
+      setStatus("error");
+      idemRef.current = generateCaptureKey();
+      toast.show({
+        title: t("money.paymentFailed"),
+        description: e instanceof Error ? e.message : undefined,
+        tone: "danger",
+      });
     }
   };
 
   return (
-    <View style={styles.form}>
-      <Text style={styles.title}>Pay Merchant</Text>
-      <Text style={styles.label}>Merchant ID</Text>
-      <TextInput style={styles.input} value={merchantId} onChangeText={setMerchantId} placeholder="Merchant ID" accessibilityLabel="Merchant ID" />
-      <Text style={styles.label}>Amount (ETB)</Text>
-      <TextInput style={styles.input} value={amountETB} onChangeText={setAmountETB} keyboardType="decimal-pad" placeholder="0.00" accessibilityLabel="Amount" />
-      <Text style={styles.label}>Your PIN</Text>
-      <TextInput style={styles.input} value={pin} onChangeText={setPin} keyboardType="number-pad" secureTextEntry maxLength={6} placeholder="••••" accessibilityLabel="PIN" />
-      <TouchableOpacity style={[styles.btn, loading && styles.disabled]} onPress={handlePay} disabled={loading} accessibilityRole="button">
-        <Text style={styles.btnText}>{loading ? "Processing..." : "Pay"}</Text>
-      </TouchableOpacity>
-    </View>
+    <ConfettiBurst trigger={confetti} style={{ flex: 1 }}>
+      <MorphSheet
+        open={sheetOpen}
+        onOpenChange={(open) => { if (status !== "loading") setSheetOpen(open); }}
+        snapPoints={[0.78, 0.94]}
+        accessibilityLabel={t("money.confirmTitle")}
+        sheet={
+          <ConfirmPinSheet
+            title={t("money.confirmTitle")}
+            rows={[
+              { label: t("money.to"), value: merchantId.trim() },
+              { label: t("money.amount"), value: `ETB ${formatETB(amountMinor)}` },
+            ]}
+            pin={pin}
+            onPinChange={(p) => { setPin(p); setPinError(undefined); }}
+            pinError={pinError}
+            status={status}
+            confirmLabel={t("money.pay")}
+            onConfirm={pay}
+            onBack={() => setSheetOpen(false)}
+          />
+        }
+      >
+        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <View style={{ gap: 18 }}>
+            <AmountStep
+              amountMinor={amountMinor}
+              onAmountChange={setAmountMinor}
+              balanceMinor={hasBalance ? balanceMinor : undefined}
+              error={amountError}
+              canContinue={canContinue}
+              onContinue={openConfirm}
+            >
+              <TextField
+                label={t("money.merchantId")}
+                value={merchantId}
+                onChangeText={setMerchantId}
+                placeholder={t("money.merchantId")}
+                hint={t("money.merchantIdHint")}
+              />
+            </AmountStep>
+          </View>
+        </ScrollView>
+      </MorphSheet>
+    </ConfettiBurst>
   );
 }
-
-const styles = StyleSheet.create({
-  form: { padding: 16 },
-  title: { fontSize: 20, fontWeight: "700", color: "#0F1B3D", marginBottom: 20 },
-  label: { fontSize: 13, color: "#6B7280", marginBottom: 6 },
-  input: { borderWidth: 1, borderColor: "#D1D5DB", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 14, fontSize: 16, marginBottom: 14, backgroundColor: "#FFF" },
-  btn: { backgroundColor: "#1B4FDE", borderRadius: 10, paddingVertical: 16, alignItems: "center", marginTop: 8 },
-  disabled: { opacity: 0.5 },
-  btnText: { color: "#FFF", fontWeight: "700", fontSize: 16 },
-});

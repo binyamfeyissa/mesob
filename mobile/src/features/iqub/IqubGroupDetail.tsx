@@ -1,59 +1,48 @@
-import React, { useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Image,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Share,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
-
+/**
+ * Iqub group detail — Kinetik Phase 2.
+ * ParallaxHeader, Timeline cycle, MonthCalendar due date, members payout
+ * order, MorphSheet contribute (MoneyField -> summary -> PIN -> status ->
+ * confetti). All queries/mutations/payloads preserved exactly.
+ * Contribution amount is fixed by the group (payload has no amount field).
+ */
+import { useEffect, useMemo, useState } from "react";
+import { Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import * as Clipboard from "expo-clipboard";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-
+  Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, Calendar03Icon, Coins01Icon,
+  Delete01Icon, LockPasswordIcon, SentIcon, Share01Icon, SparklesIcon,
+  Target02Icon, Tick01Icon, UserGroupIcon,
+} from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
 import { generateCaptureKey } from "../../sync/idempotency";
-import { PhoneInput, toFullMsisdn } from "../../components/PhoneInput";
-
-import { HugeiconsIcon } from "@hugeicons/react-native";
-import { PinPromptModal } from "../../components/PinPromptModal";
-import { WinModal } from "./WinModal";
-
+import { verifyPin } from "../../utils/pin";
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
+import { CopyChip } from "../../components/kinetik/copy-chip";
+import { Countdown } from "../../components/kinetik/countdown";
+import { EmptyState } from "../../components/kinetik/empty-state";
+import { MoneyField } from "../../components/kinetik/money-field";
+import { MonthCalendar } from "../../components/kinetik/month-calendar";
+import { MorphSheet } from "../../components/kinetik/morph-sheet";
+import { NoticeBar } from "../../components/kinetik/notice-bar";
+import { ParallaxHeader } from "../../components/kinetik/parallax-header";
+import { PopDialog } from "../../components/kinetik/pop-dialog";
+import { Skeleton, SkeletonGroup } from "../../components/kinetik/skeleton-sweep";
+import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
+import { SwipeRow } from "../../components/kinetik/swipe-row";
+import { Timeline } from "../../components/kinetik/timeline";
+import { TwoStepButton } from "../../components/kinetik/two-step-button";
 import {
-  Add01Icon,
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-  Calendar03Icon,
-  CheckmarkCircle02Icon,
-  Coins01Icon,
-  Delete01Icon,
-  LockPasswordIcon,
-  Notification01Icon,
-  SentIcon,
-  Share01Icon,
-  SparklesIcon,
-  Target02Icon,
-  Tick01Icon,
-  UserGroupIcon,
-  Wallet02Icon,
-} from "@hugeicons/core-free-icons";
-
-/* -------------------------------------------------------------------------- */
-/* Types                                                                      */
-/* -------------------------------------------------------------------------- */
+  Avatar, Card, MesobRow, PhoneField, PinDots, PinPad, SectionTitle,
+  StatusPill, TAB_BAR_CLEARANCE, formatETB, isValidEthiopianMobile, toMsisdn, useToast,
+} from "../../components/mesob";
+import { useT } from "../../i18n";
+import { WinModal } from "./WinModal";
 
 export interface IqubGroupData {
   group_id: string;
@@ -64,7 +53,8 @@ export interface IqubGroupData {
   leader_id?: string;
   status?: string;
   rotation_number: number;
-
+  join_code?: string;
+  last_payout_member?: string;
   cycle?: {
     id: string;
     number: number;
@@ -81,6 +71,7 @@ interface MemberRow {
   payout_order: number;
   cycle_state: string;
   debt_minor: number;
+  name?: string;
 }
 
 interface Props {
@@ -89,166 +80,82 @@ interface Props {
   onBack: () => void;
 }
 
-/* ========================================================================== */
-/* Helpers                                                                    */
-/* ========================================================================== */
-
-function formatETBFromMinor(minor: number): string {
-  const amount = Number(minor || 0) / 100;
-
-  return `ETB ${amount.toLocaleString("en-US", {
-    maximumFractionDigits: 0,
-  })}`;
-}
-
-function formatFrequency(value: string): string {
-  if (!value) return "Regular";
-
-  return (
-    value.charAt(0).toUpperCase() +
-    value.slice(1).toLowerCase()
-  );
-}
-
-function formatDate(value?: string): string {
-  if (!value) return "Waiting to start";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-
-  return date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-
 function isPaidState(state: string): boolean {
-  return (
-    state === "PAID" ||
-    state === "RECEIVED"
-  );
+  return state === "PAID" || state === "RECEIVED";
 }
 
-/* ========================================================================== */
-/* Component                                                                  */
-/* ========================================================================== */
-
-export function IqubGroupDetail({
-  group: initialGroup,
-  currentUserId,
-  onBack,
-}: Props) {
-  const [contributing, setContributing] =
-    useState(false);
-
-  const [refreshing, setRefreshing] = useState(false);
-  const [winModalDismissed, setWinModalDismissed] = useState(false);
-
-  const [
-    inviteModalVisible,
-    setInviteModalVisible,
-  ] = useState(false);
-
+export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: Props) {
+  const t = useT();
+  const toast = useToast();
+  const { colors } = useKinetikTheme();
+  const insets = useSafeAreaInsets();
+  const [contributing, setContributing] = useState(false);
+  const [inviteVisible, setInviteVisible] = useState(false);
+  const [inviteChoiceVisible, setInviteChoiceVisible] = useState(false);
   const [invitePhone, setInvitePhone] = useState("");
+  const [removeTarget, setRemoveTarget] = useState<{ id: string; label: string } | null>(null);
+  const [payOpen, setPayOpen] = useState(false);
+  const [payStep, setPayStep] = useState<"amount" | "pin">("amount");
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState(false);
+  const [payStatus, setPayStatus] = useState<ButtonStatus>("idle");
+  const [burst, setBurst] = useState(0);
+  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
 
   const { user } = useAuthStore();
   const queryClient = useQueryClient();
 
-  // Fetch live group data
-  const { data: liveGroupData, refetch: refetchGroup, isRefetching: isGroupRefetching } = useQuery({
+  const { data: liveGroupData, refetch: refetchGroup } = useQuery({
     queryKey: ["iqub-group", initialGroup.group_id],
     queryFn: () => apiFetch<{ data: any }>(`/iqub/groups/${initialGroup.group_id}`),
     initialData: { data: initialGroup } as any,
   });
-
-  const group = liveGroupData?.data || initialGroup;
-
-  const isLeader =
-    group.leader_id === currentUserId || group.leader_id === user?.userId;
-
+  const group: IqubGroupData = liveGroupData?.data || initialGroup;
+  const isLeader = group.leader_id === currentUserId || group.leader_id === user?.userId;
   const isAgent = user?.role === "AGENT";
-
-  /* ------------------------------------------------------------------------ */
-  /* Members                                                                  */
-  /* ------------------------------------------------------------------------ */
 
   const {
     data: membersData,
     isLoading: membersLoading,
-    isFetching: membersFetching,
     refetch: refetchMembers,
   } = useQuery({
-    queryKey: [
-      "iqub-members",
-      group.group_id,
-    ],
-
-    queryFn: () =>
-      apiFetch<{ data: MemberRow[] }>(
-        `/iqub/groups/${group.group_id}/members`
-      ),
+    queryKey: ["iqub-members", group.group_id],
+    queryFn: () => apiFetch<{ data: MemberRow[] }>(`/iqub/groups/${group.group_id}/members`),
   });
-
   const members = membersData?.data ?? [];
-
-  const sortedMembers = useMemo(() => {
-    return [...members].sort(
-      (a, b) =>
-        a.payout_order - b.payout_order
-    );
-  }, [members]);
-
-  /* ------------------------------------------------------------------------ */
-  /* Cycle                                                                    */
-  /* ------------------------------------------------------------------------ */
+  const sortedMembers = useMemo(
+    () => [...members].sort((a, b) => a.payout_order - b.payout_order),
+    [members]
+  );
 
   const cycle = group.cycle;
-
   const hasCycle = Boolean(cycle?.id);
-
   const cyclePaid = cycle?.paid ?? 0;
-
-  const cycleTotal =
-    cycle?.total ?? group.member_limit;
-
+  const cycleTotal = cycle?.total ?? group.member_limit;
   const progressPercent =
-    cycleTotal > 0
-      ? Math.min(
-        100,
-        Math.max(
-          0,
-          (cyclePaid / cycleTotal) * 100
-        )
-      )
-      : 0;
-
+    cycleTotal > 0 ? Math.min(100, Math.max(0, (cyclePaid / cycleTotal) * 100)) : 0;
   const isMember = members.some(
-    (member) => member.user_id === currentUserId || member.user_id === user?.userId
+    (m) => m.user_id === currentUserId || m.user_id === user?.userId
   );
-
   const myMember = members.find(
-    (member) =>
-      member.user_id === currentUserId || member.user_id === user?.userId
+    (m) => m.user_id === currentUserId || m.user_id === user?.userId
   );
-
-  const myCycleState = myMember?.cycle_state;
   const myDebtMinor = myMember?.debt_minor || 0;
-
-  const hasPaidCurrentCycle = myCycleState ? isPaidState(myCycleState) : false;
-
-  const paidMembers = sortedMembers.filter(
-    (member) =>
-      isPaidState(member.cycle_state)
-  ).length;
+  const hasPaidCurrentCycle = myMember?.cycle_state ? isPaidState(myMember.cycle_state) : false;
+  const paidMembers = sortedMembers.filter((m) => isPaidState(m.cycle_state)).length;
+  const payAmountMinor = myDebtMinor > 0 ? myDebtMinor : group.cycle_minor;
+  const dueDate = cycle?.due_date ? new Date(cycle.due_date) : null;
+  const dueValid = dueDate && !Number.isNaN(dueDate.getTime());
 
   const [showWinModal, setShowWinModal] = useState(false);
-
-  const isCurrentWinner = hasCycle ? cycle?.next_payout_member === (currentUserId || user?.userId) : group.last_payout_member === (currentUserId || user?.userId);
-  const roundNumber = hasCycle ? ((cycle.number - 1) % group.member_limit) + 1 : group.rotation_number > 0 ? ((group.rotation_number - 1) % group.member_limit) + 1 : 1;
+  const isCurrentWinner = hasCycle
+    ? cycle?.next_payout_member === (currentUserId || user?.userId)
+    : group.last_payout_member === (currentUserId || user?.userId);
+  const roundNumber = hasCycle
+    ? ((cycle!.number - 1) % group.member_limit) + 1
+    : group.rotation_number > 0
+      ? ((group.rotation_number - 1) % group.member_limit) + 1
+      : 1;
 
   useEffect(() => {
     async function checkWinStatus() {
@@ -256,9 +163,7 @@ export function IqubGroupDetail({
         const cycleNum = hasCycle ? cycle?.number : group.rotation_number;
         const key = `iqub-win-${group.group_id}-${group.rotation_number}-${cycleNum}`;
         const dismissed = await AsyncStorage.getItem(key);
-        if (dismissed !== "true") {
-          setShowWinModal(true);
-        }
+        if (dismissed !== "true") setShowWinModal(true);
       }
     }
     checkWinStatus();
@@ -279,7 +184,7 @@ export function IqubGroupDetail({
       queryClient.invalidateQueries({ queryKey: ["iqub-groups"] });
     },
     onError: (error: any) => {
-      Alert.alert("Failed to start group", error.message || "Unknown error");
+      toast.show({ title: t("groups.startFailed"), description: error?.message || t("groups.unknownError"), tone: "danger" });
     },
   });
 
@@ -292,7 +197,7 @@ export function IqubGroupDetail({
       onBack();
     },
     onError: (error: any) => {
-      Alert.alert("Failed to cancel group", error.message || "Unknown error");
+      toast.show({ title: t("groups.cancelFailed"), description: error?.message || t("groups.unknownError"), tone: "danger" });
     },
   });
 
@@ -302,1093 +207,704 @@ export function IqubGroupDetail({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["iqub-groups"] });
-      // Go back to the community screen since this group is now a historical record 
-      // and a new group was created.
       onBack();
     },
     onError: (error: any) => {
-      Alert.alert("Failed to restart group", error.message || "Unknown error");
+      toast.show({ title: t("groups.restartFailed"), description: error?.message || t("groups.unknownError"), tone: "danger" });
     },
   });
 
-  function handleRestartGroup() {
-    Alert.alert(
-      "Restart Iqub Group?",
-      "This will start a brand new rotation for this group. All current members will be billed again. Members with unpaid debt will have it carried over. Are you sure you want to proceed?",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Restart", style: "destructive", onPress: () => restartMutation.mutate() },
-      ]
-    );
-  }
-
-  const [pinModalVisible, setPinModalVisible] = useState(false);
-
-  /* ------------------------------------------------------------------------ */
-  /* Contribution                                                             */
-  /* ------------------------------------------------------------------------ */
-
   function handleContribute() {
     if (!group.cycle?.id) {
-      Alert.alert(
-        "No Active Cycle",
-        "There is currently no open cycle to contribute to."
-      );
+      toast.show({ title: t("groups.noCycle"), description: t("groups.noCycleText"), tone: "warning" });
       return;
     }
-    setPinModalVisible(true);
+    setPayStep("amount");
+    setPayStatus("idle");
+    setPin("");
+    setPinError(false);
+    setPayOpen(true);
   }
 
   async function executeContribution() {
-    setPinModalVisible(false);
     setContributing(true);
-
+    setPayStatus("loading");
     try {
-      await apiFetch(
-        `/iqub/groups/${group.group_id}/contribute`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            cycle_id: group.cycle!.id,
-            idempotency_key: generateCaptureKey(),
-          }),
-        }
-      );
-
+      await apiFetch(`/iqub/groups/${group.group_id}/contribute`, {
+        method: "POST",
+        body: JSON.stringify({
+          cycle_id: group.cycle!.id,
+          idempotency_key: generateCaptureKey(),
+        }),
+      });
       queryClient.invalidateQueries({ queryKey: ["iqub-group", group.group_id] });
       queryClient.invalidateQueries({ queryKey: ["iqub-groups"] });
       queryClient.invalidateQueries({ queryKey: ["iqub-members", group.group_id] });
       queryClient.invalidateQueries({ queryKey: ["balance"] });
       queryClient.invalidateQueries({ queryKey: ["entries"] });
-
-      Alert.alert(
-        "Contribution Recorded",
-        `Your contribution for Cycle ${group.cycle!.number} has been recorded.`
-      );
+      setPayStatus("success");
+      setBurst((b) => b + 1);
+      toast.show({
+        title: t("groups.contribRecorded"),
+        description: t("groups.contribRecordedText", { cycle: group.cycle!.number }),
+        tone: "success",
+      });
     } catch (e: any) {
-      Alert.alert("Contribution Failed", e?.message || "We couldn't record your contribution.");
+      setPayStatus("error");
+      toast.show({
+        title: t("groups.contribFailed"),
+        description: e?.message || t("groups.contribFailedText"),
+        tone: "danger",
+      });
     } finally {
       setContributing(false);
     }
   }
 
-  /* ------------------------------------------------------------------------ */
-  /* Invite link                                                              */
-  /* ------------------------------------------------------------------------ */
+  async function onPinDigit(d: string) {
+    if (contributing || pin.length >= 6) return;
+    setPinError(false);
+    const next = pin + d;
+    setPin(next);
+    if (next.length === 6) {
+      const ok = await verifyPin(next);
+      if (ok) {
+        setPin("");
+        await executeContribution();
+      } else {
+        setPinError(true);
+        setPin("");
+        toast.show({ title: t("groups.enterPin"), description: t("groups.wrongPin"), tone: "danger" });
+      }
+    }
+  }
 
   async function handleInviteLink() {
     try {
-      const response = await apiFetch<{
-        data: {
-          join_code: string;
-        };
-      }>(
+      const response = await apiFetch<{ data: { join_code: string } }>(
         `/iqub/groups/${group.group_id}`
       );
-
-      const code =
-        response.data?.join_code;
-
+      const code = response.data?.join_code;
       if (!code) {
-        Alert.alert(
-          "Unable to Create Link",
-          "We couldn't retrieve the group's join code."
-        );
-
+        toast.show({ title: t("groups.shareFailed"), description: t("groups.shareFailedText"), tone: "danger" });
         return;
       }
-
       await Share.share({
-        message:
-          `Join my Iqub Group!\n\n` +
-          `Link: mesob-user://iqub/join?id=${group.group_id}&code=${code}\n\n` +
-          `Or enter manually:\n` +
-          `Group ID: ${group.group_id}\n` +
-          `Join Code: ${code}`,
+        message: t("groups.shareIqub", { id: group.group_id, code }),
       });
     } catch (e: any) {
-      Alert.alert(
-        "Unable to Share",
-        e?.message ||
-        "We couldn't retrieve the group's join code."
-      );
+      toast.show({
+        title: t("groups.shareFailed"),
+        description: e?.message || t("groups.shareFailedText"),
+        tone: "danger",
+      });
     }
   }
 
   function handleAddInvitePress() {
     if (!isLeader && !isAgent) {
-      Alert.alert(
-        "Permission Denied",
-        "Only the group leader or an agent can add members."
-      );
+      toast.show({ title: t("groups.permissionDenied"), description: t("groups.permissionText"), tone: "warning" });
       return;
     }
-
     if (group.status === "ACTIVE") {
-      Alert.alert(
-        "Group is Active",
-        "You cannot add members or share invite codes for an active group."
-      );
+      toast.show({ title: t("groups.groupActiveTitle"), description: t("groups.groupActiveText"), tone: "warning" });
       return;
     }
-
-    Alert.alert(
-      "Add / Invite Member",
-      "How would you like to invite a new member?",
-      [
-        {
-          text: "Invite by Phone",
-          onPress: () => setInviteModalVisible(true),
-        },
-        {
-          text: "Share Link/Code",
-          onPress: handleInviteLink,
-        },
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
-      ]
-    );
+    setInviteChoiceVisible(true);
   }
 
-  /* ------------------------------------------------------------------------ */
-  /* Invite mutation                                                          */
-  /* ------------------------------------------------------------------------ */
-
   const inviteMutation = useMutation({
-    mutationFn: async (
-      phone: string
-    ) => {
-      await apiFetch(
-        `/iqub/groups/${group.group_id}/invitations`,
-        {
-          method: "POST",
-
-          body: JSON.stringify({
-            phone_number: phone,
-          }),
-        }
-      );
+    mutationFn: async (phone: string) => {
+      await apiFetch(`/iqub/groups/${group.group_id}/invitations`, {
+        method: "POST",
+        body: JSON.stringify({ phone_number: phone }),
+      });
     },
-
     onSuccess: () => {
-      Alert.alert(
-        "Invitation Sent",
-        "The member has been invited to join this group."
-      );
-
-      setInviteModalVisible(false);
+      toast.show({ title: t("groups.inviteSent"), description: t("groups.inviteSentText"), tone: "success" });
+      setInviteVisible(false);
       setInvitePhone("");
     },
-
     onError: (error: any) => {
-      Alert.alert(
-        "Invitation Failed",
-        error?.message ||
-        "We couldn't send the invitation."
-      );
+      toast.show({
+        title: t("groups.inviteFailed"),
+        description: error?.message || t("groups.inviteFailedText"),
+        tone: "danger",
+      });
     },
   });
 
   function handleInvitePhone() {
-    const fullMsisdn = toFullMsisdn(invitePhone);
-
-    if (!fullMsisdn || fullMsisdn.length < 13) {
-      Alert.alert(
-        "Phone Number Required",
-        "Please enter a valid 9-digit Ethiopian phone number."
-      );
-
+    const fullMsisdn = toMsisdn(invitePhone);
+    if (!fullMsisdn || fullMsisdn.length < 13 || !isValidEthiopianMobile(invitePhone)) {
+      toast.show({ title: t("groups.phoneRequired"), description: t("groups.phoneRequiredText"), tone: "warning" });
       return;
     }
-
     inviteMutation.mutate(fullMsisdn);
   }
 
-  /* ------------------------------------------------------------------------ */
-  /* Remove Member mutation                                                   */
-  /* ------------------------------------------------------------------------ */
-
   const removeMutation = useMutation({
     mutationFn: async (userIdToRemove: string) => {
-      await apiFetch(
-        `/iqub/groups/${group.group_id}/members/remove`,
-        {
-          method: "DELETE",
-          body: JSON.stringify({
-            user_id: userIdToRemove,
-          }),
-        }
-      );
+      await apiFetch(`/iqub/groups/${group.group_id}/members/remove`, {
+        method: "DELETE",
+        body: JSON.stringify({ user_id: userIdToRemove }),
+      });
     },
     onSuccess: () => {
-      Alert.alert("Member Removed", "The member has been removed from the group.");
+      toast.show({ title: t("groups.memberRemoved"), description: t("groups.memberRemovedText"), tone: "success" });
+      setRemoveTarget(null);
       refetchMembers();
     },
     onError: (error: any) => {
       if (error?.message?.includes("HAS_DEBT")) {
-        Alert.alert(
-          "Cannot Remove Member",
-          "This member cannot be removed because they owe unpaid debt to the pool. They must settle their debt first."
-        );
+        toast.show({ title: t("groups.cannotRemove"), description: t("groups.cannotRemoveText"), tone: "danger" });
       } else {
-        Alert.alert("Failed to Remove Member", error?.message || "We couldn't remove the member.");
+        toast.show({
+          title: t("groups.removeFailed"),
+          description: error?.message || t("groups.removeFailedText"),
+          tone: "danger",
+        });
       }
     },
   });
 
-  function handleRemoveMember(memberUserId: string, memberName: string) {
-    Alert.alert(
-      "Remove Member",
-      `Are you sure you want to remove ${memberName}?`,
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Remove", style: "destructive", onPress: () => removeMutation.mutate(memberUserId) },
-      ]
-    );
-  }
+  const freqLabel =
+    String(group.frequency).toUpperCase() === "WEEKLY" ? t("groups.weekly")
+    : String(group.frequency).toUpperCase() === "BIWEEKLY" ? t("groups.biweekly")
+    : String(group.frequency).toUpperCase() === "MINUTE" ? t("groups.minute")
+    : t("groups.monthly");
 
-  /* ======================================================================== */
-  /* Render                                                                   */
-  /* ======================================================================== */
+  const paySheet = (
+    <ConfettiBurst trigger={burst || undefined}>
+      <ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
+        {payStep === "amount" ? (
+          <>
+            <Text style={[styles.sheetTitle, { color: colors.text }]}>{t("groups.confirmTitle")}</Text>
+            <MoneyField
+              value={payAmountMinor}
+              onChangeValue={() => {}}
+              label={t("groups.yourContribution")}
+              currency="ETB"
+            />
+            <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.amountFixed")}</Text>
+            <Card>
+              {[
+                [t("groups.group"), group.name],
+                [t("groups.cycle"), hasCycle ? String(cycle!.number) : "—"],
+                [t("groups.fee"), `ETB ${formatETB(Math.round(payAmountMinor * 0.01))}`],
+                [t("groups.total"), `ETB ${formatETB(payAmountMinor)}`],
+              ].map(([label, value]) => (
+                <View key={label} style={styles.summaryRow}>
+                  <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>{label}</Text>
+                  <Text style={[styles.summaryValue, { color: colors.text }]}>{value}</Text>
+                </View>
+              ))}
+              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.feeNote")}</Text>
+            </Card>
+            <View style={styles.ctaWrap}>
+              <StatusButton status="idle" onPress={() => setPayStep("pin")}>
+                {t("common.confirm")}
+              </StatusButton>
+            </View>
+          </>
+        ) : (
+          <>
+            <Text style={[styles.sheetTitle, { color: colors.text }]}>{t("groups.enterPin")}</Text>
+            <Text style={[styles.note, styles.center, { color: colors.textMuted }]}>
+              {t("groups.pinSub", { amount: `ETB ${formatETB(payAmountMinor)}` })}
+            </Text>
+            <PinDots length={6} filled={pin.length} error={pinError} />
+            {pinError && (
+              <Text style={[styles.note, styles.center, { color: colors.danger }]}>{t("groups.wrongPin")}</Text>
+            )}
+            <PinPad
+              onDigit={onPinDigit}
+              onDelete={() => setPin((p) => p.slice(0, -1))}
+              deleteLabel={t("groups.delete")}
+              disabled={contributing || payStatus === "success"}
+            />
+            <View style={styles.ctaWrap}>
+              <StatusButton
+                status={payStatus}
+                disabled={contributing}
+                successLabel={t("common.done")}
+                errorLabel={t("groups.retry")}
+                onPress={() => {
+                  if (payStatus === "success") setPayOpen(false);
+                  else setPayStep("amount");
+                }}
+              >
+                {payStatus === "success" ? t("common.done") : t("groups.contributeNow")}
+              </StatusButton>
+            </View>
+          </>
+        )}
+      </ScrollView>
+    </ConfettiBurst>
+  );
 
   return (
-    <View style={styles.screen}>
-      <View style={styles.header}>
-        <Pressable onPress={onBack} style={styles.headerButton}>
-          <HugeiconsIcon icon={ArrowLeft01Icon} size={24} color="#111827" />
-        </Pressable>
-        
-        <View style={styles.headerTitleWrap}>
-          <View style={styles.headerTitleRow}>
-            <View style={styles.headerAvatar}>
-              <HugeiconsIcon icon={UserGroupIcon} size={18} color="#173B8F" />
+    <MorphSheet
+      open={payOpen}
+      onOpenChange={setPayOpen}
+      sheet={paySheet}
+      snapPoints={[0.62, 0.94]}
+      accessibilityLabel={t("groups.contributeNow")}
+    >
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <ParallaxHeader
+          title={group.name}
+          subtitle={`${group.member_limit} ${t("groups.members")} · ${freqLabel}${isLeader ? ` · ${t("groups.leader")}` : ""}`}
+          headerHeight={210}
+          header={
+            <View style={[styles.heroArt, { backgroundColor: colors.azureSoft }]}>
+              <HugeiconsIcon icon={UserGroupIcon} size={72} color={colors.azure} strokeWidth={1.2} />
             </View>
-            <Text style={styles.headerTitle} numberOfLines={1}>{group.name}</Text>
-            {isLeader && (
-              <View style={styles.leaderBadge}>
-                <Text style={styles.leaderBadgeText}>Leader</Text>
+          }
+          contentContainerStyle={styles.content}
+        >
+          {group.status === "CANCELLED" && (
+            <NoticeBar messages={[{ text: `${t("groups.groupDisbanded")} — ${t("groups.disbandedText")}` }]} />
+          )}
+          {myDebtMinor > 0 && (
+            <NoticeBar
+              messages={[
+                {
+                  text: `${t("groups.outstandingDebt")}: ${t("groups.debtText", { amount: `ETB ${formatETB(myDebtMinor)}` })}`,
+                },
+              ]}
+            />
+          )}
+
+          <Card>
+            <View style={styles.balanceRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupBalance")}</Text>
+                <Text style={[styles.balance, { color: colors.text }]}>
+                  ETB {formatETB(group.cycle_minor * cyclePaid, 0)}
+                </Text>
               </View>
+              <View style={styles.goalBlock}>
+                <View style={styles.labelRow}>
+                  <HugeiconsIcon icon={Target02Icon} size={14} color={colors.azure} strokeWidth={1.8} />
+                  <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.goal")}</Text>
+                </View>
+                <Text style={[styles.goalValue, { color: colors.text }]}>
+                  ETB {formatETB(group.cycle_minor * group.member_limit, 0)}
+                </Text>
+                <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.feeNote")}</Text>
+              </View>
+            </View>
+            <View style={styles.pillRow}>
+              <StatusPill
+                label={`${t("groups.paidOf", { paid: paidMembers, total: group.member_limit })} · ${Math.round(progressPercent)}%`}
+                tone={progressPercent === 100 ? "success" : "warning"}
+              />
+            </View>
+            {hasCycle && progressPercent < 100 && dueValid && dueDate!.getTime() < Date.now() + 86400000 && (
+              <Text style={[styles.deficit, { color: colors.danger }]}>{t("groups.deficit")}</Text>
             )}
-          </View>
-          <Text style={styles.headerSubtitle}>
-            {group.member_limit} members • {formatFrequency(group.frequency)}
-          </Text>
-        </View>
-
-        <Pressable style={styles.headerButton}>
-          <HugeiconsIcon icon={Notification01Icon} size={24} color="#111827" />
-        </Pressable>
-      </View>
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={async () => {
-              setRefreshing(true);
-              await Promise.all([
-                refetchGroup(),
-                refetchMembers(),
-              ]);
-              setRefreshing(false);
-            }}
-            tintColor="#173B8F"
-          />
-        }
-      >
-        {group.status === "CANCELLED" && (
-          <View style={{ backgroundColor: "#FEF2F2", padding: 12, borderRadius: 12, marginBottom: 16, borderWidth: 1, borderColor: "#FEE2E2", flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <View style={{ backgroundColor: "#FEE2E2", padding: 8, borderRadius: 8 }}>
-              <HugeiconsIcon icon={Delete01Icon} size={20} color="#DC2626" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: "600", color: "#991B1B" }}>Group Disbanded</Text>
-              <Text style={{ fontSize: 13, color: "#B91C1C", marginTop: 2 }}>
-                This group has been cancelled by the leader.
-              </Text>
-            </View>
-          </View>
-        )}
-
-        {myDebtMinor > 0 && (
-          <View style={{ backgroundColor: "#FEF2F2", padding: 12, borderRadius: 12, marginBottom: 16, borderWidth: 1, borderColor: "#FEE2E2", flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <View style={{ backgroundColor: "#FEE2E2", padding: 8, borderRadius: 8 }}>
-              <HugeiconsIcon icon={Notification01Icon} size={20} color="#DC2626" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: "600", color: "#991B1B" }}>Outstanding Debt</Text>
-              <Text style={{ fontSize: 13, color: "#B91C1C", marginTop: 2 }}>
-                You owe {formatETBFromMinor(myDebtMinor)}. You must settle your debt to stay in good standing.
-              </Text>
-            </View>
-          </View>
-        )}
-
-        <View style={styles.heroCard}>
-          <View style={styles.heroTopRow}>
-            <View>
-              <Text style={styles.heroBalanceLabel}>Group balance</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 4 }}>
-                <Text style={[styles.heroBalanceValue, { fontSize: 18, fontWeight: "500", color: "rgba(255,255,255,0.9)" }]}>ETB</Text>
-                <Text style={styles.heroBalanceValue}>
-                  {formatETBFromMinor(group.cycle_minor * cyclePaid).replace('ETB ', '')}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.heroGoalBadge}>
-              <HugeiconsIcon icon={Target02Icon} size={14} color="#FFFFFF" />
-              <View style={styles.heroGoalTextWrap}>
-                <Text style={styles.heroGoalLabel}>Goal</Text>
-                <Text style={styles.heroGoalValue}>
-                  {formatETBFromMinor(group.cycle_minor * group.member_limit)}
-                </Text>
-                <Text style={{ fontSize: 10, color: "rgba(255,255,255,0.7)", marginTop: 2 }}>
-                  *1% platform fee applies
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          <View style={styles.progressArea}>
-            <View style={styles.progressTrack}>
-              <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
-            </View>
-            <View style={styles.progressLabels}>
-              <Text style={styles.progressLabelText}>{paidMembers} of {group.member_limit} members paid</Text>
-              <Text style={styles.progressLabelText}>{Math.round(progressPercent)}%</Text>
-            </View>
-            {hasCycle && progressPercent < 100 && new Date(cycle!.due_date).getTime() < Date.now() + 86400000 && (
-              <View style={{ backgroundColor: "rgba(220, 38, 38, 0.2)", padding: 6, borderRadius: 6, marginTop: 8 }}>
-                <Text style={{ color: "#FCA5A5", fontSize: 12, textAlign: "center" }}>
-                  Deficit Warning: Pool is short. Payout will be reduced unless all members pay.
-                </Text>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.heroWhiteCard}>
-            <View style={styles.heroWhiteCardItem}>
-              <View style={styles.heroWhiteCardIcon}>
-                <HugeiconsIcon icon={Calendar03Icon} size={20} color="#64748B" />
-              </View>
-              <View style={styles.heroWhiteCardTextWrap}>
-                <Text style={styles.heroWhiteCardLabel} numberOfLines={1}>Next collection</Text>
-                <Text style={styles.heroWhiteCardValue} numberOfLines={1} adjustsFontSizeToFit>{formatDate(cycle?.due_date)}</Text>
-              </View>
-            </View>
-
-            <View style={styles.heroWhiteCardDivider} />
-
-            <Pressable 
-              style={({ pressed }) => [styles.heroWhiteCardItem, pressed && styles.actionPressed]} 
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
+            <MesobRow
+              icon={Calendar03Icon}
+              title={t("groups.nextCollection")}
+              subtitle={
+                dueValid
+                  ? dueDate!.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                  : t("groups.waitingStart")
+              }
+            />
+            <View style={{ height: 10 }} />
+            <MesobRow
+              icon={Add01Icon}
+              title={t("groups.addInvite")}
+              subtitle={t("groups.manageGroup")}
               onPress={handleAddInvitePress}
-            >
-              <View style={styles.heroWhiteCardIconLight}>
-                <HugeiconsIcon icon={Add01Icon} size={20} color="#173B8F" />
+            />
+            {group.join_code ? (
+              <View style={styles.copyWrap}>
+                <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.inviteCode")}</Text>
+                <CopyChip
+                  value={group.join_code}
+                  label={t("groups.copy")}
+                  onCopy={async (v) => {
+                    await Clipboard.setStringAsync(v);
+                    toast.show({ title: t("groups.copied"), tone: "success" });
+                  }}
+                />
               </View>
-              <View style={styles.heroWhiteCardTextWrap}>
-                <Text style={styles.heroWhiteCardLabel} numberOfLines={1}>Add / Invite</Text>
-                <Text style={styles.heroWhiteCardValueRegular} numberOfLines={1} adjustsFontSizeToFit>Manage group</Text>
-              </View>
-              <HugeiconsIcon icon={ArrowRight01Icon} size={16} color="#94A3B8" />
-            </Pressable>
-          </View>
-        </View>
+            ) : null}
+          </Card>
 
-        <View style={styles.sectionHeader}>
-          <View>
-            <Text style={styles.sectionTitle}>Payout order</Text>
-            <Text style={styles.sectionSubtitle}>Who gets the payout and when</Text>
-          </View>
-        </View>
+          {dueValid && (
+            <>
+              <SectionTitle title={t("groups.schedule")} />
+              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.scheduleSub")}</Text>
+              {dueDate!.getTime() > Date.now() && (
+                <Countdown
+                  to={dueDate!}
+                  labels={{
+                    days: t("countdown.days"),
+                    hours: t("countdown.hours"),
+                    minutes: t("countdown.minutes"),
+                    seconds: t("countdown.seconds"),
+                  }}
+                  liveLabel={t("countdown.dueNow")}
+                />
+              )}
+              <Card>
+                <MonthCalendar
+                  value={selectedDate ?? dueDate}
+                  onChange={setSelectedDate}
+                  initialMonth={dueDate!}
+                  marked={[dueDate!]}
+                />
+              </Card>
+            </>
+          )}
 
-        <View style={styles.membersList}>
+          <SectionTitle title={t("groups.cycleTimeline")} />
+          <Card>
+            <Timeline
+              events={[
+                {
+                  key: "cycle",
+                  title: hasCycle ? t("groups.cycleN", { n: cycle!.number }) : t("groups.waitingStart"),
+                  time: t("groups.paidOf", { paid: paidMembers, total: group.member_limit }),
+                  state: hasCycle ? "current" : "upcoming",
+                },
+                {
+                  key: "payout",
+                  title: t("groups.nextPayout"),
+                  time: dueValid
+                    ? t("groups.dueOn", {
+                        date: dueDate!.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+                      })
+                    : t("groups.waitingStart"),
+                  state: progressPercent === 100 ? "done" : "upcoming",
+                },
+              ]}
+            />
+          </Card>
+
+          <SectionTitle title={t("groups.payoutOrderTitle")} />
+          <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.payoutOrderWho")}</Text>
           {membersLoading ? (
-            <View style={styles.loadingState}>
-              <ActivityIndicator color="#173B8F" />
-              <Text style={styles.loadingText}>Loading payout order...</Text>
-            </View>
-          ) : sortedMembers.length === 0 ? (
-            <View style={styles.emptyState}>
-              <View style={styles.emptyIcon}>
-                <HugeiconsIcon icon={UserGroupIcon} size={26} color="#64748B" />
+            <SkeletonGroup accessibilityLabel={t("common.loading")}>
+              <View style={styles.skeletons}>
+                {[0, 1, 2].map((i) => (
+                  <Skeleton key={i} height={64} radius={18} />
+                ))}
               </View>
-              <Text style={styles.emptyTitle}>No members yet</Text>
-              <Text style={styles.emptyDescription}>Members will appear here once they join the group.</Text>
-            </View>
+            </SkeletonGroup>
+          ) : sortedMembers.length === 0 ? (
+            <EmptyState title={t("groups.noMembers")} description={t("groups.noMembersText")} />
           ) : (
-            (() => {
-              const myIndex = sortedMembers.findIndex(m => m.user_id === currentUserId || m.user_id === user?.userId);
-              return sortedMembers.map((member, index) => {
-                const isMe = member.user_id === currentUserId || member.user_id === user?.userId;
-                const paid = isPaidState(member.cycle_state);
-                const isAfterMe = !isMe && myIndex !== -1 && index === myIndex + 1;
-
-                return (
-                  <View key={member.membership_id} style={[styles.memberRow, isMe && styles.memberRowMe]}>
-                    <View style={[styles.positionCircle, isMe ? styles.positionCircleMe : null, paid && styles.positionCirclePaid]}>
-                      <Text style={[styles.positionNumber, isMe ? styles.positionNumberMe : null, paid && styles.positionNumberPaid]}>
-                        {member.payout_order || index + 1}
-                      </Text>
-                    </View>
-
-                    <View style={[styles.avatar, isMe && styles.avatarMe]}>
-                      <HugeiconsIcon icon={UserGroupIcon} size={18} color={isMe ? "#173B8F" : "#94A3B8"} />
-                    </View>
-
-                    <View style={styles.memberInfo}>
-                      <View style={styles.memberNameRow}>
-                        <Text style={[styles.memberName, isMe && styles.memberNameMe]} numberOfLines={1}>
-                          {isMe ? "You" : `Member ${member.payout_order || index + 1}`}
-                        </Text>
-                      </View>
-                      <Text style={styles.memberStatusText}>
-                        {isMe ? "Your payout position" : isAfterMe ? "After you" : "Upcoming"}
-                      </Text>
-                    </View>
-
+            sortedMembers.map((member, index) => {
+              const isMe = member.user_id === currentUserId || member.user_id === user?.userId;
+              const paid = isPaidState(member.cycle_state);
+              const myIndex = sortedMembers.findIndex(
+                (m) => m.user_id === currentUserId || m.user_id === user?.userId
+              );
+              const isAfterMe = !isMe && myIndex !== -1 && index === myIndex + 1;
+              const label = isMe
+                ? t("groups.you")
+                : member.name || t("groups.memberN", { n: member.payout_order || index + 1 });
+              const row = (
+                <View
+                  style={[
+                    styles.memberRow,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: isMe ? colors.azure : colors.border,
+                    },
+                  ]}
+                >
+                  <View style={[styles.position, { backgroundColor: paid ? colors.azureSoft : colors.surfaceSunken }]}>
+                    <Text style={[styles.positionText, { color: paid ? colors.azure : colors.textMuted }]}>
+                      {member.payout_order || index + 1}
+                    </Text>
+                  </View>
+                  <Avatar name={label} size={40} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.memberName, { color: colors.text }]} numberOfLines={1}>{label}</Text>
+                    <Text style={[styles.note, { color: colors.textMuted }]}>
+                      {isMe ? t("groups.yourPosition") : isAfterMe ? t("groups.afterYou") : t("groups.upcoming")}
+                    </Text>
+                  </View>
                   <View style={styles.memberRight}>
-                    <Text style={styles.memberAmount}>{formatETBFromMinor(group.cycle_minor)}</Text>
-                    {isLeader && !isMe && group.status !== "ACTIVE" && (
-                      <Pressable
-                        style={styles.removeBtn}
-                        onPress={() => handleRemoveMember(member.user_id, `Member ${member.payout_order || index + 1}`)}
-                      >
-                        <Text style={styles.removeBtnText}>Remove</Text>
-                      </Pressable>
-                    )}
+                    <Text style={[styles.memberAmount, { color: colors.text }]}>
+                      ETB {formatETB(group.cycle_minor, 0)}
+                    </Text>
+                    {paid && <StatusPill label={t("groups.paidCycle")} tone="success" />}
                   </View>
                 </View>
               );
-            })
-            })()
-          )}
-        </View>
-
-        <View style={styles.bottomSpace} />
-      </ScrollView>
-
-      {isMember && (group.status === "COMPLETE" || group.status === "COMPLETED") ? (
-        <View style={styles.bottomBar}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.contributeButton,
-              (!isLeader) ? styles.contributeButtonDisabled : null,
-              restartMutation.isPending && styles.contributeButtonDisabled,
-              pressed && isLeader && !restartMutation.isPending && styles.actionPressed,
-            ]}
-            onPress={isLeader ? handleRestartGroup : undefined}
-            disabled={restartMutation.isPending || !isLeader}
-          >
-            {restartMutation.isPending ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
-            ) : (
-              <>
-                <View style={styles.contributeIcon}>
-                  <HugeiconsIcon icon={SparklesIcon} size={20} color="#FFFFFF" />
-                </View>
-                <View style={styles.contributeTextWrap}>
-                  <Text style={styles.contributeTitle}>
-                    {isLeader ? "Restart Iqub" : "Group Completed"}
-                  </Text>
-                  <Text style={styles.contributeSubtitle}>
-                    {isLeader ? "Start a new cycle with these members" : "All cycles have finished"}
-                  </Text>
-                </View>
-                {isLeader && <HugeiconsIcon icon={ArrowRight01Icon} size={20} color="#FFFFFF" />}
-              </>
-            )}
-          </Pressable>
-        </View>
-      ) : isMember ? (
-        <View style={styles.bottomBar}>
-          {!hasCycle && isLeader && (
-            <Pressable
-              style={({ pressed }) => [
-                styles.contributeButton,
-                { backgroundColor: "#FFF0F0", marginBottom: 12 },
-                cancelMutation.isPending && styles.contributeButtonDisabled,
-                pressed && !cancelMutation.isPending && styles.actionPressed,
-              ]}
-              onPress={() => {
-                Alert.alert(
-                  "Cancel Group",
-                  "Are you sure you want to cancel this group? This action cannot be undone.",
-                  [
-                    { text: "No", style: "cancel" },
-                    { text: "Yes, Cancel", style: "destructive", onPress: () => cancelMutation.mutate() }
-                  ]
-                );
-              }}
-              disabled={cancelMutation.isPending || startMutation.isPending || contributing}
-            >
-              {cancelMutation.isPending ? (
-                <ActivityIndicator color="#DC2626" size="small" />
+              return isLeader && !isMe && group.status !== "ACTIVE" ? (
+                <SwipeRow
+                  key={member.membership_id}
+                  accessibilityLabel={label}
+                  trailing={[
+                    {
+                      key: "remove",
+                      label: t("groups.remove"),
+                      tone: "danger",
+                      icon: (c) => <HugeiconsIcon icon={Delete01Icon} size={18} color={c} />,
+                      onPress: () => setRemoveTarget({ id: member.user_id, label }),
+                    },
+                  ]}
+                >
+                  {row}
+                </SwipeRow>
               ) : (
-                <>
-                  <View style={[styles.contributeIcon, { backgroundColor: "#FEE2E2" }]}>
-                    <HugeiconsIcon icon={Delete01Icon} size={20} color="#DC2626" />
-                  </View>
-                  <View style={styles.contributeTextWrap}>
-                    <Text style={[styles.contributeTitle, { color: "#DC2626" }]}>
-                      Cancel Group
-                    </Text>
-                    <Text style={[styles.contributeSubtitle, { color: "#EF4444" }]}>
-                      Disband group permanently
-                    </Text>
-                  </View>
-                </>
-              )}
-            </Pressable>
+                <View key={member.membership_id}>{row}</View>
+              );
+            })
           )}
-
+          <View style={{ height: 12 }} />
           <Pressable
-            style={({ pressed }) => [
-              styles.contributeButton,
-              ((!hasCycle && !isLeader) || hasPaidCurrentCycle) ? styles.contributeButtonDisabled : null,
-              contributing && styles.contributeButtonDisabled,
-              pressed && (hasCycle || isLeader) && !contributing && !hasPaidCurrentCycle && styles.actionPressed,
-            ]}
-            onPress={!hasCycle && isLeader ? () => startMutation.mutate() : handleContribute}
-            disabled={contributing || startMutation.isPending || (!hasCycle && !isLeader) || hasPaidCurrentCycle}
+            onPress={() => {
+              refetchGroup();
+              refetchMembers();
+            }}
+            accessibilityRole="button"
+            style={styles.refreshWrap}
           >
-            {contributing || startMutation.isPending ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
+            <Text style={[styles.refreshText, { color: colors.azure }]}>{t("groups.retry")}</Text>
+          </Pressable>
+        </ParallaxHeader>
+
+        <Pressable
+          onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel={t("groups.back")}
+          style={[
+            styles.backBtn,
+            { top: insets.top + 10, backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
+        </Pressable>
+
+        {isMember && (
+          <View
+            style={[
+              styles.bottomBar,
+              {
+                backgroundColor: colors.background,
+                borderTopColor: colors.border,
+                paddingBottom: insets.bottom + TAB_BAR_CLEARANCE - 56,
+              },
+            ]}
+          >
+            {group.status === "COMPLETE" || group.status === "COMPLETED" ? (
+              isLeader ? (
+                <>
+                  <Text style={[styles.note, styles.center, { color: colors.textMuted }]}>
+                    {t("groups.restartText")}
+                  </Text>
+                  <TwoStepButton
+                    confirmLabel={t("groups.restart")}
+                    cancelLabel={t("common.cancel")}
+                    tone="ember"
+                    disabled={restartMutation.isPending}
+                    onConfirm={() => restartMutation.mutate()}
+                  >
+                    {t("groups.restartIqub")}
+                  </TwoStepButton>
+                </>
+              ) : (
+                <View style={styles.ctaWrap}>
+                  <StatusButton status="idle" disabled>
+                    {t("groups.groupCompleted")}
+                  </StatusButton>
+                  <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.allCyclesDone")}</Text>
+                </View>
+              )
             ) : (
               <>
-                <View style={styles.contributeIcon}>
-                  <HugeiconsIcon icon={!hasCycle && isLeader ? SparklesIcon : hasPaidCurrentCycle ? Tick01Icon : LockPasswordIcon} size={20} color="#FFFFFF" />
-                </View>
-                <View style={styles.contributeTextWrap}>
-                  <Text style={styles.contributeTitle}>
-                    {!hasCycle && isLeader
-                      ? `Start Cycle ${group.rotation_number}`
-                      : hasPaidCurrentCycle
-                      ? "Paid for this cycle"
-                      : "Contribute Now"}
-                  </Text>
-                  <Text style={styles.contributeSubtitle}>
-                    {!hasCycle && isLeader
-                      ? "Begin the first cycle"
-                      : hasPaidCurrentCycle
-                      ? "You're all set"
-                      : `${formatETBFromMinor(myDebtMinor > 0 ? myDebtMinor : group.cycle_minor)}${myDebtMinor > 0 ? " (Includes Debt)" : ""} • Secure with PIN`}
-                  </Text>
-                </View>
-                {!hasPaidCurrentCycle && <HugeiconsIcon icon={ArrowRight01Icon} size={20} color="#FFFFFF" />}
-              </>
-            )}
-          </Pressable>
-        </View>
-      ) : null}
-
-      {/* ================================================================== */}
-      {/* Add member modal                                                   */}
-      {/* ================================================================== */}
-
-      <Modal
-        visible={inviteModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setInviteModalVisible(false)}
-      >
-        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-          <Pressable style={styles.modalBackdrop} onPress={() => !inviteMutation.isPending && setInviteModalVisible(false)} />
-          <View style={styles.modalContent}>
-            <View style={styles.modalHandle} />
-            <View style={styles.modalHeader}>
-              <View style={styles.modalIcon}>
-                <HugeiconsIcon icon={UserGroupIcon} size={22} color="#173B8F" />
-              </View>
-              <View style={styles.modalHeaderText}>
-                <Text style={styles.modalTitle}>Add a Member</Text>
-                <Text style={styles.modalSubtitle}>Invite someone to join this Iqub group.</Text>
-              </View>
-            </View>
-            <PhoneInput label="PHONE NUMBER" value={invitePhone} onChangeText={setInvitePhone} autoFocus />
-            <Text style={styles.inputHint}>The member will receive an invitation notification.</Text>
-            <View style={styles.modalActions}>
-              <Pressable
-                style={({ pressed }) => [styles.modalCancelButton, pressed && styles.actionPressed]}
-                onPress={() => setInviteModalVisible(false)}
-                disabled={inviteMutation.isPending}
-              >
-                <Text style={styles.modalCancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.modalInviteButton,
-                  inviteMutation.isPending && styles.modalInviteDisabled,
-                  pressed && !inviteMutation.isPending && styles.actionPressed,
-                ]}
-                onPress={handleInvitePhone}
-                disabled={inviteMutation.isPending}
-              >
-                {inviteMutation.isPending ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
+                {!hasCycle && isLeader && (
                   <>
-                    <HugeiconsIcon icon={SentIcon} size={17} color="#FFFFFF" />
-                    <Text style={styles.modalInviteText}>Send Invitation</Text>
+                    <Text style={[styles.note, styles.center, { color: colors.textMuted }]}>
+                      {t("groups.cancelGroupText")}
+                    </Text>
+                    <TwoStepButton
+                      confirmLabel={t("groups.yesCancel")}
+                      cancelLabel={t("common.cancel")}
+                      tone="danger"
+                      disabled={cancelMutation.isPending || startMutation.isPending || contributing}
+                      onConfirm={() => cancelMutation.mutate()}
+                    >
+                      {t("groups.cancelGroup")}
+                    </TwoStepButton>
                   </>
                 )}
-              </Pressable>
+                <View style={styles.ctaWrap}>
+                  <StatusButton
+                    status={contributing || startMutation.isPending ? "loading" : hasPaidCurrentCycle ? "success" : "idle"}
+                    disabled={
+                      contributing ||
+                      startMutation.isPending ||
+                      (!hasCycle && !isLeader) ||
+                      hasPaidCurrentCycle
+                    }
+                    successLabel={t("groups.paidCycle")}
+                    onPress={!hasCycle && isLeader ? () => startMutation.mutate() : handleContribute}
+                  >
+                    {!hasCycle && isLeader
+                      ? t("groups.startCycle", { n: group.rotation_number })
+                      : hasPaidCurrentCycle
+                        ? t("groups.paidCycle")
+                        : t("groups.contributeNow")}
+                  </StatusButton>
+                  <Text style={[styles.note, { color: colors.textMuted }]}>
+                    {!hasCycle && isLeader
+                      ? t("groups.beginFirst")
+                      : hasPaidCurrentCycle
+                        ? t("groups.allSet")
+                        : `ETB ${formatETB(payAmountMinor)}${myDebtMinor > 0 ? ` (${t("groups.includesDebt")})` : ""} · ${t("groups.securePin")}`}
+                  </Text>
+                  <View style={styles.iconHint}>
+                    <HugeiconsIcon
+                      icon={!hasCycle && isLeader ? SparklesIcon : hasPaidCurrentCycle ? Tick01Icon : LockPasswordIcon}
+                      size={15}
+                      color={colors.textSubtle}
+                    />
+                    <HugeiconsIcon icon={ArrowRight01Icon} size={15} color={colors.textSubtle} />
+                    <HugeiconsIcon icon={Coins01Icon} size={15} color={colors.textSubtle} />
+                  </View>
+                </View>
+              </>
+            )}
+          </View>
+        )}
+
+        <PopDialog
+          visible={inviteChoiceVisible}
+          onClose={() => setInviteChoiceVisible(false)}
+          title={t("groups.addInvite")}
+          message={t("groups.addMemberSub")}
+          actions={[
+            {
+              label: t("groups.inviteByPhone"),
+              tone: "primary",
+              onPress: () => {
+                setInviteChoiceVisible(false);
+                setInviteVisible(true);
+              },
+            },
+            {
+              label: t("groups.shareLink"),
+              onPress: () => {
+                setInviteChoiceVisible(false);
+                handleInviteLink();
+              },
+            },
+            { label: t("common.cancel"), onPress: () => setInviteChoiceVisible(false) },
+          ]}
+        >
+          <View style={styles.dialogIcon}>
+            <HugeiconsIcon icon={Share01Icon} size={22} color={colors.azure} strokeWidth={1.7} />
+          </View>
+        </PopDialog>
+
+        <PopDialog
+          visible={inviteVisible}
+          onClose={() => !inviteMutation.isPending && setInviteVisible(false)}
+          title={t("groups.addMember")}
+          message={t("groups.addMemberSub")}
+          actions={[
+            { label: t("common.cancel"), onPress: () => setInviteVisible(false) },
+            {
+              label: t("groups.sendInvitation"),
+              tone: "primary",
+              onPress: handleInvitePhone,
+            },
+          ]}
+        >
+          <View style={styles.dialogBody}>
+            <PhoneField
+              label={t("groups.phoneNumber")}
+              value={invitePhone}
+              onChangeText={setInvitePhone}
+              autoFocus
+            />
+            <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.inviteHint")}</Text>
+            <View style={styles.iconHint}>
+              <HugeiconsIcon icon={SentIcon} size={15} color={colors.textSubtle} />
             </View>
           </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        </PopDialog>
 
-      <WinModal
-        visible={showWinModal}
-        onClose={handleCloseWinModal}
-        amountMinor={group.cycle_minor * group.member_limit}
-        cycleNumber={group.rotation_number}
-        rotationNumber={roundNumber}
-      />
+        <PopDialog
+          visible={removeTarget !== null}
+          onClose={() => setRemoveTarget(null)}
+          title={t("groups.removeMember")}
+          message={removeTarget ? t("groups.removeConfirm", { name: removeTarget.label }) : undefined}
+          actions={[
+            { label: t("common.cancel"), onPress: () => setRemoveTarget(null) },
+            {
+              label: t("groups.remove"),
+              tone: "danger",
+              onPress: () => removeTarget && removeMutation.mutate(removeTarget.id),
+            },
+          ]}
+        />
 
-      <PinPromptModal
-        visible={pinModalVisible}
-        onClose={() => setPinModalVisible(false)}
-        onSuccess={executeContribution}
-        title="Confirm Contribution"
-        subtitle={`Enter PIN to secure your contribution of ${formatETBFromMinor(myDebtMinor > 0 ? myDebtMinor : group.cycle_minor)}`}
-      />
-    </View>
+        <WinModal
+          visible={showWinModal}
+          onClose={handleCloseWinModal}
+          amountMinor={group.cycle_minor * group.member_limit}
+          cycleNumber={group.rotation_number}
+          rotationNumber={roundNumber}
+        />
+      </View>
+    </MorphSheet>
   );
 }
 
-/* ========================================================================== */
-/* Styles                                                                     */
-/* ========================================================================== */
-
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#FFFFFF" },
-  scrollContent: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 110 },
-  
-  header: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "#FFFFFF",
+  heroArt: { flex: 1, alignItems: "center", justifyContent: "center" },
+  content: { paddingHorizontal: 20, paddingBottom: TAB_BAR_CLEARANCE + 150, gap: 12 },
+  backBtn: {
+    position: "absolute", left: 16, width: 44, height: 44, borderRadius: 22,
+    borderWidth: 1, alignItems: "center", justifyContent: "center", zIndex: 5,
   },
-  headerButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: "#F1F5F9",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#FFFFFF",
-  },
-  headerTitleWrap: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  headerAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "#EEF4FF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#1E293B",
-  },
-  leaderBadge: {
-    backgroundColor: "#E0E7FF",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  leaderBadgeText: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "#173B8F",
-  },
-  headerSubtitle: {
-    fontSize: 12,
-    color: "#64748B",
-    marginTop: 2,
-  },
-
-  heroCard: {
-    backgroundColor: "#173B8F",
-    borderRadius: 20,
-    paddingTop: 24,
-    paddingHorizontal: 20,
-    paddingBottom: 0, 
-    marginBottom: 24,
-    overflow: "hidden",
-  },
-  heroTopRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-  },
-  heroBalanceLabel: {
-    fontSize: 13,
-    fontWeight: "500",
-    color: "rgba(255,255,255,0.9)",
-    marginBottom: 6,
-  },
-  heroBalanceValue: {
-    fontSize: 32,
-    fontWeight: "600",
-    color: "#FFFFFF",
-  },
-  heroGoalBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(0,0,0,0.2)",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 24,
-    gap: 8,
-    marginTop: 8,
-  },
-  heroGoalTextWrap: {
-    justifyContent: "center",
-  },
-  heroGoalLabel: {
-    fontSize: 10,
-    fontWeight: "500",
-    color: "rgba(255,255,255,0.9)",
-  },
-  heroGoalValue: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-
-  progressArea: {
-    marginTop: 20,
-    marginBottom: 20,
-  },
-  progressTrack: {
-    height: 6,
-    backgroundColor: "rgba(255,255,255,0.3)",
-    borderRadius: 3,
-    overflow: "hidden",
-    marginBottom: 10,
-  },
-  progressFill: {
-    height: "100%",
-    backgroundColor: "#4ade80", // Using a nice bright green/cyan for the progress fill to pop on blue, or just white
-  },
-  progressLabels: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  progressLabelText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#FFFFFF",
-  },
-
-  heroWhiteCard: {
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 16,
-    paddingHorizontal: 12,
-    marginHorizontal: -2, 
-  },
-  heroWhiteCardItem: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  heroWhiteCardDivider: {
-    width: 1,
-    height: 40,
-    backgroundColor: "#F1F5F9",
-    marginHorizontal: 12,
-  },
-  heroWhiteCardIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 10,
-  },
-  heroWhiteCardIconLight: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "#EEF4FF",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 10,
-  },
-  heroWhiteCardTextWrap: {
-    flex: 1,
-  },
-  heroWhiteCardLabel: {
-    fontSize: 12,
-    fontWeight: "500",
-    color: "#64748B",
-    marginBottom: 2,
-  },
-  heroWhiteCardValue: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#173B8F",
-  },
-  heroWhiteCardValueRegular: {
-    fontSize: 13,
-    fontWeight: "500",
-    color: "#475569",
-  },
-
-  sectionHeader: {
-    marginBottom: 16,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#0F172A",
-  },
-  sectionSubtitle: {
-    fontSize: 14,
-    color: "#64748B",
-    marginTop: 4,
-  },
-
-  membersList: {
-    gap: 12,
-  },
+  balanceRow: { flexDirection: "row", alignItems: "flex-start", gap: 14 },
+  label: { fontSize: 12, fontWeight: "700" },
+  labelRow: { flexDirection: "row", alignItems: "center", gap: 5 },
+  balance: { fontSize: 27, fontWeight: "800", letterSpacing: -0.5, marginTop: 3 },
+  goalBlock: { alignItems: "flex-end", gap: 3 },
+  goalValue: { fontSize: 16, fontWeight: "800" },
+  note: { fontSize: 12.5, lineHeight: 17 },
+  center: { textAlign: "center" },
+  pillRow: { flexDirection: "row", marginTop: 12 },
+  deficit: { fontSize: 12.5, fontWeight: "700", marginTop: 10, lineHeight: 17 },
+  divider: { height: 1, marginVertical: 14 },
+  copyWrap: { gap: 8, marginTop: 14 },
+  skeletons: { gap: 10 },
   memberRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#F1F5F9",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.02,
-    shadowRadius: 8,
-    elevation: 1,
+    flexDirection: "row", alignItems: "center", gap: 12,
+    borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 10,
   },
-  memberRowMe: {
-    backgroundColor: "#F8FAFC",
-  },
-  positionCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "#64748B",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 12,
-  },
-  positionCircleMe: {
-    backgroundColor: "#173B8F",
-  },
-  positionCirclePaid: {
-    backgroundColor: "#173B8F", 
-  },
-  positionNumber: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-  positionNumberMe: {
-    color: "#FFFFFF",
-  },
-  positionNumberPaid: {
-    color: "#FFFFFF",
-  },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "#F1F5F9",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 12,
-  },
-  avatarMe: {
-    backgroundColor: "#EEF4FF",
-  },
-  memberInfo: {
-    flex: 1,
-  },
-  memberNameRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  memberName: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#0F172A",
-  },
-  memberNameMe: {
-    color: "#0F172A",
-  },
-  nextBadge: {
-    backgroundColor: "#EEF4FF",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 8,
-  },
-  nextBadgeText: {
-    fontSize: 10,
-    fontWeight: "600",
-    color: "#173B8F",
-  },
-  memberStatusText: {
-    fontSize: 13,
-    color: "#64748B",
-    marginTop: 2,
-  },
-  memberRight: {
-    alignItems: "flex-end",
-  },
-  memberAmount: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#173B8F",
-  },
-
-  agentActionRow: {
-    flexDirection: "row",
-    gap: 12,
-    marginBottom: 24,
-  },
-  agentPrimaryAction: {
-    flex: 1,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: "#173B8F",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  agentPrimaryActionText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#FFFFFF",
-  },
-  agentSecondaryAction: {
-    flex: 1,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: "#F1F5F9",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  agentSecondaryActionText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#173B8F",
-  },
-
-  bottomSpace: { height: 20 },
-
+  position: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
+  positionText: { fontSize: 13, fontWeight: "800" },
+  memberName: { fontSize: 15, fontWeight: "800" },
+  memberRight: { alignItems: "flex-end", gap: 5 },
+  memberAmount: { fontSize: 14, fontWeight: "800" },
+  refreshWrap: { alignItems: "center", paddingVertical: 8 },
+  refreshText: { fontSize: 13.5, fontWeight: "800" },
   bottomBar: {
-    position: "absolute",
-    left: 20,
-    right: 20,
-    bottom: Platform.OS === "ios" ? 24 : 16,
+    position: "absolute", left: 0, right: 0, bottom: 0,
+    borderTopWidth: 1, paddingHorizontal: 20, paddingTop: 14, gap: 10,
   },
-  contributeButton: {
-    height: 64,
-    borderRadius: 16,
-    backgroundColor: "#173B8F",
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    shadowColor: "#173B8F",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 4,
-  },
-  contributeButtonDisabled: {
-    backgroundColor: "#94A3B8",
-    shadowOpacity: 0,
-    elevation: 0,
-  },
-  contributeIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.2)",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 16,
-  },
-  contributeTextWrap: {
-    flex: 1,
-  },
-  contributeTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#FFFFFF",
-    marginBottom: 2,
-  },
-  contributeSubtitle: {
-    fontSize: 12,
-    color: "rgba(255,255,255,0.8)",
-  },
-  actionPressed: { opacity: 0.8 },
-
-  /* Loading & empty states */
-  loadingState: { padding: 40, alignItems: "center" },
-  loadingText: { marginTop: 12, fontSize: 14, color: "#64748B" },
-  emptyState: { padding: 40, alignItems: "center" },
-  emptyIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: "#F1F5F9", alignItems: "center", justifyContent: "center", marginBottom: 16 },
-  emptyTitle: { fontSize: 16, fontWeight: "600", color: "#1E293B", marginBottom: 8 },
-  emptyDescription: { fontSize: 14, color: "#64748B", textAlign: "center" },
-  removeBtn: { marginTop: 4, backgroundColor: "#FEE2E2", paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
-  removeBtnText: { color: "#DC2626", fontSize: 11, fontWeight: "600" },
-
-  /* Modal */
-  modalOverlay: { flex: 1, justifyContent: "flex-end" },
-  modalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(15,23,42,0.5)" },
-  modalContent: { backgroundColor: "#FFFFFF", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: Platform.OS === "ios" ? 40 : 24 },
-  modalHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: "#E2E8F0", alignSelf: "center", marginBottom: 24 },
-  modalHeader: { flexDirection: "row", alignItems: "center", marginBottom: 24 },
-  modalIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: "#EEF4FF", alignItems: "center", justifyContent: "center", marginRight: 16 },
-  modalHeaderText: { flex: 1 },
-  modalTitle: { fontSize: 18, fontWeight: "700", color: "#1E293B", marginBottom: 4 },
-  modalSubtitle: { fontSize: 14, color: "#64748B" },
-  inputHint: { fontSize: 12, color: "#64748B", marginTop: 8 },
-  modalActions: { flexDirection: "row", gap: 12, marginTop: 24 },
-  modalCancelButton: { flex: 1, height: 48, borderRadius: 12, backgroundColor: "#F1F5F9", alignItems: "center", justifyContent: "center" },
-  modalCancelText: { fontSize: 15, fontWeight: "600", color: "#475569" },
-  modalInviteButton: { flex: 2, height: 48, borderRadius: 12, backgroundColor: "#173B8F", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  modalInviteDisabled: { opacity: 0.5 },
-  modalInviteText: { fontSize: 15, fontWeight: "600", color: "#FFFFFF" }
+  ctaWrap: { alignItems: "center", gap: 7 },
+  iconHint: { flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center" },
+  sheetContent: { paddingHorizontal: 20, paddingBottom: 36, gap: 14 },
+  sheetTitle: { fontSize: 21, fontWeight: "800", letterSpacing: -0.3 },
+  summaryRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 8, gap: 16 },
+  summaryLabel: { fontSize: 13.5 },
+  summaryValue: { fontSize: 14, fontWeight: "800" },
+  dialogBody: { gap: 10 },
+  dialogIcon: { alignItems: "center", paddingVertical: 6 },
 });

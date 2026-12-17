@@ -1,7 +1,17 @@
+/**
+ * DEAD / superseded (no importers; contribution lives in IqubGroupDetail).
+ * Kept for Phase 4 removal. Light Kinetik restyle, logic unchanged.
+ */
 import { useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Alert } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { apiFetch } from "../../api/client";
 import { generateCaptureKey } from "../../sync/idempotency";
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
+import { MoneyField } from "../../components/kinetik/money-field";
+import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
+import { Card, useToast } from "../../components/mesob";
+import { useT } from "../../i18n";
 
 interface ContributeFormProps {
   groupId: string;
@@ -10,10 +20,16 @@ interface ContributeFormProps {
 }
 
 export function ContributeForm({ groupId, cycleId, cycleMinor }: ContributeFormProps) {
+  const t = useT();
+  const toast = useToast();
+  const { colors } = useKinetikTheme();
   const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState<ButtonStatus>("idle");
+  const [burst, setBurst] = useState(0);
 
   const handleContribute = async () => {
     setLoading(true);
+    setStatus("loading");
     const idemKey = generateCaptureKey();
     try {
       const res = await apiFetch<{ data: { contribution_id: string; transaction_id: string; cycle_status: string } }>(
@@ -24,36 +40,49 @@ export function ContributeForm({ groupId, cycleId, cycleMinor }: ContributeFormP
           body: JSON.stringify({ cycle_id: cycleId, idempotency_key: idemKey }),
         }
       );
-      Alert.alert("Contributed!", `Cycle status: ${res.data.cycle_status}`);
+      setStatus("success");
+      setBurst((b) => b + 1);
+      toast.show({
+        title: t("groups.contributed"),
+        description: t("groups.cycleStatus", { status: res.data.cycle_status }),
+        tone: "success",
+      });
     } catch (e: any) {
-      Alert.alert("Contribution failed", e.message);
+      setStatus("error");
+      toast.show({ title: t("groups.contribFailed"), description: e?.message, tone: "danger" });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <View style={styles.card}>
-      <Text style={styles.label}>Your contribution this cycle</Text>
-      <Text style={styles.amount}>{(cycleMinor / 100).toFixed(2)} ETB</Text>
-      <TouchableOpacity
-        style={[styles.btn, loading && styles.disabled]}
-        onPress={handleContribute}
-        disabled={loading}
-        accessibilityRole="button"
-        accessibilityLabel="Contribute to Iqub cycle"
-      >
-        <Text style={styles.btnText}>{loading ? "Processing..." : "Contribute Now"}</Text>
-      </TouchableOpacity>
-    </View>
+    <ConfettiBurst trigger={burst || undefined}>
+      <Card style={styles.card}>
+        <MoneyField
+          value={cycleMinor}
+          onChangeValue={() => {}}
+          label={t("groups.thisCycle")}
+          currency="ETB"
+        />
+        <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.amountFixed")}</Text>
+        <View style={styles.ctaWrap}>
+          <StatusButton
+            status={status}
+            disabled={loading}
+            successLabel={t("groups.contributed")}
+            errorLabel={t("groups.retry")}
+            onPress={handleContribute}
+          >
+            {t("groups.contributeNow")}
+          </StatusButton>
+        </View>
+      </Card>
+    </ConfettiBurst>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { margin: 16, backgroundColor: "#FFF", borderRadius: 16, padding: 20 },
-  label: { fontSize: 13, color: "#6B7280", marginBottom: 4 },
-  amount: { fontSize: 28, fontWeight: "700", color: "#0F1B3D", marginBottom: 20 },
-  btn: { backgroundColor: "#1B4FDE", borderRadius: 10, paddingVertical: 16, alignItems: "center" },
-  disabled: { opacity: 0.5 },
-  btnText: { color: "#FFF", fontWeight: "700", fontSize: 16 },
+  card: { margin: 16, gap: 10 },
+  note: { fontSize: 12.5 },
+  ctaWrap: { alignItems: "center" },
 });

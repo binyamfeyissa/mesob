@@ -1,70 +1,53 @@
-import React, { useState, useRef } from "react";
-import { View, Text, StyleSheet, Image, TouchableOpacity, Dimensions, ScrollView, NativeSyntheticEvent, NativeScrollEvent } from "react-native";
+import { useRef, useState, type ReactNode } from "react";
+import {
+  Image, Pressable, ScrollView, StyleSheet, Text, View,
+  useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent,
+} from "react-native";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Notifications from "expo-notifications";
 import * as Contacts from "expo-contacts";
-import { useOnboardingStore } from "../../../src/lib/onboardingStore";
-import { HugeiconsIcon } from "@hugeicons/react-native";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
 import {
-  ArrowLeft02Icon,
-  UserMultiple02Icon,
-  Shield02Icon,
-  MoneySend01Icon,
-  CreditCardIcon,
-  Notification01Icon,
-  ContactBookIcon,
-  CheckmarkCircle02Icon
+  ArrowLeft01Icon, ContactBookIcon, CreditCardIcon, MoneySend01Icon,
+  Notification01Icon, Shield02Icon, UserMultiple02Icon,
 } from "@hugeicons/core-free-icons";
+import { useOnboardingStore } from "../../../src/lib/onboardingStore";
+import { useKinetikTheme } from "../../../src/lib/kinetik/tokens/theme";
+import { LANGUAGES, useLanguageStore, useT, type Lang } from "../../../src/i18n";
+import { Card, IconButton } from "../../../src/components/mesob";
+import { GlideRadio } from "../../../src/components/kinetik/glide-radio";
+import { LetterMorph } from "../../../src/components/kinetik/letter-morph";
+import { PageDots } from "../../../src/components/kinetik/page-dots";
+import { PulseToggle } from "../../../src/components/kinetik/pulse-toggle";
+import { StatusButton } from "../../../src/components/kinetik/status-button";
+import { WordCascade } from "../../../src/components/kinetik/word-cascade";
 
-const { width, height } = Dimensions.get("window");
-
+/**
+ * Language first (persisted via useLanguageStore), then services, then
+ * real permission requests. Skip and finish both complete onboarding.
+ * (Kinetik Onboarding component not used: its internal imports are
+ * wrong-depth and do not resolve — PageDots/WordCascade/LetterMorph instead.)
+ */
 export default function OnboardingScreen() {
-  const [step, setStep] = useState(0);
-  const scrollViewRef = useRef<ScrollView>(null);
+  const t = useT();
+  const { colors } = useKinetikTheme();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const pager = useRef<ScrollView>(null);
   const completeOnboarding = useOnboardingStore((s) => s.completeOnboarding);
+  const lang = useLanguageStore((s) => s.lang);
+  const setLang = useLanguageStore((s) => s.setLang);
+  const [step, setStep] = useState(0);
+  const [permissions, setPermissions] = useState({ notifications: false, contacts: false });
 
-  const [selectedLanguage, setSelectedLanguage] = useState("EN");
-  const [permissions, setPermissions] = useState({
-    notifications: true,
-    contacts: false,
-  });
-
-  const nextStep = () => {
-    if (step < 3) {
-      const next = step + 1;
-      scrollViewRef.current?.scrollTo({ x: width * next, animated: true });
-      setStep(next);
-    } else handleComplete();
-  };
-
-  const prevStep = () => {
-    if (step > 0) {
-      const prev = step - 1;
-      scrollViewRef.current?.scrollTo({ x: width * prev, animated: true });
-      setStep(prev);
+  const togglePermission = async (field: "notifications" | "contacts", value: boolean) => {
+    if (value) {
+      if (field === "notifications") await Notifications.requestPermissionsAsync();
+      else await Contacts.requestPermissionsAsync();
     }
-  };
-
-  const onScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const newStep = Math.round(e.nativeEvent.contentOffset.x / width);
-    if (newStep !== step) {
-      setStep(newStep);
-    }
-  };
-
-  const togglePermission = async (field: 'notifications' | 'contacts') => {
-    const isCurrentlyChecked = permissions[field];
-
-    if (!isCurrentlyChecked) {
-      if (field === 'notifications') {
-        await Notifications.requestPermissionsAsync();
-      } else if (field === 'contacts') {
-        await Contacts.requestPermissionsAsync();
-      }
-    }
-
-    setPermissions({ ...permissions, [field]: !isCurrentlyChecked });
+    setPermissions((p) => ({ ...p, [field]: value }));
   };
 
   const handleComplete = async () => {
@@ -72,519 +55,218 @@ export default function OnboardingScreen() {
     router.replace("/login");
   };
 
-  const skipOnboarding = async () => {
-    await completeOnboarding();
-    router.replace("/login");
+  const goTo = (next: number) => {
+    pager.current?.scrollTo({ x: width * next, animated: true });
+    setStep(next);
   };
-
-  const getButtonText = () => {
-    switch (step) {
-      case 0: return "Get Started";
-      case 1: return "Continue";
-      case 2: return "Next";
-      case 3: return "Allow & Continue";
-      default: return "Next";
-    }
+  const onSettle = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const next = Math.round(e.nativeEvent.contentOffset.x / width);
+    if (next !== step) setStep(next);
   };
+  const last = step === 2;
+  const nativeLabel = LANGUAGES.find((l) => l.code === lang)?.nativeLabel ?? "English";
 
-  const renderDots = () => {
-    return (
-      <View style={styles.dotsContainer}>
-        {[0, 1, 2, 3].map((i) => (
-          <View key={i} style={[styles.dot, step === i && styles.activeDot]} />
-        ))}
+  const row = (icon: IconSvgElement, title: string, desc: string) => (
+    <View
+      key={title}
+      style={[styles.row, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}
+    >
+      <View style={[styles.rowIcon, { backgroundColor: colors.azureSoft }]}>
+        <HugeiconsIcon icon={icon} size={20} color={colors.azure} strokeWidth={1.8} />
       </View>
-    );
-  };
-
-  const LanguageOption = ({ id, label, nativeLabel, color }: { id: string, label: string, nativeLabel: string, color: string }) => {
-    const isSelected = selectedLanguage === id;
-    return (
-      <TouchableOpacity
-        style={[styles.langOption, isSelected && styles.langOptionSelected]}
-        onPress={() => setSelectedLanguage(id)}
-      >
-        <View style={styles.langLeft}>
-          <View style={[styles.langAvatar, { backgroundColor: color }]}>
-            <Text style={styles.langAvatarText}>{nativeLabel.substring(0, 2)}</Text>
-          </View>
-          <View>
-            <Text style={styles.langNativeText}>{nativeLabel}</Text>
-            <Text style={styles.langLabelText}>{label}</Text>
-          </View>
-        </View>
-        <View style={styles.radioContainer}>
-          {isSelected ? <View style={styles.radioInner} /> : null}
-        </View>
-      </TouchableOpacity>
-    );
-  };
-
-  const ServiceItem = ({ icon, title, desc, iconBg = "#DBEAFE" }: any) => (
-    <View style={styles.serviceItem}>
-      <View style={[styles.serviceIcon, { backgroundColor: iconBg }]}>{icon}</View>
-      <View style={styles.serviceTextContainer}>
-        <Text style={styles.serviceTitle}>{title}</Text>
-        <Text style={styles.serviceDesc}>{desc}</Text>
+      <View style={styles.rowText}>
+        <Text style={[styles.rowTitle, { color: colors.text }]}>{title}</Text>
+        <Text style={[styles.rowDesc, { color: colors.textMuted }]}>{desc}</Text>
       </View>
     </View>
   );
 
-  const PermissionItem = ({ icon, title, desc, field }: any) => {
-    const isChecked = permissions[field as keyof typeof permissions];
-    return (
-      <TouchableOpacity
-        style={styles.permissionItem}
-        onPress={() => togglePermission(field as 'notifications' | 'contacts')}
-      >
-        <View style={styles.permIcon}>{icon}</View>
-        <View style={styles.permTextContainer}>
-          <Text style={styles.permTitle}>{title}</Text>
-          <Text style={styles.permDesc}>{desc}</Text>
-        </View>
-        <View style={styles.permCheckContainer}>
-          {isChecked ? (
-            <HugeiconsIcon icon={CheckmarkCircle02Icon} size={24} color="#1B4FDE" />
-          ) : (
-            <View style={styles.uncheckCircle} />
-          )}
-        </View>
-      </TouchableOpacity>
-    );
-  };
+  const page = (index: number, tag: string, title: string, body: ReactNode) => (
+    <View style={[styles.page, { width }]}>
+      <Text style={[styles.tag, { color: colors.azure }]}>{tag}</Text>
+      <WordCascade
+        key={step === index ? `on-${index}` : `off-${index}`}
+        text={title}
+        style={[styles.title, { color: colors.text }]}
+      />
+      <Card style={styles.panelCard}>
+        <ScrollView contentContainerStyle={styles.panel} showsVerticalScrollIndicator={false}>
+          {body}
+        </ScrollView>
+      </Card>
+    </View>
+  );
 
   return (
-    <View style={styles.container}>
-
-      {/* ABSOLUTE FIXED HEADER - Floats over content */}
-      <View style={styles.header}>
-        <View style={{ width: 40 }}>
-          {step > 0 && (
-            <TouchableOpacity onPress={prevStep} style={styles.backBtn}>
-              <HugeiconsIcon icon={ArrowLeft02Icon} size={24} color="#000" />
-            </TouchableOpacity>
-          )}
-        </View>
-        <TouchableOpacity onPress={skipOnboarding} style={styles.skipBtn}>
-          <Text style={styles.skipText}>Skip</Text>
-        </TouchableOpacity>
+    <View
+      style={[
+        styles.root,
+        {
+          backgroundColor: colors.background,
+          paddingTop: insets.top + 12,
+          paddingBottom: insets.bottom + 16,
+        },
+      ]}
+    >
+      <View style={styles.topRow}>
+        {step > 0 ? (
+          <IconButton icon={ArrowLeft01Icon} onPress={() => goTo(step - 1)} label={t("auth.back")} />
+        ) : (
+          <View style={styles.spacer} />
+        )}
+        <Pressable onPress={handleComplete} accessibilityRole="button" hitSlop={8} style={styles.skip}>
+          <Text style={[styles.skipText, { color: colors.textMuted }]}>{t("auth.skip")}</Text>
+        </Pressable>
       </View>
 
-      {/* SWIPEABLE CONTENT */}
       <ScrollView
-        ref={scrollViewRef}
+        ref={pager}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         bounces={false}
-        onMomentumScrollEnd={onScrollEnd}
+        onMomentumScrollEnd={onSettle}
         scrollEventThrottle={16}
-        style={styles.swipeArea}
+        style={styles.pager}
       >
-
-        {/* STEP 0 - Full edge-to-edge image overlapping with text card */}
-        <View style={{ width }}>
-          <View style={styles.step0Container}>
-            <View style={styles.heroContainer}>
-              <Image source={require("../assets/images/mesob_hero.png")} style={styles.heroImage} />
-              <View style={styles.logoContainer}>
-                <Image source={require("../assets/images/mesob logo hor.png")} style={styles.logoImage} />
+        {page(
+          0,
+          t("auth.obLangTag"),
+          t("auth.obLangTitle"),
+          <>
+            <Image
+              source={require("../assets/images/mesob logo ver.png")}
+              style={styles.logo}
+              accessibilityIgnoresInvertColors
+            />
+            <LetterMorph
+              text={nativeLabel}
+              textStyle={[styles.morph, { color: colors.text }]}
+              style={styles.morphWrap}
+            />
+            <Text style={[styles.panelSub, { color: colors.textMuted }]}>{t("auth.obLangSub")}</Text>
+            <GlideRadio
+              options={LANGUAGES.map((l) => ({
+                value: l.code,
+                label: l.nativeLabel,
+                description: l.label,
+              }))}
+              value={lang}
+              onValueChange={(v) => setLang(v as Lang)}
+              accessibilityLabel={t("settings.language")}
+            />
+          </>,
+        )}
+        {page(
+          1,
+          t("auth.obWelcomeTag"),
+          t("auth.obWelcomeTitle"),
+          <>
+            <Text style={[styles.panelSub, { color: colors.textMuted }]}>{t("auth.obWelcomeSub")}</Text>
+            {row(UserMultiple02Icon, t("auth.iqubTitle"), t("auth.iqubDesc"))}
+            {row(Shield02Icon, t("auth.iddirTitle"), t("auth.iddirDesc"))}
+            {row(MoneySend01Icon, t("auth.sendTitle"), t("auth.sendDesc"))}
+            {row(CreditCardIcon, t("auth.loansTitle"), t("auth.loansDesc"))}
+          </>,
+        )}
+        {page(
+          2,
+          t("auth.obPermTag"),
+          t("auth.obPermTitle"),
+          <>
+            <Image
+              source={require("../assets/images/mesob_safe.png")}
+              style={styles.safeImage}
+              accessibilityIgnoresInvertColors
+            />
+            <Text style={[styles.panelSub, { color: colors.textMuted }]}>{t("auth.obPermSub")}</Text>
+            <View style={[styles.row, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}>
+              <View style={[styles.rowIcon, { backgroundColor: colors.azureSoft }]}>
+                <HugeiconsIcon icon={Notification01Icon} size={20} color={colors.azure} strokeWidth={1.8} />
               </View>
-            </View>
-            <View style={styles.step0Card}>
-              <Text style={styles.title}>Built on Trust.{'\n'}Growing Together.</Text>
-              <Text style={styles.subtitle}>
-                Mesob Wallet brings traditional savings and protection to your pocket. Save, borrow, insure and send money — anytime, anywhere.
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        {/* STEP 1 */}
-        <View style={{ width }}>
-          <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-            <View style={styles.contentPad}>
-              <View style={styles.textBlock}>
-                <Text style={styles.title}>Choose Your{'\n'}Language</Text>
-                <Text style={styles.subtitle}>We will show everything in your preferred language.</Text>
-              </View>
-              <View style={styles.optionsList}>
-                <LanguageOption id="AM" label="Amharic" nativeLabel="አማርኛ" color="#EAB308" />
-                <LanguageOption id="OM" label="Oromiffa" nativeLabel="Afaan Oromoo" color="#22C55E" />
-                <LanguageOption id="TI" label="Tigrinya" nativeLabel="ትግርኛ" color="#8B5CF6" />
-                <LanguageOption id="EN" label="English" nativeLabel="English" color="#1B4FDE" />
-              </View>
-            </View>
-          </ScrollView>
-        </View>
-
-        {/* STEP 2 */}
-        <View style={{ width }}>
-          <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-            <View style={styles.contentPad}>
-              <View style={[styles.textBlock, { marginTop: 20 }]}>
-                <Text style={styles.title}>Welcome to{'\n'}Mesob Wallet</Text>
-                <Text style={styles.subtitle}>Everything you need in one place.{'\n'}Simple. Secure. For you.</Text>
-              </View>
-              <View style={styles.servicesList}>
-                <ServiceItem
-                  icon={<HugeiconsIcon icon={UserMultiple02Icon} size={24} color="#1B4FDE" />}
-                  title="Iqub (Savings)"
-                  desc="Join or manage rotating savings groups."
-                />
-                <ServiceItem
-                  icon={<HugeiconsIcon icon={Shield02Icon} size={24} color="#B45309" />}
-                  title="Iddir (Insurance)"
-                  desc="Protect and support each other in times of need."
-                  iconBg="#FEF3C7"
-                />
-                <ServiceItem
-                  icon={<HugeiconsIcon icon={MoneySend01Icon} size={24} color="#15803D" />}
-                  title="Send & Receive Money"
-                  desc="Instant transfers to anyone, anytime."
-                  iconBg="#DCFCE7"
-                />
-                <ServiceItem
-                  icon={<HugeiconsIcon icon={CreditCardIcon} size={24} color="#6D28D9" />}
-                  title="Loans & Credit"
-                  desc="Get fair loans based on your trust and history."
-                  iconBg="#F3E8FF"
+              <View style={styles.rowText}>
+                <PulseToggle
+                  value={permissions.notifications}
+                  onValueChange={(v) => togglePermission("notifications", v)}
+                  label={t("auth.notifTitle")}
+                  description={t("auth.notifDesc")}
                 />
               </View>
             </View>
-          </ScrollView>
-        </View>
-
-        {/* STEP 3 */}
-        <View style={{ width }}>
-          <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-            <View style={styles.contentPad}>
-              <Image source={require("../assets/images/mesob_safe.png")} style={styles.contentImage} resizeMode="contain" />
-              <View style={styles.textBlock}>
-                <Text style={styles.title}>We Keep You Safe</Text>
-                <Text style={styles.subtitle}>Allow a few permissions to help us secure your account and improve your experience.</Text>
+            <View style={[styles.row, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}>
+              <View style={[styles.rowIcon, { backgroundColor: colors.azureSoft }]}>
+                <HugeiconsIcon icon={ContactBookIcon} size={20} color={colors.azure} strokeWidth={1.8} />
               </View>
-              <View style={styles.permissionsList}>
-                <PermissionItem
-                  icon={<HugeiconsIcon icon={Notification01Icon} size={24} color="#1B4FDE" />}
-                  title="Notifications"
-                  desc="Get important updates"
-                  field="notifications"
-                />
-                <PermissionItem
-                  icon={<HugeiconsIcon icon={ContactBookIcon} size={24} color="#B45309" />}
-                  title="Contacts (Optional)"
-                  desc="Find friends and send money easily"
-                  field="contacts"
+              <View style={styles.rowText}>
+                <PulseToggle
+                  value={permissions.contacts}
+                  onValueChange={(v) => togglePermission("contacts", v)}
+                  label={t("auth.contactsTitle")}
+                  description={t("auth.contactsDesc")}
                 />
               </View>
             </View>
-          </ScrollView>
-        </View>
-
+          </>,
+        )}
       </ScrollView>
 
-      {/* FIXED FOOTER */}
-      <View style={styles.bottomFooter}>
-        {step < 3 && renderDots()}
-        <TouchableOpacity
-          style={styles.primaryBtn}
-          onPress={() => {
-            if (step === 3) handleComplete();
-            else nextStep();
-          }}
-        >
-          <Text style={styles.primaryBtnText}>{getButtonText()}</Text>
-        </TouchableOpacity>
+      <View style={styles.footer}>
+        <PageDots
+          count={3}
+          index={step}
+          variant="expand"
+          onPageChange={goTo}
+          accessibilityLabel={t("auth.stepLabel", { current: step + 1, total: 3 })}
+        />
+        <View style={styles.submit}>
+          <StatusButton
+            status="idle"
+            onPress={() => (last ? handleComplete() : goTo(step + 1))}
+            successLabel={t("common.done")}
+            errorLabel={t("common.retry")}
+          >
+            {t(last ? "auth.allowContinue" : "auth.continue")}
+          </StatusButton>
+        </View>
       </View>
-
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#FFFFFF",
-  },
-  header: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 10,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 24,
-    paddingTop: 60, // Padding for status bar/notch
-    paddingBottom: 10,
-  },
-  backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "#F3F4F6", // Or slightly transparent if overlapping images: "rgba(255,255,255,0.8)"
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  skipBtn: {
-    backgroundColor: "rgba(255,255,255,0.8)",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-  },
-  skipText: {
-    color: "#1B4FDE",
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  swipeArea: {
-    flex: 1,
-  },
-  step0Container: {
-    flex: 1,
-  },
-  heroContainer: {
-    flex: 1, // Image takes all remaining top space
-    width: "100%",
-  },
-  heroImage: {
-    width: "100%",
-    height: "100%",
-    resizeMode: "cover",
-  },
-  logoContainer: {
-    position: "absolute",
-    top: 120,
-    alignSelf: "center",
-    alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.9)",
+  root: { flex: 1 },
+  topRow: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
     paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 20,
   },
-  logoImage: {
-    width: 140,
-    height: 40,
-    resizeMode: "contain",
-  },
-  step0Card: {
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 30,
-    borderTopRightRadius: 30,
-    marginTop: -40, // overlap the image exactly like the old design
-    paddingTop: 40,
-    paddingBottom: 10,
-    paddingHorizontal: 24,
-    alignItems: "center",
-  },
-  scrollContent: {
-    paddingTop: 110, // Pushed down so it doesn't collide with absolute header
-    paddingBottom: 20,
-  },
-  contentPad: {
-    paddingHorizontal: 24,
-  },
-  textBlock: {
-    alignItems: "center",
-    marginBottom: 20,
-  },
+  spacer: { width: 44 },
+  skip: { paddingVertical: 8, paddingHorizontal: 4 },
+  skipText: { fontSize: 15, fontWeight: "700", textDecorationLine: "underline" },
+  pager: { flex: 1 },
+  page: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 18 },
+  tag: { fontSize: 12, fontWeight: "800", letterSpacing: 1.4, textTransform: "uppercase" },
   title: {
-    fontSize: 26,
-    fontWeight: "800",
-    color: "#111827",
-    textAlign: "center",
-    marginBottom: 8,
-    lineHeight: 34,
+    fontSize: 30, lineHeight: 36, fontWeight: "800",
+    letterSpacing: -0.7, marginTop: 8, marginBottom: 18,
   },
-  subtitle: {
-    fontSize: 14,
-    color: "#6B7280",
-    textAlign: "center",
-    lineHeight: 20,
+  panelCard: { flex: 1, padding: 0, overflow: "hidden" },
+  panel: { padding: 18, gap: 12 },
+  logo: { width: 64, height: 64, resizeMode: "contain", alignSelf: "center" },
+  morphWrap: { alignSelf: "center" },
+  morph: { fontSize: 30, fontWeight: "800", letterSpacing: -0.5 },
+  panelSub: { fontSize: 14, lineHeight: 20, textAlign: "center", marginBottom: 4 },
+  safeImage: { width: "100%", height: 150, resizeMode: "contain" },
+  row: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    borderWidth: 1, borderRadius: 18, padding: 14,
   },
-  contentImage: {
-    width: "100%",
-    height: 200,
-    marginTop: 0,
-    marginBottom: 20,
+  rowIcon: {
+    width: 42, height: 42, borderRadius: 14,
+    alignItems: "center", justifyContent: "center",
   },
-  bottomFooter: {
-    paddingHorizontal: 24,
-    paddingBottom: 40,
-    paddingTop: 16,
-    backgroundColor: "#FFFFFF",
-  },
-  dotsContainer: {
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 20,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: "#E5E7EB",
-    marginHorizontal: 4,
-  },
-  activeDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: "#1B4FDE",
-  },
-  primaryBtn: {
-    backgroundColor: "#1B4FDE",
-    borderRadius: 16,
-    paddingVertical: 16,
-    alignItems: "center",
-    width: "100%",
-  },
-  primaryBtnText: {
-    color: "#FFFFFF",
-    fontSize: 18,
-    fontWeight: "700",
-  },
-  optionsList: {
-    width: "100%",
-  },
-  langOption: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#F3F4F6",
-    marginBottom: 10,
-  },
-  langOptionSelected: {
-    borderColor: "#1B4FDE",
-    backgroundColor: "#F8FAFC",
-  },
-  langLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  langAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    justifyContent: "center",
-    alignItems: "center",
-    marginRight: 14,
-  },
-  langAvatarText: {
-    color: "#FFFFFF",
-    fontSize: 15,
-    fontWeight: "bold",
-  },
-  langNativeText: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#111827",
-  },
-  langLabelText: {
-    fontSize: 13,
-    color: "#6B7280",
-    marginTop: 2,
-  },
-  radioContainer: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: "#1B4FDE",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  radioInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: "#1B4FDE",
-  },
-  servicesList: {
-    width: "100%",
-  },
-  serviceItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#F3F4F6",
-    marginBottom: 10,
-    backgroundColor: "#FAFAFA",
-  },
-  serviceIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    justifyContent: "center",
-    alignItems: "center",
-    marginRight: 14,
-  },
-  serviceTextContainer: {
-    flex: 1,
-  },
-  serviceTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#111827",
-  },
-  serviceDesc: {
-    fontSize: 13,
-    color: "#6B7280",
-    marginTop: 2,
-    lineHeight: 18,
-  },
-  permissionsList: {
-    width: "100%",
-  },
-  permissionItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#F3F4F6",
-    marginBottom: 10,
-    backgroundColor: "#FFFFFF",
-  },
-  permIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "#F3F4F6",
-    justifyContent: "center",
-    alignItems: "center",
-    marginRight: 14,
-  },
-  permTextContainer: {
-    flex: 1,
-  },
-  permTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#111827",
-  },
-  permDesc: {
-    fontSize: 13,
-    color: "#6B7280",
-    marginTop: 2,
-    lineHeight: 18,
-  },
-  permCheckContainer: {
-    marginLeft: 14,
-  },
-  uncheckCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: "#D1D5DB",
-  }
+  rowText: { flex: 1 },
+  rowTitle: { fontSize: 15, fontWeight: "700" },
+  rowDesc: { fontSize: 13, lineHeight: 18, marginTop: 2 },
+  footer: { paddingHorizontal: 20, gap: 16, alignItems: "center" },
+  submit: { alignSelf: "stretch" },
 });

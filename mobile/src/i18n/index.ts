@@ -4,6 +4,13 @@
  * Uncertain terms flagged in Phase 1 report: float, streak, payout seat, premium.
  */
 import { create } from "zustand";
+import * as fragAuth from "./fragments/auth";
+import * as fragGroups from "./fragments/groups";
+import * as fragLoans from "./fragments/loans";
+import * as fragMoney from "./fragments/money";
+import * as fragActivity from "./fragments/activity";
+import * as fragProfile from "./fragments/profile";
+import * as fragAgent from "./fragments/agent";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export type Lang = "en" | "am" | "om" | "ti";
@@ -61,6 +68,7 @@ const en = {
   "home.notifications": "Notifications",
   "home.help": "Help",
   "common.loading": "Loading",
+  "common.question": "Question",
   "common.retry": "Try again",
   "common.done": "Done",
   "common.cancel": "Cancel",
@@ -146,6 +154,7 @@ const am: Dict = {
   "home.notifications": "ማሳወቂያዎች",
   "home.help": "እርዳታ",
   "common.loading": "በመጫን ላይ",
+  "common.question": "ጥያቄ",
   "common.retry": "እንደገና ሞክር",
   "common.done": "ተጠናቋል",
   "common.cancel": "ሰርዝ",
@@ -228,6 +237,7 @@ const om: Dict = {
   "home.notifications": "Beeksisawwan",
   "home.help": "Gargaarsa",
   "common.loading": "Fe'aa jira",
+  "common.question": "Gaaffii",
   "common.retry": "Irra deebi'ii yaali",
   "common.done": "Xumurameera",
   "common.cancel": "Haqi",
@@ -310,6 +320,7 @@ const ti: Dict = {
   "home.notifications": "መፍለጢታት",
   "home.help": "ሓገዝ",
   "common.loading": "ይጽዓን ኣሎ",
+  "common.question": "ሕቶ",
   "common.retry": "እንደገና ፈትን",
   "common.done": "ተዛዚሙ",
   "common.cancel": "ሰርዝ",
@@ -345,14 +356,22 @@ const ti: Dict = {
   "countdown.dueNow": "ሕጂ ይኽፈል",
 };
 
-export const dictionaries: Record<Lang, Dict> = { en, am, om, ti };
+const FRAGMENTS = [fragAuth, fragGroups, fragLoans, fragMoney, fragActivity, fragProfile, fragAgent];
+const merge = (base: Dict, lang: Lang): Record<string, string> =>
+  Object.assign({}, base, ...FRAGMENTS.map((f) => f[lang]));
+export const dictionaries: Record<Lang, Record<string, string>> = {
+  en: merge(en, "en"), am: merge(am, "am"), om: merge(om, "om"), ti: merge(ti, "ti"),
+};
 
-export function translate(lang: Lang, key: TranslationKey): string {
-  return dictionaries[lang][key] ?? en[key] ?? key;
+export type TParams = Record<string, string | number>;
+export function translate(lang: Lang, key: string, params?: TParams): string {
+  let out = dictionaries[lang][key] ?? dictionaries.en[key] ?? key;
+  if (params) for (const [k, v] of Object.entries(params)) out = out.replaceAll(`{${k}}`, String(v));
+  return out;
 }
 /** Back-compat with the old unused helper signature. */
-export function t(lang: Lang, key: string): string {
-  return (dictionaries[lang] as Record<string, string>)[key] ?? (en as Record<string, string>)[key] ?? key;
+export function t(lang: Lang, key: string, params?: TParams): string {
+  return translate(lang, key, params);
 }
 
 const STORAGE_KEY = "mesob.language";
@@ -380,5 +399,5 @@ export const useLanguageStore = create<LanguageStore>((set) => ({
 
 export function useT() {
   const lang = useLanguageStore((s) => s.lang);
-  return (key: TranslationKey) => translate(lang, key);
+  return (key: TranslationKey | string, params?: TParams) => translate(lang, key, params);
 }

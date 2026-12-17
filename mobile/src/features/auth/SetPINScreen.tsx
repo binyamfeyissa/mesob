@@ -1,11 +1,17 @@
 import { useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Alert, SafeAreaView, ScrollView } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft02Icon, LockIcon, Shield01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, LockIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
 import { storePin } from "../../utils/pin";
-import { CustomNumpad } from "../../components/CustomNumpad";
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { useT } from "../../i18n";
+import { Card, IconButton, PinDots, PinPad, Screen, isWeakPin, useToast } from "../../components/mesob";
+import { PageDots } from "../../components/kinetik/page-dots";
+import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
+import { WordCascade } from "../../components/kinetik/word-cascade";
+import { passwordStrength, type PasswordRule } from "../../components/kinetik/password-meter";
 
 interface SetPINScreenProps {
   challengeToken: string;
@@ -16,55 +22,92 @@ interface SetPINScreenProps {
   onBack?: () => void;
 }
 
+const PIN_LENGTH = 6;
+
 export function SetPINScreen({ challengeToken, msisdn, regionId, lang, onSuccess, onBack }: SetPINScreenProps) {
+  const t = useT();
+  const toast = useToast();
+  const { colors } = useKinetikTheme();
   const { setSession } = useAuthStore();
   const [step, setStep] = useState<"create" | "confirm">("create");
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState<ButtonStatus>("idle");
 
   const currentPin = step === "create" ? pin : confirm;
 
+  // PasswordMeter adapted for a numeric PIN: same rule/strength model,
+  // PIN rules instead of password rules, no text field (PinPad is the input).
+  const rules: PasswordRule[] = [
+    { label: t("auth.ruleLength", { count: PIN_LENGTH }), test: (p) => p.length >= PIN_LENGTH },
+    { label: t("auth.ruleNotRepeated"), test: (p) => p.length > 0 && !/^(\d)\1+$/.test(p) },
+    {
+      label: t("auth.ruleNotSequence"),
+      test: (p) => p.length > 0 && !"0123456789".includes(p) && !"9876543210".includes(p),
+    },
+  ];
+  const strength = passwordStrength(pin, rules);
+
+  const rejectWeak = (candidate: string): boolean => {
+    if (!isWeakPin(candidate)) return false;
+    const repeated = /^(\d)\1+$/.test(candidate);
+    toast.show({
+      title: t("auth.weakPinTitle"),
+      description: t(repeated ? "auth.weakPinRepeated" : "auth.weakPinSequence"),
+      tone: "warning",
+    });
+    return true;
+  };
+
   const handlePressNumber = (num: string) => {
-    if (currentPin.length < 6) {
-      if (step === "create") {
-        const newPin = pin + num;
-        setPin(newPin);
-        if (newPin.length === 6) {
-          setTimeout(() => setStep("confirm"), 300); // slight delay for visual feedback
-        }
-      } else {
-        const newConfirm = confirm + num;
-        setConfirm(newConfirm);
-        if (newConfirm.length === 6) {
-          // Can't call handleSetPIN directly here due to closure, but we can trigger it in an effect or let the user hit Continue.
-          // Let's just let it be fully filled, and if they press finish, it completes.
-          // Wait, we CAN call handleSetPIN if we just pass the right values. But `confirm` state might not be updated in the closure.
-          // Instead, we can just use `newConfirm`.
-          setTimeout(() => {
-            if (pin !== newConfirm) {
-              Alert.alert("PINs do not match");
-              setConfirm("");
-            } else {
-              // Auto-finish on exact match!
-              handleSetPIN(newConfirm);
-            }
-          }, 300);
-        }
+    if (loading || currentPin.length >= PIN_LENGTH) return;
+    if (step === "create") {
+      const newPin = pin + num;
+      if (newPin.length === PIN_LENGTH && rejectWeak(newPin)) {
+        setPin("");
+        return;
+      }
+      setPin(newPin);
+      if (newPin.length === PIN_LENGTH) {
+        setTimeout(() => setStep("confirm"), 300);
+      }
+    } else {
+      const newConfirm = confirm + num;
+      setConfirm(newConfirm);
+      if (newConfirm.length === PIN_LENGTH) {
+        setTimeout(() => {
+          if (pin !== newConfirm) {
+            toast.show({
+              title: t("auth.pinMismatchTitle"),
+              description: t("auth.pinMismatchBody"),
+              tone: "danger",
+            });
+            setConfirm("");
+          } else {
+            handleSetPIN(newConfirm);
+          }
+        }, 300);
       }
     }
   };
 
   const handlePressBackspace = () => {
-    if (currentPin.length > 0) {
-      if (step === "create") setPin(pin.slice(0, -1));
-      else setConfirm(confirm.slice(0, -1));
-    }
+    if (loading || currentPin.length === 0) return;
+    if (step === "create") setPin(pin.slice(0, -1));
+    else setConfirm(confirm.slice(0, -1));
   };
 
   const handleNext = () => {
     if (step === "create") {
-      if (pin.length < 4) { Alert.alert("PIN must be at least 4 digits"); return; }
+      if (pin.length < 4) {
+        toast.show({ title: t("auth.weakPinTitle"), description: t("auth.pinTooShort"), tone: "warning" });
+        return;
+      }
+      if (rejectWeak(pin)) {
+        setPin("");
+        return;
+      }
       setStep("confirm");
     } else {
       handleSetPIN();
@@ -83,25 +126,23 @@ export function SetPINScreen({ challengeToken, msisdn, regionId, lang, onSuccess
   const handleSetPIN = async (finalConfirmStr?: string) => {
     const confirmVal = finalConfirmStr || confirm;
     if (confirmVal.length < 4) return;
-    if (pin !== confirmVal) { 
-      Alert.alert("PINs do not match"); 
-      setConfirm(""); 
-      return; 
+    if (pin !== confirmVal) {
+      toast.show({
+        title: t("auth.pinMismatchTitle"),
+        description: t("auth.pinMismatchBody"),
+        tone: "danger",
+      });
+      setConfirm("");
+      return;
     }
-
     setLoading(true);
+    setStatus("loading");
     try {
       const res = await apiFetch<{
         data: { access_token: string; refresh_token: string; user_id: string; role: string; kyc_tier: number; wallet_account_id?: string };
       }>("/identity/set-pin", {
         method: "POST",
-        body: JSON.stringify({ 
-          challenge_token: challengeToken, 
-          msisdn, 
-          pin, 
-          region_id: regionId, 
-          lang 
-        }),
+        body: JSON.stringify({ challenge_token: challengeToken, msisdn, pin, region_id: regionId, lang }),
       });
       await storePin(pin);
       setSession({
@@ -110,236 +151,135 @@ export function SetPINScreen({ challengeToken, msisdn, regionId, lang, onSuccess
         role: res.data.role,
         userId: res.data.user_id,
         kycTier: res.data.kyc_tier,
-        msisdn, // Store the phone number instead of empty
+        msisdn,
         walletAccountId: res.data.wallet_account_id ?? "",
       });
+      setStatus("success");
       onSuccess();
     } catch (e: unknown) {
-      Alert.alert("Error", e instanceof Error ? e.message : "Failed to set PIN");
+      setStatus("error");
+      setTimeout(() => setStatus("idle"), 1600);
+      toast.show({
+        title: t("auth.errorTitle"),
+        description: e instanceof Error ? e.message : t("auth.pinSetFailed"),
+        tone: "danger",
+      });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <View style={styles.container}>
-        
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={handleBack} style={styles.iconBtn}>
-            <HugeiconsIcon icon={ArrowLeft02Icon} size={24} color="#111827" />
-          </TouchableOpacity>
-          <View style={styles.dotsContainer}>
-            <View style={styles.dotFilled} />
-            <View style={styles.dotLine} />
-            <View style={styles.dotFilled} />
-            <View style={styles.dotLine} />
-            <View style={step === "create" ? styles.dotActive : styles.dotFilled} />
-            <View style={styles.dotLine} />
-            <View style={step === "confirm" ? styles.dotActive : styles.dotEmpty} />
-          </View>
-          <View style={{ width: 44 }} /> {/* Spacer */}
-        </View>
-
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} bounces={false}>
-          <Text style={styles.title}>
-            {step === "create" ? "Create Your PIN" : "Confirm Your PIN"}
-          </Text>
-          <Text style={styles.subtitle}>
-            {step === "create" 
-              ? "Create a 6-digit PIN to secure\nyour Mesob Wallet" 
-              : "Re-enter your 6-digit PIN\nto confirm"}
-          </Text>
-
-          {/* Dot Indicators */}
-          <View style={styles.pinContainer}>
-            {[0, 1, 2, 3, 4, 5].map((index) => {
-              const hasValue = currentPin.length > index;
-              return (
-                <View 
-                  key={index} 
-                  style={[styles.pinBox, hasValue && styles.pinBoxFilled]}
-                >
-                  {hasValue && <View style={styles.pinDot} />}
-                </View>
-              );
-            })}
-          </View>
-
-          {/* Banner */}
-          {step === "create" && (
-            <View style={styles.banner}>
-              <View style={styles.bannerIcon}>
-                <HugeiconsIcon icon={LockIcon} size={24} color="#FFF" />
-                <View style={styles.bannerShield}>
-                  <HugeiconsIcon icon={Shield01Icon} size={10} color="#FFF" />
-                </View>
-              </View>
-              <View style={styles.bannerTextContainer}>
-                <Text style={styles.bannerTitle}>Keep your PIN safe</Text>
-                <Text style={styles.bannerDesc}>Never share your PIN with anyone.</Text>
-              </View>
-            </View>
-          )}
-
-        </ScrollView>
-
+    <Screen scroll={false}>
+      <View style={styles.top}>
+        <IconButton icon={ArrowLeft01Icon} onPress={handleBack} label={t("auth.back")} />
+        <PageDots
+          count={3}
+          index={2}
+          variant="expand"
+          accessibilityLabel={t("auth.stepLabel", { current: 3, total: 3 })}
+        />
+        <View style={styles.spacer} />
       </View>
 
-      <View style={styles.bottomContainer}>
-        <CustomNumpad onPressNumber={handlePressNumber} onPressBackspace={handlePressBackspace} />
-        <View style={styles.btnWrapper}>
-          <TouchableOpacity
-            style={[styles.primaryBtn, loading && styles.btnDisabled]}
-            onPress={handleNext}
-            disabled={loading}
-          >
-            <Text style={styles.primaryBtnText}>
-              {loading ? "Please wait..." : (step === "create" ? "Continue" : "Finish")}
-            </Text>
-          </TouchableOpacity>
+      <WordCascade
+        key={step}
+        text={t(step === "create" ? "auth.createPin" : "auth.confirmPin")}
+        style={[styles.title, { color: colors.text }]}
+      />
+      <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+        {t(step === "create" ? "auth.createPinSub" : "auth.confirmPinSub")}
+      </Text>
+
+      <PinDots length={PIN_LENGTH} filled={currentPin.length} />
+
+      {step === "create" ? (
+        <View style={styles.rules} accessibilityLabel={t("auth.pinStrength")}>
+          <View style={styles.segments}>
+            {[0, 1, 2, 3].map((i) => (
+              <View
+                key={i}
+                style={[
+                  styles.segment,
+                  { backgroundColor: i < strength ? colors.azure : colors.surfaceSunken },
+                ]}
+              />
+            ))}
+          </View>
+          {rules.map((rule) => {
+            const met = rule.test(pin);
+            return (
+              <View key={rule.label} style={styles.ruleRow}>
+                <HugeiconsIcon
+                  icon={Tick02Icon}
+                  size={15}
+                  color={met ? colors.success : colors.textSubtle}
+                  strokeWidth={2.2}
+                />
+                <Text style={[styles.ruleText, { color: met ? colors.text : colors.textMuted }]}>
+                  {rule.label}
+                </Text>
+              </View>
+            );
+          })}
         </View>
+      ) : (
+        <Card style={styles.banner}>
+          <View style={[styles.bannerIcon, { backgroundColor: colors.azureSoft }]}>
+            <HugeiconsIcon icon={LockIcon} size={20} color={colors.azure} strokeWidth={1.8} />
+          </View>
+          <View style={styles.bannerText}>
+            <Text style={[styles.bannerTitle, { color: colors.text }]}>{t("auth.keepPinSafe")}</Text>
+            <Text style={[styles.bannerDesc, { color: colors.textMuted }]}>{t("auth.keepPinSafeBody")}</Text>
+          </View>
+        </Card>
+      )}
+
+      <View style={styles.pad}>
+        <PinPad
+          onDigit={handlePressNumber}
+          onDelete={handlePressBackspace}
+          deleteLabel={t("auth.deleteDigit")}
+          disabled={loading}
+        />
       </View>
-    </SafeAreaView>
+
+      <View style={styles.submit}>
+        <StatusButton
+          status={status}
+          onPress={handleNext}
+          disabled={loading}
+          successLabel={t("common.done")}
+          errorLabel={t("common.retry")}
+        >
+          {t(step === "create" ? "auth.continue" : "auth.finish")}
+        </StatusButton>
+      </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#FFFFFF" },
-  container: { flex: 1, paddingHorizontal: 24 },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 16,
+  top: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    marginBottom: 24,
   },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "#F3F4F6",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dotsContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  dotFilled: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#1B4FDE" },
-  dotActive: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#1B4FDE", borderWidth: 2, borderColor: "#D1DBF9" },
-  dotEmpty: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#E5E7EB" },
-  dotLine: { width: 12, height: 2, backgroundColor: "#E5E7EB", marginHorizontal: 4 },
-  content: {
-    flexGrow: 1,
-    alignItems: "center",
-    paddingTop: 30,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: "800",
-    color: "#111827",
-    textAlign: "center",
-    marginBottom: 12,
-  },
-  subtitle: {
-    fontSize: 15,
-    color: "#6B7280",
-    textAlign: "center",
-    marginBottom: 40,
-    lineHeight: 22,
-  },
-  pinContainer: {
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 12,
-    marginBottom: 40,
-  },
-  pinBox: {
-    width: 45,
-    height: 55,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#FFFFFF",
-  },
-  pinBoxFilled: {
-    borderColor: "#1B4FDE",
-  },
-  pinDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: "#1B4FDE",
-  },
-  banner: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#F9FAFB",
-    borderWidth: 1,
-    borderColor: "#F3F4F6",
-    borderRadius: 16,
-    padding: 16,
-    width: "100%",
-  },
+  spacer: { width: 44 },
+  title: { fontSize: 32, lineHeight: 38, fontWeight: "800", letterSpacing: -0.8 },
+  subtitle: { fontSize: 15, lineHeight: 22, marginTop: 8, marginBottom: 12 },
+  rules: { gap: 7, marginBottom: 8 },
+  segments: { flexDirection: "row", gap: 6, marginBottom: 6 },
+  segment: { flex: 1, height: 5, borderRadius: 3 },
+  ruleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  ruleText: { fontSize: 13, fontWeight: "600" },
+  banner: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 8 },
   bannerIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "#1B4FDE",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 16,
-    position: "relative",
+    width: 42, height: 42, borderRadius: 14,
+    alignItems: "center", justifyContent: "center",
   },
-  bannerShield: {
-    position: "absolute",
-    bottom: -2,
-    right: -2,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: "#F59E0B",
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 2,
-    borderColor: "#FFFFFF",
-  },
-  bannerTextContainer: {
-    flex: 1,
-  },
-  bannerTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#111827",
-    marginBottom: 2,
-  },
-  bannerDesc: {
-    fontSize: 13,
-    color: "#6B7280",
-  },
-  bottomContainer: {
-    backgroundColor: "#F3F4F6",
-  },
-  btnWrapper: {
-    paddingHorizontal: 24,
-    paddingBottom: 24,
-    backgroundColor: "#F3F4F6",
-    paddingTop: 10,
-  },
-  primaryBtn: {
-    backgroundColor: "#1B4FDE",
-    borderRadius: 16,
-    height: 56,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  btnDisabled: { opacity: 0.6 },
-  primaryBtnText: {
-    color: "#FFFFFF",
-    fontSize: 16,
-    fontWeight: "700",
-  },
+  bannerText: { flex: 1 },
+  bannerTitle: { fontSize: 15, fontWeight: "700" },
+  bannerDesc: { fontSize: 13, lineHeight: 18, marginTop: 2 },
+  pad: { marginTop: 14 },
+  submit: { marginTop: 20, alignItems: "stretch" },
 });

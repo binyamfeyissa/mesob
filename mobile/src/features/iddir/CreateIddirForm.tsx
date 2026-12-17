@@ -1,23 +1,28 @@
-import React, { useState } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  ActivityIndicator,
-  ScrollView,
-} from "react-native";
+/**
+ * Create Iddir wizard — Kinetik Phase 2.
+ * MoneyField premium/benefit, ChoiceCards frequency / agent choice,
+ * GrowArea description, CopyChip group id on success.
+ * Payload unchanged: {name, description, premium_minor, benefit_minor,
+ * frequency, will_contribute}.
+ */
+import { useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import * as Clipboard from "expo-clipboard";
+import { HugeiconsIcon } from "@hugeicons/react-native";
+import { ArrowLeft01Icon, CheckmarkCircle02Icon, InformationCircleIcon } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
-import { HugeiconsIcon } from "@hugeicons/react-native";
-import {
-  ArrowLeft01Icon,
-  CheckmarkCircle02Icon,
-  InformationCircleIcon,
-} from "@hugeicons/core-free-icons";
-import { colors, spacing, radius, shadow } from "../../theme/tokens";
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { ChoiceCards } from "../../components/kinetik/choice-cards";
+import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
+import { CopyChip } from "../../components/kinetik/copy-chip";
+import { GrowArea } from "../../components/kinetik/grow-area";
+import { MoneyField } from "../../components/kinetik/money-field";
+import { NoticeBar } from "../../components/kinetik/notice-bar";
+import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
+import { Card, TAB_BAR_CLEARANCE, formatETB, useToast } from "../../components/mesob";
+import { useT } from "../../i18n";
 
 interface CreateIddirPayload {
   name: string;
@@ -28,37 +33,36 @@ interface CreateIddirPayload {
   will_contribute?: boolean;
 }
 
-async function createIddirGroup(payload: CreateIddirPayload): Promise<{ data: { group_id: string } }> {
+async function createIddirGroup(
+  payload: CreateIddirPayload
+): Promise<{ data: { group_id: string } }> {
   return apiFetch("/iddir/groups", { method: "POST", body: JSON.stringify(payload) });
 }
-
-const FREQUENCIES = [
-  { key: "WEEKLY", label: "Weekly" },
-  { key: "MONTHLY", label: "Monthly" },
-  { key: "QUARTERLY", label: "Quarterly" },
-];
 
 interface Props {
   onDone: (groupId?: string) => void;
 }
 
 export function CreateIddirForm({ onDone }: Props) {
-  const [step, setStep] = useState(1);
+  const t = useT();
+  const toast = useToast();
+  const { colors } = useKinetikTheme();
   const isAgent = useAuthStore((s) => s.user?.role === "AGENT");
   const maxFormStep = isAgent ? 4 : 3;
-  const reviewStepNum = maxFormStep;
-  const successStepNum = maxFormStep + 1;
-  const willContributeStepNum = isAgent ? 3 : -1;
+  const reviewStep = maxFormStep;
+  const successStep = maxFormStep + 1;
+  const willStep = isAgent ? 3 : -1;
 
-  // Form State
+  const [step, setStep] = useState(1);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [premiumETB, setPremiumETB] = useState("");
-  const [benefitETB, setBenefitETB] = useState("");
+  const [premiumMinor, setPremiumMinor] = useState(0);
+  const [benefitMinor, setBenefitMinor] = useState(0);
   const [frequency, setFrequency] = useState("MONTHLY");
   const [willContribute, setWillContribute] = useState(true);
-
   const [groupId, setGroupId] = useState("");
+  const [status, setStatus] = useState<ButtonStatus>("idle");
+  const [burst, setBurst] = useState(0);
 
   const queryClient = useQueryClient();
 
@@ -67,516 +71,247 @@ export function CreateIddirForm({ onDone }: Props) {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["iddir-groups"] });
       setGroupId(data.data.group_id);
-      setStep(successStepNum);
+      setStatus("success");
+      setBurst((b) => b + 1);
+      setStep(successStep);
     },
     onError: (e: any) => {
-      // In a real app we'd show an error toast here
-      alert(e?.message ?? "Could not create Iddir group.");
+      setStatus("error");
+      toast.show({
+        title: t("groups.failed"),
+        description: e?.message ?? t("groups.createIddirFailed"),
+        tone: "danger",
+      });
     },
   });
 
-  const goNext = () => setStep((s) => (s + 1) as any);
-  const goBack = () => setStep((s) => (s - 1) as any);
-
   const handleSubmit = () => {
-    const premCents = Math.round(parseFloat(premiumETB) * 100);
-    const benCents = Math.round(parseFloat(benefitETB) * 100);
+    setStatus("loading");
     mutate({
       name: name.trim(),
       description: description.trim(),
-      premium_minor: premCents,
-      benefit_minor: benCents,
+      premium_minor: premiumMinor,
+      benefit_minor: benefitMinor,
       frequency,
       will_contribute: willContribute,
     });
   };
 
-  const renderStepIndicator = () => (
-    <View style={styles.stepIndicator}>
-      <View style={[styles.stepDot, step >= 1 && styles.stepDotActive]} />
-      <View style={[styles.stepLine, step >= 2 && styles.stepLineActive]} />
-      <View style={[styles.stepDot, step >= 2 && styles.stepDotActive]} />
-      {isAgent && (
-        <>
-          <View style={[styles.stepLine, step >= 3 && styles.stepLineActive]} />
-          <View style={[styles.stepDot, step >= 3 && styles.stepDotActive]} />
-        </>
-      )}
-      <View style={[styles.stepLine, step >= reviewStepNum && styles.stepLineActive]} />
-      <View style={[styles.stepDot, step >= reviewStepNum && styles.stepDotActive]} />
-    </View>
-  );
+  const handleNext = () => {
+    if (step === 1 && !name.trim()) {
+      toast.show({ title: t("groups.required"), description: t("groups.nameRequired"), tone: "warning" });
+      return;
+    }
+    if (step === 2 && (premiumMinor <= 0 || benefitMinor <= 0)) {
+      toast.show({ title: t("groups.required"), description: t("groups.amountRequired"), tone: "warning" });
+      return;
+    }
+    if (step < reviewStep) setStep(step + 1);
+    else handleSubmit();
+  };
 
-  const renderStep1 = () => (
-    <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>Basic Information</Text>
-      <Text style={styles.stepSubtitle}>Provide details about the Iddir group</Text>
+  const freqLabel =
+    frequency === "WEEKLY" ? t("groups.weekly")
+    : frequency === "QUARTERLY" ? t("groups.quarterly")
+    : t("groups.monthly");
 
-      <View style={styles.field}>
-        <Text style={styles.label}>Group Name</Text>
-        <TextInput
-          style={styles.input}
-          value={name}
-          onChangeText={setName}
-          placeholder="e.g. Family Iddir"
-          placeholderTextColor={colors.textTertiary}
-        />
-      </View>
-
-      <View style={styles.field}>
-        <Text style={styles.label}>Description (optional)</Text>
-        <TextInput
-          style={[styles.input, styles.textArea]}
-          value={description}
-          onChangeText={setDescription}
-          placeholder="What is this Iddir for?"
-          placeholderTextColor={colors.textTertiary}
-          multiline
-          numberOfLines={3}
-          maxLength={100}
-        />
-        <Text style={styles.charCount}>{description.length}/100</Text>
-      </View>
-
-      <TouchableOpacity
-        style={[styles.primaryBtn, !name.trim() && styles.btnDisabled]}
-        disabled={!name.trim()}
-        onPress={goNext}
-      >
-        <Text style={styles.primaryBtnText}>Continue</Text>
-      </TouchableOpacity>
-    </View>
-  );
-
-  const renderStep2 = () => (
-    <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>Contribution & Benefit</Text>
-      <Text style={styles.stepSubtitle}>Set how much members pay and receive</Text>
-
-      <View style={styles.field}>
-        <Text style={styles.label}>Contribution Amount (ETB)</Text>
-        <TextInput
-          style={styles.input}
-          value={premiumETB}
-          onChangeText={setPremiumETB}
-          placeholder="e.g. 500"
-          placeholderTextColor={colors.textTertiary}
-          keyboardType="decimal-pad"
-        />
-      </View>
-
-      <View style={styles.field}>
-        <Text style={styles.label}>Frequency</Text>
-        <View style={styles.segmentRow}>
-          {FREQUENCIES.map((f) => {
-            const isActive = frequency === f.key;
-            return (
-              <TouchableOpacity
-                key={f.key}
-                style={[styles.segment, isActive && styles.segmentActive]}
-                onPress={() => setFrequency(f.key)}
-              >
-                <Text style={[styles.segmentLabel, isActive && styles.segmentLabelActive]}>
-                  {f.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </View>
-
-      <View style={styles.field}>
-        <Text style={styles.label}>Payout Benefit (ETB)</Text>
-        <TextInput
-          style={styles.input}
-          value={benefitETB}
-          onChangeText={setBenefitETB}
-          placeholder="e.g. 10000"
-          placeholderTextColor={colors.textTertiary}
-          keyboardType="decimal-pad"
-        />
-      </View>
-
-      <View style={styles.infoBox}>
-        <HugeiconsIcon icon={InformationCircleIcon} size={20} color="#1E3A8A" />
-        <Text style={styles.infoText}>
-          The benefit is the maximum amount paid to a member for an approved claim.
-        </Text>
-      </View>
-
-      <TouchableOpacity
-        style={[styles.primaryBtn, (!premiumETB || !benefitETB) && styles.btnDisabled]}
-        disabled={!premiumETB || !benefitETB}
-        onPress={goNext}
-      >
-        <Text style={styles.primaryBtnText}>Continue</Text>
-      </TouchableOpacity>
-    </View>
-  );
-
-  const renderWillContribute = () => (
-    <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>Will You Contribute?</Text>
-      <Text style={styles.stepSubtitle}>As an agent, you can choose to only manage this group or participate as a member.</Text>
-      
-      <View style={{ gap: 12, marginBottom: spacing.xl }}>
-        {[
-          { key: true, label: "Yes, I will contribute", desc: "I want to be a member and contribute." },
-          { key: false, label: "No, I am only managing", desc: "I will not be a member of this Iddir." },
-        ].map((opt) => {
-          const isActive = willContribute === opt.key;
-          return (
-            <TouchableOpacity key={opt.key ? "yes" : "no"} style={[{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              padding: 16,
-              borderRadius: 16,
-              borderWidth: 2,
-              borderColor: "#F3F4F6",
-              backgroundColor: "#FFFFFF",
-            }, isActive && {
-              borderColor: colors.primary,
-              backgroundColor: "#F4F8FF",
-            }]} onPress={() => setWillContribute(opt.key)}>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827", marginBottom: 4 }}>{opt.label}</Text>
-                <Text style={{ fontSize: 13, color: "#6B7280" }}>{opt.desc}</Text>
-              </View>
-              <View style={[{
-                width: 24,
-                height: 24,
-                borderRadius: 12,
-                borderWidth: 2,
-                borderColor: "#D1D5DB",
-                alignItems: "center",
-                justifyContent: "center",
-              }, isActive && { borderColor: colors.primary }]}>
-                {isActive && <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: colors.primary }} />}
-              </View>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      <TouchableOpacity
-        style={styles.primaryBtn}
-        onPress={goNext}
-      >
-        <Text style={styles.primaryBtnText}>Review Details</Text>
-      </TouchableOpacity>
-    </View>
-  );
-
-  const renderStep3 = () => (
-    <View style={styles.stepContent}>
-      <Text style={styles.stepTitle}>Review & Confirm</Text>
-      <Text style={styles.stepSubtitle}>Please check the details before creating</Text>
-
-      <View style={styles.summaryBox}>
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Group Name</Text>
-          <Text style={styles.summaryValue}>{name}</Text>
-        </View>
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Description</Text>
-          <Text style={styles.summaryValue}>{description || "—"}</Text>
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Contribution</Text>
-          <Text style={styles.summaryValue}>
-            ETB {premiumETB} / {frequency.toLowerCase()}
+  if (step === successStep) {
+    return (
+      <ConfettiBurst trigger={burst || undefined} style={{ flex: 1 }}>
+        <View style={[styles.success, { backgroundColor: colors.background }]}>
+          <HugeiconsIcon icon={CheckmarkCircle02Icon} size={76} color={colors.success} strokeWidth={1.5} />
+          <Text style={[styles.title, styles.center, { color: colors.text }]}>{t("groups.groupCreated")}</Text>
+          <Text style={[styles.sub, styles.center, { color: colors.textMuted }]}>
+            {t("groups.groupCreatedText", { name })}
           </Text>
+          <View style={styles.copyWrap}>
+            <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupId")}</Text>
+            <CopyChip
+              value={groupId}
+              label={t("groups.copy")}
+              onCopy={async (v) => {
+                await Clipboard.setStringAsync(v);
+                toast.show({ title: t("groups.copied"), tone: "success" });
+              }}
+            />
+          </View>
+          <StatusButton status="idle" onPress={() => onDone(groupId)} style={styles.cta}>
+            {t("common.done")}
+          </StatusButton>
         </View>
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Benefit Payout</Text>
-          <Text style={styles.summaryValue}>ETB {benefitETB}</Text>
-        </View>
-      </View>
-
-      <TouchableOpacity
-        style={[styles.primaryBtn, isPending && styles.btnDisabled]}
-        onPress={handleSubmit}
-        disabled={isPending}
-      >
-        {isPending ? (
-          <ActivityIndicator color="#FFF" />
-        ) : (
-          <Text style={styles.primaryBtnText}>Create Group</Text>
-        )}
-      </TouchableOpacity>
-    </View>
-  );
-
-  const renderSuccess = () => (
-    <View style={styles.successContent}>
-      <HugeiconsIcon icon={CheckmarkCircle02Icon} size={80} color={colors.success} />
-      <Text style={styles.successTitle}>Group Created!</Text>
-      <Text style={styles.successText}>
-        {name} has been successfully created and is ready to invite members.
-      </Text>
-      
-      <View style={styles.idBox}>
-        <Text style={styles.idLabel}>Group ID</Text>
-        <Text style={styles.idValue}>{groupId}</Text>
-      </View>
-
-      <TouchableOpacity style={[styles.primaryBtn, { width: "100%" }]} onPress={() => onDone(groupId)}>
-        <Text style={styles.primaryBtnText}>Done</Text>
-      </TouchableOpacity>
-    </View>
-  );
-
-  if (step === successStepNum) {
-    return renderSuccess();
+      </ConfettiBurst>
+    );
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={step === 1 ? onDone : goBack}>
-          <HugeiconsIcon icon={ArrowLeft01Icon} size={24} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Create New Iddir</Text>
-        <View style={{ width: 40 }} />
+        <Pressable
+          onPress={() => (step === 1 ? onDone() : setStep(step - 1))}
+          accessibilityRole="button"
+          accessibilityLabel={t("groups.back")}
+          style={[styles.backBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
+          <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
+        </Pressable>
+        <Text style={[styles.headerTitle, { color: colors.text }]}>{t("groups.createIddirTitle")}</Text>
+        <Text style={[styles.stepText, { color: colors.textMuted }]}>
+          {t("groups.stepOf", { step, total: reviewStep })}
+        </Text>
+      </View>
+      <View style={styles.dots}>
+        {Array.from({ length: reviewStep }).map((_, i) => (
+          <View
+            key={i}
+            style={[styles.dot, { backgroundColor: i + 1 <= step ? colors.azure : colors.surfaceSunken }]}
+          />
+        ))}
       </View>
 
-      {renderStepIndicator()}
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {step === 1 && (
+          <View style={styles.stepWrap}>
+            <Text style={[styles.title, { color: colors.text }]}>{t("groups.basicInfo")}</Text>
+            <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.basicInfoSub")}</Text>
+            <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupName")}</Text>
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              placeholder={t("groups.iddirNamePh")}
+              placeholderTextColor={colors.textSubtle}
+              accessibilityLabel={t("groups.groupName")}
+              style={[
+                styles.input,
+                { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
+              ]}
+            />
+            <GrowArea
+              label={t("groups.descriptionOpt")}
+              value={description}
+              onChangeText={setDescription}
+              placeholder={t("groups.descriptionPh")}
+              maxLength={100}
+              minLines={3}
+            />
+          </View>
+        )}
 
-      <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-        {step === 1 && renderStep1()}
-        {step === 2 && renderStep2()}
-        {step === willContributeStepNum && renderWillContribute()}
-        {step === reviewStepNum && renderStep3()}
+        {step === 2 && (
+          <View style={styles.stepWrap}>
+            <Text style={[styles.title, { color: colors.text }]}>{t("groups.contribBenefit")}</Text>
+            <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.contribBenefitSub")}</Text>
+            <Card>
+              <MoneyField
+                value={premiumMinor}
+                onChangeValue={setPremiumMinor}
+                label={t("groups.premiumAmount")}
+                currency="ETB"
+              />
+            </Card>
+            <ChoiceCards
+              accessibilityLabel={t("groups.frequency")}
+              value={frequency}
+              onValueChange={setFrequency}
+              options={[
+                { value: "WEEKLY", title: t("groups.weekly"), description: t("groups.weeklyDesc") },
+                { value: "MONTHLY", title: t("groups.monthly"), description: t("groups.monthlyDesc") },
+                { value: "QUARTERLY", title: t("groups.quarterly"), description: t("groups.quarterlyDesc") },
+              ]}
+            />
+            <Card>
+              <MoneyField
+                value={benefitMinor}
+                onChangeValue={setBenefitMinor}
+                label={t("groups.benefitAmount")}
+                currency="ETB"
+              />
+            </Card>
+            <NoticeBar
+              messages={[{ text: t("groups.benefitInfo") }]}
+              leading={
+                <HugeiconsIcon icon={InformationCircleIcon} size={17} color={colors.onAzure} strokeWidth={1.8} />
+              }
+            />
+          </View>
+        )}
+
+        {step === willStep && (
+          <View style={styles.stepWrap}>
+            <Text style={[styles.title, { color: colors.text }]}>{t("groups.willContribute")}</Text>
+            <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.willContributeSub")}</Text>
+            <ChoiceCards
+              accessibilityLabel={t("groups.willContribute")}
+              value={willContribute ? "yes" : "no"}
+              onValueChange={(v) => setWillContribute(v === "yes")}
+              options={[
+                { value: "yes", title: t("groups.willYes"), description: t("groups.willYesDesc") },
+                { value: "no", title: t("groups.willNoIqub"), description: t("groups.willNoIddirDesc") },
+              ]}
+            />
+          </View>
+        )}
+
+        {step === reviewStep && (
+          <View style={styles.stepWrap}>
+            <Text style={[styles.title, { color: colors.text }]}>{t("groups.reviewTitle")}</Text>
+            <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.reviewIddirSub")}</Text>
+            <Card>
+              {[
+                [t("groups.groupName"), name],
+                [t("groups.description"), description || "—"],
+                [t("groups.contribution"), `ETB ${formatETB(premiumMinor, 0)} / ${freqLabel}`],
+                [t("groups.benefitPayout"), `ETB ${formatETB(benefitMinor, 0)}`],
+              ].map(([label, value]) => (
+                <View key={label} style={styles.reviewRow}>
+                  <Text style={[styles.reviewLabel, { color: colors.textMuted }]}>{label}</Text>
+                  <Text style={[styles.reviewValue, { color: colors.text }]}>{value}</Text>
+                </View>
+              ))}
+            </Card>
+          </View>
+        )}
       </ScrollView>
+
+      <View style={styles.footer}>
+        <StatusButton
+          status={step === reviewStep ? status : "idle"}
+          disabled={isPending}
+          successLabel={t("common.done")}
+          errorLabel={t("groups.retry")}
+          onPress={handleNext}
+          style={styles.cta}
+        >
+          {step === reviewStep ? t("groups.createIddir") : t("groups.continue")}
+        </StatusButton>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#F8FAFC",
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-  },
-  backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "#FFF",
-    justifyContent: "center",
-    alignItems: "center",
-    ...shadow.sm,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: colors.textPrimary,
-  },
-  stepIndicator: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    marginVertical: spacing.md,
-    paddingHorizontal: spacing.xl,
-  },
-  stepDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: "#CBD5E1",
-  },
-  stepDotActive: {
-    backgroundColor: colors.primary,
-  },
-  stepLine: {
-    flex: 1,
-    height: 2,
-    backgroundColor: "#CBD5E1",
-    marginHorizontal: 8,
-  },
-  stepLineActive: {
-    backgroundColor: colors.primary,
-  },
-  scrollContainer: {
-    padding: spacing.md,
-    paddingBottom: 40,
-  },
-  stepContent: {
-    backgroundColor: "#FFF",
-    borderRadius: radius.lg,
-    padding: spacing.xl,
-    ...shadow.sm,
-  },
-  stepTitle: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: colors.textPrimary,
-    marginBottom: 4,
-  },
-  stepSubtitle: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    marginBottom: spacing.xl,
-  },
-  field: {
-    marginBottom: spacing.lg,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    marginBottom: spacing.xs,
-  },
-  input: {
-    backgroundColor: "#F8FAFC",
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    paddingHorizontal: spacing.md,
-    height: 52,
-    fontSize: 15,
-    color: colors.textPrimary,
-  },
-  textArea: {
-    height: 100,
-    paddingTop: spacing.md,
-    textAlignVertical: "top",
-  },
-  charCount: {
-    fontSize: 12,
-    color: colors.textTertiary,
-    alignSelf: "flex-end",
-    marginTop: 4,
-  },
-  segmentRow: {
-    flexDirection: "row",
-    backgroundColor: "#F8FAFC",
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    overflow: "hidden",
-  },
-  segment: {
-    flex: 1,
-    paddingVertical: 14,
-    alignItems: "center",
-  },
-  segmentActive: {
-    backgroundColor: colors.primary,
-  },
-  segmentLabel: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: colors.textSecondary,
-  },
-  segmentLabelActive: {
-    color: "#FFF",
-  },
-  infoBox: {
-    flexDirection: "row",
-    backgroundColor: "#EFF6FF",
-    padding: spacing.md,
-    borderRadius: radius.md,
-    marginBottom: spacing.xl,
-    gap: 12,
-    alignItems: "center",
-  },
-  infoText: {
-    flex: 1,
-    fontSize: 13,
-    color: "#1E3A8A",
-    lineHeight: 18,
-  },
-  primaryBtn: {
-    backgroundColor: colors.primary,
-    borderRadius: radius.md,
-    height: 56,
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: spacing.md,
-    ...shadow.sm,
-  },
-  btnDisabled: {
-    opacity: 0.5,
-  },
-  primaryBtnText: {
-    color: "#FFF",
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  summaryBox: {
-    backgroundColor: "#F8FAFC",
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginBottom: spacing.xl,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    gap: spacing.md,
-  },
-  summaryRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  summaryLabel: {
-    fontSize: 14,
-    color: colors.textSecondary,
-  },
-  summaryValue: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: colors.textPrimary,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: "#E2E8F0",
-  },
-  successContent: {
-    flex: 1,
-    backgroundColor: "#FFF",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: spacing.xl,
-  },
-  successTitle: {
-    fontSize: 24,
-    fontWeight: "800",
-    color: colors.textPrimary,
-    marginTop: spacing.lg,
-    marginBottom: spacing.xs,
-  },
-  successText: {
-    fontSize: 15,
-    color: colors.textSecondary,
-    textAlign: "center",
-    lineHeight: 22,
-    marginBottom: spacing.xl,
-  },
-  idBox: {
-    backgroundColor: "#F8FAFC",
-    padding: spacing.md,
-    borderRadius: radius.md,
-    width: "100%",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    marginBottom: spacing.xxl,
-  },
-  idLabel: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    marginBottom: 4,
-  },
-  idValue: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: colors.textPrimary,
-  },
+  root: { flex: 1 },
+  header: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 20, paddingVertical: 12 },
+  backBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  headerTitle: { flex: 1, fontSize: 17, fontWeight: "800" },
+  stepText: { fontSize: 12, fontWeight: "700" },
+  dots: { flexDirection: "row", gap: 6, justifyContent: "center", paddingBottom: 8 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  content: { paddingHorizontal: 20, paddingBottom: TAB_BAR_CLEARANCE, gap: 14 },
+  stepWrap: { gap: 14 },
+  title: { fontSize: 24, fontWeight: "800", letterSpacing: -0.4 },
+  sub: { fontSize: 14.5, lineHeight: 21 },
+  center: { textAlign: "center" },
+  label: { fontSize: 13, fontWeight: "700" },
+  input: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 16, minHeight: 56, fontSize: 16 },
+  reviewRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 9, gap: 16 },
+  reviewLabel: { fontSize: 13.5 },
+  reviewValue: { fontSize: 14, fontWeight: "800", flexShrink: 1, textAlign: "right" },
+  footer: { paddingHorizontal: 20, paddingBottom: 20, alignItems: "center" },
+  cta: { alignSelf: "center" },
+  success: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, gap: 14 },
+  copyWrap: { alignSelf: "stretch", gap: 8 },
 });

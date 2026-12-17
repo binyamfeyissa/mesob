@@ -1,270 +1,226 @@
-import React, { useState, useCallback } from "react";
-import { View, Text, FlatList, TouchableOpacity, ActivityIndicator, StyleSheet, Alert, Pressable, RefreshControl } from "react-native";
-import { useSafeAreaInsets, SafeAreaView } from "react-native-safe-area-context";
-import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
-import { useNotifications, useUnreadNotificationsCount, useMarkNotificationRead, Notification } from "../../api/notification";
-import { apiFetch } from "../../api/client";
-import { PrimaryButton } from "../../components/PrimaryButton";
-import { GlassCard } from "../../components/GlassCard";
+/**
+ * Notifications — real endpoints: GET /notify/in-app, unread-count,
+ * PUT /notify/in-app/:id/read, PUT /notify/in-app/read-all.
+ * No delete endpoint exists, so swipe only marks read (never removes).
+ * Iqub invitation accept/reject kept from the previous screen.
+ */
+import { useCallback, useState } from "react";
+import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { useRouter, useSegments } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
+import { HugeiconsIcon } from "@hugeicons/react-native";
+import { CheckmarkCircle02Icon, Notification01Icon } from "@hugeicons/core-free-icons";
+import {
+  useMarkNotificationRead, useNotifications, useUnreadNotificationsCount,
+  type Notification,
+} from "../../api/notification";
+import { apiFetch } from "../../api/client";
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { EmptyState } from "../../components/kinetik/empty-state";
+import { SwipeRow } from "../../components/kinetik/swipe-row";
+import { Header, Screen, StatusPill, useToast } from "../../components/mesob";
+import { EntriesSkeleton } from "../wallet/TransactionList";
 import { useNav } from "../../../apps/user/src/navigation/NavContext";
+import { useT } from "../../i18n";
 
-export function NotificationsScreen() {
-  const { data: notificationsData, isLoading, isFetching, refetch } = useNotifications();
-  const { refetch: refetchUnread } = useUnreadNotificationsCount();
-  const notifications = notificationsData?.data || [];
-  const markRead = useMarkNotificationRead();
+export function NotificationsScreen({ onBack }: { onBack?: () => void }) {
+  const t = useT();
+  const toast = useToast();
+  const { colors } = useKinetikTheme();
+  const router = useRouter();
+  const segments = useSegments();
+  const nav = useNav();
   const queryClient = useQueryClient();
-  const [processing, setProcessing] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const insets = useSafeAreaInsets();
 
-  const handleRefresh = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      await Promise.all([refetch(), refetchUnread()]);
-    } catch (err) {
-    } finally {
-      setRefreshing(false);
-    }
+  const { data, isLoading, isError, refetch, isRefetching } = useNotifications();
+  const { data: unreadData, refetch: refetchUnread } = useUnreadNotificationsCount();
+  const markRead = useMarkNotificationRead();
+  const [processing, setProcessing] = useState<string | null>(null);
+  const [markingAll, setMarkingAll] = useState(false);
+
+  const notifications = data?.data ?? [];
+  const unread = unreadData?.data?.count ?? notifications.filter((n) => n.status === "UNREAD").length;
+
+  // Home shows this as a sub-screen (state, not a route); elsewhere it is a route.
+  const goBack = onBack ?? (() => {
+    if (segments[0] === "(tabs)") nav.goBack();
+    else if (router.canGoBack()) router.back();
+  });
+
+  const refresh = useCallback(() => {
+    refetch();
+    refetchUnread();
   }, [refetch, refetchUnread]);
 
-  let goBack = () => {};
-  try {
-    const nav = useNav();
-    if (nav?.goBack) goBack = nav.goBack;
-  } catch (e) {
+  const markAllRead = async () => {
+    if (!unread || markingAll) return;
+    setMarkingAll(true);
     try {
-      const { useRouter } = require("expo-router");
-      const router = useRouter();
-      goBack = () => router.back();
-    } catch (err) {}
-  }
+      await apiFetch("/notify/in-app/read-all", { method: "PUT" });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications", "unread-count"] });
+      toast.show({ title: t("activity.allRead"), tone: "success" });
+    } catch (e) {
+      toast.show({
+        title: t("activity.actionFailed"),
+        description: e instanceof Error ? e.message : undefined,
+        tone: "danger",
+      });
+    } finally {
+      setMarkingAll(false);
+    }
+  };
 
-  const handleRespondInvitation = async (notificationId: string, invitationId: string, accept: boolean) => {
+  const respondInvitation = async (notificationId: string, invitationId: string, accept: boolean) => {
     try {
       setProcessing(invitationId);
-      await apiFetch(`/iqub/invitations/${invitationId}/${accept ? "accept" : "reject"}`, {
-        method: "POST",
-      });
+      await apiFetch(`/iqub/invitations/${invitationId}/${accept ? "accept" : "reject"}`, { method: "POST" });
       await apiFetch(`/notify/in-app/${notificationId}/action-taken`, { method: "PUT" });
       queryClient.invalidateQueries({ queryKey: ["iqub-groups"] });
       queryClient.invalidateQueries({ queryKey: ["iqub-invitations"] });
-      refetch();
-      refetchUnread();
-      Alert.alert("Success", `Invitation ${accept ? "accepted" : "declined"}.`);
-    } catch (err: any) {
-      Alert.alert("Error", err.message);
+      refresh();
+      toast.show({
+        title: accept ? t("activity.invitationAccepted") : t("activity.invitationDeclined"),
+        tone: "success",
+      });
+    } catch (e) {
+      toast.show({
+        title: t("activity.actionFailed"),
+        description: e instanceof Error ? e.message : undefined,
+        tone: "danger",
+      });
     } finally {
       setProcessing(null);
     }
   };
 
-  const renderItem = ({ item }: { item: Notification }) => {
+  const renderItem = (item: Notification) => {
     const isUnread = item.status === "UNREAD";
-    const date = new Date(item.created_at).toLocaleString();
+    const title = item.title || t("activity.notifications");
+    const body =
+      item.type === "agent.cash-in-otp-requested" || item.type === "agent.cash-out-otp-requested"
+        ? item.message || `OTP: ${item.metadata?.otp_code ?? ""}`
+        : item.message || "";
+    const when = new Date(item.created_at);
+    const invitationId =
+      item.type === "iqub.invitation-created" && item.status !== "ACTION_TAKEN"
+        ? (item.metadata?.invitation_id as string | undefined)
+        : undefined;
 
-    let title = item.title || "New Notification";
-    let body = item.message || "";
-    let actions = null;
-
-    if (item.type === "iqub.invitation-created") {
-      const invId = item.metadata?.invitation_id;
-      if (invId && item.status !== "ACTION_TAKEN") {
-        actions = (
-          <View style={styles.actionRow}>
-            <View style={{ flex: 1, marginRight: 8 }}>
-              <PrimaryButton 
-                label={processing === invId ? "Processing..." : "Accept"} 
-                onPress={() => handleRespondInvitation(item.id, invId, true)} 
-                disabled={processing === invId}
-              />
-            </View>
-            <TouchableOpacity 
-              style={styles.declineButton}
-              onPress={() => handleRespondInvitation(item.id, invId, false)}
-              disabled={processing === invId}
-            >
-              <Text style={styles.declineText}>Decline</Text>
-            </TouchableOpacity>
-          </View>
-        );
-      }
-    } else if (item.type === "agent.cash-in-otp-requested" || item.type === "agent.cash-out-otp-requested") {
-      title = item.title || "Transaction OTP";
-      body = item.message || `Your OTP code is: ${item.metadata?.otp_code}`;
-    }
-
-    return (
-      <TouchableOpacity 
-        activeOpacity={0.8}
-        onPress={() => {
-          if (isUnread) markRead.mutate(item.id);
-        }}
+    const card = (
+      <Pressable
+        onPress={() => { if (isUnread) markRead.mutate(item.id); }}
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        style={[styles.card, {
+          backgroundColor: colors.surface,
+          borderColor: isUnread ? colors.azure : colors.border,
+        }]}
       >
-        <GlassCard style={[styles.card, isUnread && styles.unreadCard]}>
-          <View style={styles.header}>
-            <Text style={styles.title}>{title}</Text>
-            {isUnread && <View style={styles.dot} />}
+        <View style={styles.cardHead}>
+          <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{title}</Text>
+          {isUnread ? <View style={[styles.dot, { backgroundColor: colors.azure }]} /> : null}
+        </View>
+        {body ? <Text style={[styles.body, { color: colors.textMuted }]}>{body}</Text> : null}
+        <Text style={[styles.date, { color: colors.textSubtle }]}>
+          {Number.isNaN(when.getTime()) ? "" : when.toLocaleString("en-US", {
+            month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+          })}
+        </Text>
+        {invitationId ? (
+          <View style={styles.actionRow}>
+            <Pressable
+              disabled={processing === invitationId}
+              onPress={() => respondInvitation(item.id, invitationId, true)}
+              accessibilityRole="button" accessibilityLabel={t("activity.accept")}
+              style={[styles.acceptBtn, { backgroundColor: colors.ember, opacity: processing === invitationId ? 0.5 : 1 }]}
+            >
+              <Text style={[styles.acceptText, { color: colors.onEmber }]}>{t("activity.accept")}</Text>
+            </Pressable>
+            <Pressable
+              disabled={processing === invitationId}
+              onPress={() => respondInvitation(item.id, invitationId, false)}
+              accessibilityRole="button" accessibilityLabel={t("activity.decline")}
+              style={[styles.declineBtn, { borderColor: colors.border, backgroundColor: colors.surfaceSunken }]}
+            >
+              <Text style={[styles.declineText, { color: colors.text }]}>{t("activity.decline")}</Text>
+            </Pressable>
           </View>
-          <Text style={styles.body}>{body}</Text>
-          <Text style={styles.date}>{date}</Text>
-          {actions}
-        </GlassCard>
-      </TouchableOpacity>
+        ) : null}
+      </Pressable>
+    );
+
+    if (!isUnread) return <View key={item.id}>{card}</View>;
+    return (
+      <SwipeRow
+        key={item.id}
+        accessibilityLabel={title}
+        trailing={[{
+          key: "read",
+          label: t("activity.markRead"),
+          tone: "azure",
+          icon: (color) => (
+            <HugeiconsIcon icon={CheckmarkCircle02Icon} size={20} color={color} strokeWidth={1.9} />
+          ),
+          onPress: () => markRead.mutate(item.id),
+        }]}
+      >
+        {card}
+      </SwipeRow>
     );
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <View style={[styles.topHeader, { paddingTop: insets.top > 0 ? 0 : 16 }]}>
-        <Pressable
-          style={({ pressed }) => [styles.backBtn, pressed && styles.actionPressed]}
-          onPress={goBack}
-          hitSlop={8}
-        >
-          <HugeiconsIcon icon={ArrowLeft01Icon} size={22} color="#111827" />
-        </Pressable>
-        <View style={styles.headerTitleWrap}>
-          <Text style={styles.headerTitle}>Notifications</Text>
+    <Screen refreshControl={
+      <RefreshControl refreshing={isRefetching} onRefresh={refresh} tintColor={colors.azure} />
+    }>
+      <Header
+        title={t("activity.notifications")}
+        subtitle={unread > 0 ? t("activity.unread", { count: unread }) : t("activity.allRead")}
+        onBack={goBack}
+        right={unread > 0 ? (
+          <Pressable onPress={markAllRead} disabled={markingAll} accessibilityRole="button"
+            accessibilityLabel={t("activity.markAllRead")} hitSlop={8} style={{ padding: 6 }}>
+            <Text style={{ color: colors.azure, fontWeight: "800", fontSize: 13.5 }}>
+              {t("activity.markAllRead")}
+            </Text>
+          </Pressable>
+        ) : undefined}
+      />
+      {isLoading ? (
+        <EntriesSkeleton rows={4} />
+      ) : isError ? (
+        <EmptyState title={t("activity.errorTitle")} description={t("activity.errorText")}
+          icon={<HugeiconsIcon icon={Notification01Icon} size={28} color={colors.azure} strokeWidth={1.7} />}
+          action={{ label: t("common.retry"), onPress: refresh }} />
+      ) : !notifications.length ? (
+        <EmptyState title={t("activity.noNotificationsTitle")}
+          description={t("activity.noNotificationsText")}
+          icon={<HugeiconsIcon icon={Notification01Icon} size={28} color={colors.azure} strokeWidth={1.7} />} />
+      ) : (
+        <View style={{ gap: 10 }}>
+          {unread === 0 ? (
+            <View style={{ flexDirection: "row" }}>
+              <StatusPill label={t("activity.allRead")} tone="success" />
+            </View>
+          ) : null}
+          {notifications.map(renderItem)}
         </View>
-        <View style={styles.backBtnPlaceholder} />
-      </View>
-
-      <View style={styles.container}>
-        {isLoading && !notifications.length ? (
-          <View style={styles.center}>
-            <ActivityIndicator size="large" color="#111827" />
-          </View>
-        ) : (
-          <FlatList
-            data={notifications}
-            keyExtractor={(item) => item.id}
-            renderItem={renderItem}
-            contentContainerStyle={[
-              styles.list,
-              !notifications.length && styles.emptyListContainer,
-            ]}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing || (isFetching && !isLoading)}
-                onRefresh={handleRefresh}
-                tintColor="#111827"
-                colors={["#111827"]}
-              />
-            }
-            ListEmptyComponent={<Text style={styles.empty}>No notifications</Text>}
-          />
-        )}
-      </View>
-    </SafeAreaView>
+      )}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: "#F9FAFB",
-  },
-  topHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-  },
-  backBtn: {
-    padding: 8,
-    borderRadius: 8,
-    backgroundColor: "rgba(0,0,0,0.05)",
-  },
-  actionPressed: {
-    opacity: 0.7,
-  },
-  headerTitleWrap: {
-    flex: 1,
-    alignItems: "center",
-  },
-  headerTitle: {
-    color: "#111827",
-    fontSize: 18,
-    fontWeight: "bold",
-  },
-  backBtnPlaceholder: {
-    width: 40,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: "#F9FAFB",
-  },
-  center: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: "#F9FAFB",
-  },
-  list: {
-    padding: 16,
-  },
-  emptyListContainer: {
-    flexGrow: 1,
-  },
-  empty: {
-    color: "#6B7280",
-    textAlign: "center",
-    marginTop: 32,
-  },
-  card: {
-    padding: 16,
-    marginBottom: 12,
-    opacity: 0.8,
-  },
-  unreadCard: {
-    opacity: 1,
-    borderColor: "rgba(0,0,0,0.1)",
-    borderWidth: 1,
-  },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 8,
-  },
-  title: {
-    color: "#111827",
-    fontSize: 16,
-    fontWeight: "bold",
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: "#4CAF50",
-  },
-  body: {
-    color: "#4B5563",
-    fontSize: 14,
-    marginBottom: 8,
-  },
-  date: {
-    color: "#666",
-    fontSize: 12,
-  },
-  actionRow: {
-    flexDirection: "row",
-    marginTop: 12,
-  },
-  declineButton: {
-    flex: 1,
-    marginLeft: 8,
-    justifyContent: "center",
-    alignItems: "center",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "rgba(255,100,100,0.5)",
-  },
-  declineText: {
-    color: "#ff6666",
-    fontWeight: "600",
-  },
+  card: { borderWidth: 1, borderRadius: 18, padding: 14, gap: 5 },
+  cardHead: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  title: { flex: 1, fontSize: 15, fontWeight: "800" },
+  dot: { width: 9, height: 9, borderRadius: 5, marginTop: 5 },
+  body: { fontSize: 13.5, lineHeight: 19 },
+  date: { fontSize: 12, marginTop: 2 },
+  actionRow: { flexDirection: "row", gap: 10, marginTop: 10 },
+  acceptBtn: { flex: 1, borderRadius: 13, paddingVertical: 12, alignItems: "center" },
+  acceptText: { fontSize: 14.5, fontWeight: "800" },
+  declineBtn: { flex: 1, borderRadius: 13, paddingVertical: 12, alignItems: "center", borderWidth: 1 },
+  declineText: { fontSize: 14.5, fontWeight: "700" },
 });

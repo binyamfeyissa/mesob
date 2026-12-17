@@ -1,14 +1,12 @@
-import { View, StyleSheet } from "react-native";
+import { View } from "react-native";
 import { IqubGroupList } from "../../../../src/features/iqub/IqubGroupList";
+import { useKinetikTheme } from "../../../../src/lib/kinetik/tokens/theme";
 
 export function IqubScreen() {
+  const { colors } = useKinetikTheme();
   return (
-    <View style={styles.container}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
       <IqubGroupList />
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#F5F6FA" },
-});

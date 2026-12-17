@@ -1,41 +1,46 @@
-import React, { useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Share,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+/**
+ * Iddir group detail — Kinetik Phase 2.
+ * ParallaxHeader, SegmentBar overview/claims/members, Timeline claims,
+ * MonthCalendar claim dates, MorphSheet premium (MoneyField -> summary ->
+ * PIN -> status -> confetti). Queries/mutations/payloads preserved.
+ * Premium amount is fixed by the group (payload: {period, idempotency_key}).
+ */
+import { useState } from "react";
+import { Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import * as Clipboard from "expo-clipboard";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { HugeiconsIcon } from "@hugeicons/react-native";
+import {
+  Add01Icon, ArrowLeft01Icon, Calendar03Icon, Coins01Icon, Delete01Icon,
+  File01Icon, Share01Icon, Shield01Icon, UserGroupIcon, Wallet02Icon,
+} from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
 import { generateCaptureKey } from "../../sync/idempotency";
-import { FileClaimForm } from "./FileClaimForm";
-import { PhoneInput, toFullMsisdn } from "../../components/PhoneInput";
-import { HugeiconsIcon } from "@hugeicons/react-native";
+import { verifyPin } from "../../utils/pin";
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { AvatarStack } from "../../components/kinetik/avatar-stack";
+import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
+import { CopyChip } from "../../components/kinetik/copy-chip";
+import { EmptyState } from "../../components/kinetik/empty-state";
+import { MoneyField } from "../../components/kinetik/money-field";
+import { MonthCalendar } from "../../components/kinetik/month-calendar";
+import { MorphSheet } from "../../components/kinetik/morph-sheet";
+import { NoticeBar } from "../../components/kinetik/notice-bar";
+import { ParallaxHeader } from "../../components/kinetik/parallax-header";
+import { PopDialog } from "../../components/kinetik/pop-dialog";
+import { SegmentBar } from "../../components/kinetik/segment-bar";
+import { Skeleton, SkeletonGroup } from "../../components/kinetik/skeleton-sweep";
+import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
+import { SwipeRow } from "../../components/kinetik/swipe-row";
+import { Timeline } from "../../components/kinetik/timeline";
 import {
-  Add01Icon,
-  Alert01Icon,
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-  Calendar03Icon,
-  CheckmarkCircle02Icon,
-  Coins01Icon,
-  File01Icon,
-  Notification01Icon,
-  Share01Icon,
-  Shield01Icon,
-  UserGroupIcon,
-  Wallet02Icon,
-} from "@hugeicons/core-free-icons";
-import { colors, spacing, radius, shadow } from "../../theme/tokens";
+  Avatar, Card, Header, MesobRow, PhoneField, PinDots, PinPad, SectionTitle,
+  StatusPill, TAB_BAR_CLEARANCE, formatETB, isValidEthiopianMobile, toMsisdn, useToast,
+} from "../../components/mesob";
+import { useT } from "../../i18n";
+import { FileClaimForm } from "./FileClaimForm";
 
 export interface IddirGroupData {
   group_id: string;
@@ -46,6 +51,7 @@ export interface IddirGroupData {
   benefit_minor: number;
   frequency: string;
   coverage_status: string;
+  leader_id?: string;
 }
 
 interface ClaimRow {
@@ -72,237 +78,55 @@ interface MemberRow {
 
 type DetailTab = "overview" | "claims" | "members";
 
-const CLAIM_COLOR: Record<string, string> = {
-  UNDER_REVIEW: colors.warning,
-  APPROVED: colors.success,
-  REJECTED: colors.error,
-  SETTLED: colors.primary,
-};
-
-/* -------------------------------------------------------------------------- */
-/* Helpers                                                                    */
-/* -------------------------------------------------------------------------- */
-
 function currentPeriod(): string {
   const now = new Date();
-
-  return `${now.getFullYear()}-${String(
-    now.getMonth() + 1
-  ).padStart(2, "0")}`;
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function formatETB(minor: number): string {
-  const amount = (Number(minor) || 0) / 100;
-
-  return `ETB ${amount.toLocaleString("en-US", {
-    maximumFractionDigits: 0,
-  })}`;
-}
-
-function formatFrequency(frequency: string): string {
-  if (!frequency) return "Regular";
-
-  return (
-    frequency.charAt(0).toUpperCase() +
-    frequency.slice(1).toLowerCase()
-  );
-}
-
-function formatStatus(status: string): string {
-  switch (status) {
-    case "ACTIVE":
-      return "Coverage Active";
-
-    case "PAYMENT_DUE":
-      return "Payment Due";
-
-    case "LAPSED":
-      return "Lapsed";
-
-    default:
-      return status
-        ? status
-          .replace(/_/g, " ")
-          .toLowerCase()
-          .replace(/\b\w/g, (letter) =>
-            letter.toUpperCase()
-          )
-        : "Unknown";
-  }
-}
-
-function getCoverageStatus(status: string) {
-  switch (status) {
-    case "ACTIVE":
-      return {
-        label: "Coverage Active",
-        shortLabel: "Active",
-        color: "#059669",
-        background: "#ECFDF5",
-        border: "#A7F3D0",
-        icon: CheckmarkCircle02Icon,
-      };
-
-    case "PAYMENT_DUE":
-      return {
-        label: "Payment Due",
-        shortLabel: "Due",
-        color: "#D97706",
-        background: "#FFF7ED",
-        border: "#FED7AA",
-        icon: Alert01Icon,
-      };
-
-    case "LAPSED":
-      return {
-        label: "Coverage Lapsed",
-        shortLabel: "Lapsed",
-        color: "#DC2626",
-        background: "#FEF2F2",
-        border: "#FECACA",
-        icon: Alert01Icon,
-      };
-
-    case "FACILITATOR":
-      return {
-        label: "Facilitator (Non-Contributing)",
-        shortLabel: "Facilitator",
-        color: "#173B8F",
-        background: "#EFF6FF",
-        border: "#DBEAFE",
-        icon: CheckmarkCircle02Icon,
-      };
-
-    default:
-      return {
-        label: formatStatus(status),
-        shortLabel: formatStatus(status),
-        color: "#64748B",
-        background: "#F8FAFC",
-        border: "#E2E8F0",
-        icon: Alert01Icon,
-      };
-  }
-}
-
-function getClaimStatus(status: string) {
-  const color =
-    CLAIM_COLOR[status] ?? "#64748B";
-
-  switch (status) {
-    case "UNDER_REVIEW":
-      return {
-        label: "Under Review",
-        color,
-        background: "#FFF7ED",
-      };
-
-    case "APPROVED":
-      return {
-        label: "Approved",
-        color,
-        background: "#ECFDF5",
-      };
-
-    case "REJECTED":
-      return {
-        label: "Rejected",
-        color,
-        background: "#FEF2F2",
-      };
-
-    case "SETTLED":
-      return {
-        label: "Settled",
-        color,
-        background: "#EEF4FF",
-      };
-
-    default:
-      return {
-        label: status
-          ? status
-            .replace(/_/g, " ")
-            .toLowerCase()
-            .replace(/\b\w/g, (letter) =>
-              letter.toUpperCase()
-            )
-          : "Unknown",
-        color,
-        background: "#F8FAFC",
-      };
-  }
-}
-
-/* ========================================================================== */
-/* Component                                                                  */
-/* ========================================================================== */
-
-export function IddirGroupDetail({
-  group,
-  onBack,
-}: Props) {
-  const [activeTab, setActiveTab] =
-    useState<DetailTab>("overview");
-
-  const [filingClaim, setFilingClaim] =
-    useState(false);
-
-  const [payingPremium, setPayingPremium] =
-    useState(false);
+export function IddirGroupDetail({ group, onBack }: Props) {
+  const t = useT();
+  const toast = useToast();
+  const { colors } = useKinetikTheme();
+  const insets = useSafeAreaInsets();
+  const [activeTab, setActiveTab] = useState<DetailTab>("overview");
+  const [filingClaim, setFilingClaim] = useState(false);
+  const [payingPremium, setPayingPremium] = useState(false);
+  const [payOpen, setPayOpen] = useState(false);
+  const [payStep, setPayStep] = useState<"amount" | "pin">("amount");
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState(false);
+  const [payStatus, setPayStatus] = useState<ButtonStatus>("idle");
+  const [burst, setBurst] = useState(0);
+  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<{ id: string; label: string } | null>(null);
 
   const queryClient = useQueryClient();
-
-  /* ------------------------------------------------------------------------ */
-  /* Claims                                                                   */
-  /* ------------------------------------------------------------------------ */
 
   const {
     data: claimsData,
     isLoading: claimsLoading,
-    isFetching: claimsFetching,
     refetch: refetchClaims,
   } = useQuery({
-    queryKey: [
-      "iddir-claims",
-      group.group_id,
-    ],
-    queryFn: () =>
-      apiFetch<{ data: ClaimRow[] }>(
-        `/iddir/groups/${group.group_id}/claims`
-      ),
+    queryKey: ["iddir-claims", group.group_id],
+    queryFn: () => apiFetch<{ data: ClaimRow[] }>(`/iddir/groups/${group.group_id}/claims`),
   });
-
   const claims = claimsData?.data ?? [];
-
-  /* ------------------------------------------------------------------------ */
-  /* Status                                                                   */
-  /* ------------------------------------------------------------------------ */
 
   const { user } = useAuthStore();
   const isAgent = user?.role === "AGENT";
-  const isMember = group.coverage_status && group.coverage_status !== "NONE";
+  const isMember = Boolean(group.coverage_status && group.coverage_status !== "NONE");
   const isLeader = group.leader_id === user?.userId;
 
-  const [inviteModalVisible, setInviteModalVisible] = useState(false);
+  const [inviteVisible, setInviteVisible] = useState(false);
   const [invitePhone, setInvitePhone] = useState("");
 
-  /* ------------------------------------------------------------------------ */
-  /* Members                                                                  */
-  /* ------------------------------------------------------------------------ */
-
-  const {
-    data: membersData,
-    isLoading: membersLoading,
-  } = useQuery({
+  const { data: membersData, isLoading: membersLoading } = useQuery({
     queryKey: ["iddir-members", group.group_id],
-    queryFn: () =>
-      apiFetch<{ data: MemberRow[] }>(
-        `/iddir/groups/${group.group_id}/members`
-      ),
+    queryFn: () => apiFetch<{ data: MemberRow[] }>(`/iddir/groups/${group.group_id}/members`),
   });
-
-  const rawMembers = (membersData as any)?.data?.members || (membersData as any)?.data || (membersData as any)?.members || membersData;
+  const rawMembers =
+    (membersData as any)?.data?.members || (membersData as any)?.data ||
+    (membersData as any)?.members || membersData;
   const members: MemberRow[] = Array.isArray(rawMembers) ? rawMembers : [];
 
   const addMemberMutation = useMutation({
@@ -314,12 +138,16 @@ export function IddirGroupDetail({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["iddir-members", group.group_id] });
       queryClient.invalidateQueries({ queryKey: ["iddir-groups"] });
-      setInviteModalVisible(false);
+      setInviteVisible(false);
       setInvitePhone("");
-      Alert.alert("Success", "Member added to Iddir group!");
+      toast.show({ title: t("groups.success"), description: t("groups.memberAdded"), tone: "success" });
     },
     onError: (error: any) => {
-      Alert.alert("Failed", error?.message || "Could not add member to Iddir group.");
+      toast.show({
+        title: t("groups.failed"),
+        description: error?.message || t("groups.addFailed"),
+        tone: "danger",
+      });
     },
   });
 
@@ -332,10 +160,15 @@ export function IddirGroupDetail({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["iddir-members", group.group_id] });
       queryClient.invalidateQueries({ queryKey: ["iddir-groups"] });
-      Alert.alert("Removed", "Member removed from Iddir group.");
+      setRemoveTarget(null);
+      toast.show({ title: t("groups.removed"), description: t("groups.removedText"), tone: "success" });
     },
     onError: (error: any) => {
-      Alert.alert("Failed", error?.message || "Could not remove member.");
+      toast.show({
+        title: t("groups.failed"),
+        description: error?.message || t("groups.removeIddirFailed"),
+        tone: "danger",
+      });
     },
   });
 
@@ -343,2131 +176,671 @@ export function IddirGroupDetail({
     const code = group.group_id;
     try {
       await Share.share({
-        message: `Join our Iddir Insurance Group "${group.name}" on Mesob Wallet! Group Code: ${code}`,
+        message: t("groups.shareIddir", { name: group.name, code }),
       });
-    } catch (error) {
-      Alert.alert("Group Code", `Group Code: ${code}`);
+    } catch {
+      toast.show({ title: t("groups.groupCode"), description: `${t("groups.groupCode")}: ${code}` });
     }
   }
 
   function handleAddMemberSubmit() {
-    const fullMsisdn = toFullMsisdn(invitePhone);
-    if (!fullMsisdn || fullMsisdn.length < 13) {
-      Alert.alert("Phone Number Required", "Please enter a valid 9-digit Ethiopian phone number.");
+    const fullMsisdn = toMsisdn(invitePhone);
+    if (!fullMsisdn || fullMsisdn.length < 13 || !isValidEthiopianMobile(invitePhone)) {
+      toast.show({ title: t("groups.phoneRequired"), description: t("groups.phoneRequiredText"), tone: "warning" });
       return;
     }
     addMemberMutation.mutate(fullMsisdn);
   }
 
-  function handleRemoveMember(targetUserId: string, label: string) {
-    Alert.alert("Remove Member", `Are you sure you want to remove ${label} from this group?`, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Remove", style: "destructive", onPress: () => removeMemberMutation.mutate(targetUserId) },
-    ]);
+  const coverageLabel =
+    group.coverage_status === "ACTIVE" ? t("groups.coverageActive")
+    : group.coverage_status === "PAYMENT_DUE" ? t("groups.paymentDue")
+    : group.coverage_status === "LAPSED" ? t("groups.coverageLapsed")
+    : group.coverage_status === "FACILITATOR" ? t("groups.facilitator")
+    : group.coverage_status || t("groups.unknown");
+  const coverageTone =
+    group.coverage_status === "ACTIVE" || group.coverage_status === "FACILITATOR" ? "success"
+    : group.coverage_status === "PAYMENT_DUE" ? "warning"
+    : group.coverage_status === "LAPSED" ? "danger"
+    : "neutral";
+  const coverageText =
+    group.coverage_status === "ACTIVE" ? t("groups.coverageTextActive")
+    : group.coverage_status === "PAYMENT_DUE" ? t("groups.coverageTextDue")
+    : group.coverage_status === "LAPSED" ? t("groups.coverageTextLapsed")
+    : t("groups.coverageTextOther");
+
+  const freqLabel =
+    String(group.frequency ?? "").toUpperCase() === "WEEKLY" ? t("groups.weekly")
+    : String(group.frequency ?? "").toUpperCase() === "QUARTERLY" ? t("groups.quarterly")
+    : group.frequency ? t("groups.monthly") : "—";
+  const premiumText =
+    group.premium_minor != null ? `ETB ${formatETB(group.premium_minor, 0)}` : "—";
+  const benefitText =
+    group.benefit_minor != null ? `ETB ${formatETB(group.benefit_minor, 0)}` : "—";
+
+  function openPayPremium() {
+    setPayStep("amount");
+    setPayStatus("idle");
+    setPin("");
+    setPinError(false);
+    setPayOpen(true);
   }
 
-  const status = getCoverageStatus(
-    group.coverage_status
-  );
-
-  const StatusIcon = status.icon;
-
-  /* ------------------------------------------------------------------------ */
-  /* Payment                                                                  */
-  /* ------------------------------------------------------------------------ */
-
-  async function handlePayPremium() {
+  async function executePayPremium() {
     const period = currentPeriod();
-
-    Alert.alert(
-      "Pay Premium",
-      `Pay ${formatETB(
-        group.premium_minor
-      )} for ${period}?`,
-      [
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
-        {
-          text: "Pay",
-          onPress: async () => {
-            setPayingPremium(true);
-
-            try {
-              await apiFetch(
-                `/iddir/groups/${group.group_id}/premium`,
-                {
-                  method: "POST",
-                  body: JSON.stringify({
-                    period,
-                    idempotency_key:
-                      generateCaptureKey(),
-                  }),
-                }
-              );
-
-              queryClient.invalidateQueries({
-                queryKey: ["iddir-groups"],
-              });
-
-              Alert.alert(
-                "Premium Paid",
-                `Coverage renewed for ${period}.`
-              );
-            } catch (e: any) {
-              Alert.alert(
-                "Payment Failed",
-                e?.message ||
-                "We couldn't process your payment."
-              );
-            } finally {
-              setPayingPremium(false);
-            }
-          },
-        },
-      ]
-    );
+    setPayingPremium(true);
+    setPayStatus("loading");
+    try {
+      await apiFetch(`/iddir/groups/${group.group_id}/premium`, {
+        method: "POST",
+        body: JSON.stringify({
+          period,
+          idempotency_key: generateCaptureKey(),
+        }),
+      });
+      queryClient.invalidateQueries({ queryKey: ["iddir-groups"] });
+      setPayStatus("success");
+      setBurst((b) => b + 1);
+      toast.show({
+        title: t("groups.premiumPaid"),
+        description: t("groups.premiumRenewed", { period }),
+        tone: "success",
+      });
+    } catch (e: any) {
+      setPayStatus("error");
+      toast.show({
+        title: t("groups.paymentFailed"),
+        description: e?.message || t("groups.paymentFailedText"),
+        tone: "danger",
+      });
+    } finally {
+      setPayingPremium(false);
+    }
   }
 
-  /* ------------------------------------------------------------------------ */
-  /* File claim                                                               */
-  /* ------------------------------------------------------------------------ */
+  async function onPinDigit(d: string) {
+    if (payingPremium || pin.length >= 6) return;
+    setPinError(false);
+    const next = pin + d;
+    setPin(next);
+    if (next.length === 6) {
+      const ok = await verifyPin(next);
+      if (ok) {
+        setPin("");
+        await executePayPremium();
+      } else {
+        setPinError(true);
+        setPin("");
+        toast.show({ title: t("groups.enterPin"), description: t("groups.wrongPin"), tone: "danger" });
+      }
+    }
+  }
+
+  const claimLabel = (status: string) =>
+    status === "UNDER_REVIEW" ? t("groups.underReview")
+    : status === "APPROVED" ? t("groups.approved")
+    : status === "REJECTED" ? t("groups.rejected")
+    : status === "SETTLED" ? t("groups.settled")
+    : status;
+  const claimTone = (status: string) =>
+    status === "APPROVED" || status === "SETTLED" ? "success"
+    : status === "REJECTED" ? "danger"
+    : status === "UNDER_REVIEW" ? "warning"
+    : "neutral";
+  const claimTypeLabel = (type: string) =>
+    type === "MEDICAL" ? t("groups.medical")
+    : type === "FUNERAL" ? t("groups.funeral")
+    : type === "ACCIDENT" ? t("groups.accident")
+    : type === "OTHER" ? t("groups.other")
+    : type.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (l) => l.toUpperCase());
+
+  const claimDates = claims
+    .map((c) => new Date(c.created_at))
+    .filter((d) => !Number.isNaN(d.getTime()));
+  const people = members
+    .filter((m) => m.name)
+    .map((m, i) => ({ id: String(m.user_id ?? i), name: String(m.name) }));
+
+  const paySheet = (
+    <ConfettiBurst trigger={burst || undefined}>
+      <ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
+        {payStep === "amount" ? (
+          <>
+            <Text style={[styles.sheetTitle, { color: colors.text }]}>{t("groups.payPremium")}</Text>
+            <Text style={[styles.note, { color: colors.textMuted }]}>
+              {t("groups.payPremiumConfirm", { amount: premiumText, period: currentPeriod() })}
+            </Text>
+            <MoneyField
+              value={group.premium_minor ?? 0}
+              onChangeValue={() => {}}
+              label={t("groups.premium")}
+              currency="ETB"
+            />
+            <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.amountFixed")}</Text>
+            <Card>
+              {[
+                [t("groups.group"), group.name],
+                [t("groups.period"), currentPeriod()],
+                [t("groups.total"), premiumText],
+              ].map(([label, value]) => (
+                <View key={label} style={styles.summaryRow}>
+                  <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>{label}</Text>
+                  <Text style={[styles.summaryValue, { color: colors.text }]}>{value}</Text>
+                </View>
+              ))}
+            </Card>
+            <View style={styles.ctaWrap}>
+              <StatusButton status="idle" onPress={() => setPayStep("pin")}>
+                {t("common.confirm")}
+              </StatusButton>
+            </View>
+          </>
+        ) : (
+          <>
+            <Text style={[styles.sheetTitle, { color: colors.text }]}>{t("groups.enterPin")}</Text>
+            <Text style={[styles.note, styles.center, { color: colors.textMuted }]}>
+              {t("groups.pinSub", { amount: premiumText })}
+            </Text>
+            <PinDots length={6} filled={pin.length} error={pinError} />
+            {pinError && (
+              <Text style={[styles.note, styles.center, { color: colors.danger }]}>{t("groups.wrongPin")}</Text>
+            )}
+            <PinPad
+              onDigit={onPinDigit}
+              onDelete={() => setPin((p) => p.slice(0, -1))}
+              deleteLabel={t("groups.delete")}
+              disabled={payingPremium || payStatus === "success"}
+            />
+            <View style={styles.ctaWrap}>
+              <StatusButton
+                status={payStatus}
+                disabled={payingPremium}
+                successLabel={t("common.done")}
+                errorLabel={t("groups.retry")}
+                onPress={() => {
+                  if (payStatus === "success") setPayOpen(false);
+                  else setPayStep("amount");
+                }}
+              >
+                {payStatus === "success" ? t("common.done") : t("groups.payPremium")}
+              </StatusButton>
+            </View>
+          </>
+        )}
+      </ScrollView>
+    </ConfettiBurst>
+  );
 
   if (filingClaim) {
     return (
-      <View style={styles.screen}>
-
-
+      <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top + 12 }]}>
+        <View style={styles.headPad}>
+          <Header title={t("groups.fileClaim")} onBack={() => setFilingClaim(false)} />
+        </View>
         <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={
-            styles.claimFormContent
-          }
+          contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          <View style={styles.claimIntro}>
-            <View style={styles.claimIntroIcon}>
-              <HugeiconsIcon
-                icon={File01Icon}
-                size={25}
-                color={colors.primary}
-              />
+          <Card>
+            <View style={styles.claimIntro}>
+              <View style={[styles.iconWrap, { backgroundColor: colors.azureSoft }]}>
+                <HugeiconsIcon icon={File01Icon} size={22} color={colors.azure} strokeWidth={1.7} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.cardTitle, { color: colors.text }]}>{t("groups.claimIntroTitle")}</Text>
+                <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.claimIntroText")}</Text>
+              </View>
             </View>
-
-            <View style={styles.claimIntroText}>
-              <Text style={styles.claimIntroTitle}>
-                Request your Iddir benefit
-              </Text>
-
-              <Text
-                style={styles.claimIntroDescription}
-              >
-                Provide the required information
-                below. Your claim will be reviewed
-                by the group.
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.formCard}>
+          </Card>
+          <Card>
             <FileClaimForm
               groupId={group.group_id}
               onFiled={(claimId) => {
                 setFilingClaim(false);
-
                 refetchClaims();
-
                 setActiveTab("claims");
-
-                Alert.alert(
-                  "Claim Filed",
-                  `Claim ID: …${claimId.slice(
-                    -8
-                  )}\nWe will review and notify you.`
-                );
+                toast.show({
+                  title: t("groups.claimFiled"),
+                  description: t("groups.claimFiledText", { id: claimId.slice(-8) }),
+                  tone: "success",
+                });
               }}
             />
-          </View>
+          </Card>
         </ScrollView>
       </View>
     );
   }
 
-  /* ======================================================================== */
-  /* Main detail screen                                                        */
-  /* ======================================================================== */
-
   return (
-    <View style={styles.screen}>
-
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={claimsFetching}
-            onRefresh={refetchClaims}
-            tintColor={colors.primary}
-          />
-        }
-      >
-        {/* ---------------------------------------------------------------- */}
-        {/* Hero                                                             */}
-        {/* ---------------------------------------------------------------- */}
-
-        <View style={styles.heroCard}>
-          <View style={styles.heroTop}>
-            <View style={styles.heroIdentity}>
-              <View style={styles.heroIcon}>
-                <HugeiconsIcon
-                  icon={Shield01Icon}
-                  size={24}
-                  color="#173B8F"
-                />
-              </View>
-
-              <View style={styles.heroNameWrap}>
-                <Text style={styles.heroName} numberOfLines={1}>
-                  {group.name}
-                </Text>
-
-                <Text style={styles.heroDescription} numberOfLines={1}>
-                  {group.description || "Community protection group"}
-                </Text>
-              </View>
+    <MorphSheet
+      open={payOpen}
+      onOpenChange={setPayOpen}
+      sheet={paySheet}
+      snapPoints={[0.62, 0.94]}
+      accessibilityLabel={t("groups.payPremium")}
+    >
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <ParallaxHeader
+          title={group.name}
+          subtitle={group.description || t("groups.communityProtection")}
+          headerHeight={210}
+          header={
+            <View style={[styles.heroArt, { backgroundColor: colors.azureSoft }]}>
+              <HugeiconsIcon icon={Shield01Icon} size={72} color={colors.azure} strokeWidth={1.2} />
             </View>
-
-            <View
-              style={[
-                styles.statusBadge,
-                {
-                  backgroundColor: status.background,
-                  borderColor: status.border,
-                },
-              ]}
-            >
-              <HugeiconsIcon
-                icon={StatusIcon}
-                size={12}
-                color={status.color}
-              />
-
-              <Text style={[styles.statusBadgeText, { color: status.color }]}>
-                {status.shortLabel}
-              </Text>
-            </View>
-          </View>
-
-          {/* Key Metrics Row */}
-          <View style={styles.heroMetricsGrid}>
-            <View style={styles.heroMetricItem}>
-              <Text style={styles.heroMetricLabel}>MAX BENEFIT</Text>
-              <Text style={styles.heroMetricValue}>
-                {formatETB(group.benefit_minor)}
-              </Text>
-            </View>
-
-            <View style={styles.heroMetricDivider} />
-
-            <View style={styles.heroMetricItem}>
-              <Text style={styles.heroMetricLabel}>PREMIUM</Text>
-              <Text style={styles.heroMetricValue}>
-                {formatETB(group.premium_minor)}
-              </Text>
-            </View>
-
-            <View style={styles.heroMetricDivider} />
-
-            <View style={styles.heroMetricItem}>
-              <Text style={styles.heroMetricLabel}>FREQUENCY</Text>
-              <Text style={styles.heroMetricValue}>
-                {formatFrequency(group.frequency)}
-              </Text>
-            </View>
-          </View>
-
-          {/* Actions */}
-          <View style={styles.actionsRow}>
-            {isMember && (
-              <Pressable
-                style={({ pressed }) => [
-                  styles.primaryAction,
-                  payingPremium && styles.actionDisabled,
-                  pressed && !payingPremium && styles.actionPressed,
-                ]}
-                onPress={handlePayPremium}
-                disabled={payingPremium}
-              >
-                {payingPremium ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <>
-                    <HugeiconsIcon
-                      icon={Wallet02Icon}
-                      size={16}
-                      color="#FFFFFF"
-                    />
-                    <Text style={styles.primaryActionText}>Pay Premium</Text>
-                  </>
-                )}
-              </Pressable>
-            )}
-
-            <Pressable
-              style={({ pressed }) => [
-                styles.secondaryAction,
-                pressed && styles.actionPressed,
-              ]}
-              onPress={() => setFilingClaim(true)}
-            >
-              <HugeiconsIcon
-                icon={File01Icon}
-                size={16}
-                color={colors.primary}
-              />
-              <Text style={styles.secondaryActionText}>File Claim</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        {/* ---------------------------------------------------------------- */}
-        {/* Agent Facilitator Control Hub                                    */}
-        {/* ---------------------------------------------------------------- */}
-
-        {(isAgent || isLeader) && (
-          <View style={styles.agentCard}>
-            <View style={styles.agentCardHeaderRow}>
-              <View style={styles.agentBadgeContainer}>
-                <Text style={styles.agentBadgeText}>
-                  {isAgent ? "FACILITATOR HUB" : "MANAGEMENT HUB"}
-                </Text>
+          }
+          contentContainerStyle={styles.content}
+        >
+          <Card>
+            <View style={styles.balanceRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.benefitPayout")}</Text>
+                <Text style={[styles.balance, { color: colors.text }]}>{benefitText}</Text>
               </View>
-              <Text style={styles.agentSubHeader}>Group Management</Text>
-            </View>
-
-            <View style={styles.agentCompactMetricsRow}>
-              <View style={styles.agentCompactMetric}>
-                <Text style={styles.agentMetricLabel}>MEMBERS</Text>
-                <Text style={styles.agentMetricValue}>
-                  {group.total_members || 1} Active
-                </Text>
-              </View>
-
-              <View style={styles.agentMetricDivider} />
-
-              <View style={styles.agentCompactMetric}>
-                <Text style={styles.agentMetricLabel}>CLAIMS</Text>
-                <Text style={styles.agentMetricValue}>
-                  {claims.length} Claims
-                </Text>
-              </View>
-
-              <View style={styles.agentMetricDivider} />
-
-              <View style={styles.agentCompactMetric}>
-                <Text style={styles.agentMetricLabel}>STATUS</Text>
-                <Text style={styles.agentMetricValue}>
-                  {status.shortLabel}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.agentActionRow}>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.agentPrimaryAction,
-                  pressed && styles.actionPressed,
-                ]}
-                onPress={() => setInviteModalVisible(true)}
-              >
-                <HugeiconsIcon icon={Add01Icon} size={16} color="#FFFFFF" />
-                <Text style={styles.agentPrimaryActionText}>Add Member</Text>
-              </Pressable>
-
-              <Pressable
-                style={({ pressed }) => [
-                  styles.agentSecondaryAction,
-                  pressed && styles.actionPressed,
-                ]}
-                onPress={handleInviteLink}
-              >
-                <HugeiconsIcon icon={Share01Icon} size={16} color="#173B8F" />
-                <Text style={styles.agentSecondaryActionText}>Share Code</Text>
-              </Pressable>
-            </View>
-          </View>
-        )}
-
-        {/* ---------------------------------------------------------------- */}
-        {/* Tabs                                                             */}
-        {/* ---------------------------------------------------------------- */}
-
-        <View style={styles.tabsWrapper}>
-          <Pressable
-            style={[
-              styles.tab,
-              activeTab === "overview" && styles.tabActive,
-            ]}
-            onPress={() => setActiveTab("overview")}
-          >
-            <HugeiconsIcon
-              icon={Shield01Icon}
-              size={16}
-              color={activeTab === "overview" ? colors.primary : "#94A3B8"}
-            />
-            <Text
-              style={[
-                styles.tabText,
-                activeTab === "overview" && styles.tabTextActive,
-              ]}
-            >
-              Overview
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={[
-              styles.tab,
-              activeTab === "claims" && styles.tabActive,
-            ]}
-            onPress={() => setActiveTab("claims")}
-          >
-            <HugeiconsIcon
-              icon={File01Icon}
-              size={16}
-              color={activeTab === "claims" ? colors.primary : "#94A3B8"}
-            />
-            <Text
-              style={[
-                styles.tabText,
-                activeTab === "claims" && styles.tabTextActive,
-              ]}
-            >
-              Claims ({claims.length})
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={[
-              styles.tab,
-              activeTab === "members" && styles.tabActive,
-            ]}
-            onPress={() => setActiveTab("members")}
-          >
-            <HugeiconsIcon
-              icon={UserGroupIcon}
-              size={16}
-              color={activeTab === "members" ? colors.primary : "#94A3B8"}
-            />
-            <Text
-              style={[
-                styles.tabText,
-                activeTab === "members" && styles.tabTextActive,
-              ]}
-            >
-              Members ({(members || []).length || group.total_members || 1})
-            </Text>
-          </Pressable>
-        </View>
-
-        {/* ================================================================== */}
-        {/* OVERVIEW                                                           */}
-        {/* ================================================================== */}
-
-        {activeTab === "overview" && (
-          <View style={styles.contentSection}>
-            {/* ------------------------------------------------------------ */}
-            {/* Coverage status                                               */}
-            {/* ------------------------------------------------------------ */}
-
-            <View style={styles.coverageCard}>
-              <View
-                style={[
-                  styles.coverageStatusIcon,
-                  {
-                    backgroundColor:
-                      status.background,
-                  },
-                ]}
-              >
-                <HugeiconsIcon
-                  icon={StatusIcon}
-                  size={22}
-                  color={status.color}
-                />
-              </View>
-
-              <View style={styles.coverageCopy}>
-                <Text style={styles.coverageTitle}>
-                  {status.label}
-                </Text>
-
-                <Text
-                  style={styles.coverageDescription}
-                >
-                  {group.coverage_status ===
-                    "ACTIVE"
-                    ? "Your group protection is currently active."
-                    : group.coverage_status ===
-                      "PAYMENT_DUE"
-                      ? "Make your premium payment to keep your coverage active."
-                      : group.coverage_status ===
-                        "LAPSED"
-                        ? "Your coverage is currently inactive. Pay your premium to renew it."
-                        : "Check your group status for the latest coverage information."}
-                </Text>
-              </View>
-            </View>
-
-            {/* ------------------------------------------------------------ */}
-            {/* Contribution rules                                            */}
-            {/* ------------------------------------------------------------ */}
-
-            <View style={styles.sectionBlock}>
-              <View style={styles.sectionHeading}>
-                <View>
-                  <Text style={styles.sectionTitle}>
-                    Contribution Rules
-                  </Text>
-
-                  <Text
-                    style={styles.sectionSubtitle}
-                  >
-                    Your regular contribution
-                  </Text>
-                </View>
-
-                <View
-                  style={styles.sectionHeadingIcon}
-                >
-                  <HugeiconsIcon
-                    icon={Wallet02Icon}
-                    size={17}
-                    color={colors.primary}
-                  />
-                </View>
-              </View>
-
-              <View style={styles.rulesCard}>
-                <View style={styles.ruleRow}>
-                  <View style={styles.ruleLabelWrap}>
-                    <Text style={styles.ruleLabel}>
-                      Amount
-                    </Text>
-
-                    <Text
-                      style={styles.ruleDescription}
-                    >
-                      Required contribution
-                    </Text>
-                  </View>
-
-                  <Text style={styles.ruleValue}>
-                    {formatETB(
-                      group.premium_minor
-                    )}
-                  </Text>
-                </View>
-
-                <View style={styles.ruleDivider} />
-
-                <View style={styles.ruleRow}>
-                  <View style={styles.ruleLabelWrap}>
-                    <Text style={styles.ruleLabel}>
-                      Frequency
-                    </Text>
-
-                    <Text
-                      style={styles.ruleDescription}
-                    >
-                      Payment schedule
-                    </Text>
-                  </View>
-
-                  <Text style={styles.ruleValue}>
-                    {formatFrequency(
-                      group.frequency
-                    )}
-                  </Text>
-                </View>
-
-                <View style={styles.ruleDivider} />
-
-                <View style={styles.ruleRow}>
-                  <View style={styles.ruleLabelWrap}>
-                    <Text style={styles.ruleLabel}>
-                      Current Period
-                    </Text>
-
-                    <Text
-                      style={styles.ruleDescription}
-                    >
-                      Premium period
-                    </Text>
-                  </View>
-
-                  <Text style={styles.ruleValue}>
-                    {currentPeriod()}
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            {/* ------------------------------------------------------------ */}
-            {/* Benefit rules                                                 */}
-            {/* ------------------------------------------------------------ */}
-
-            <View style={styles.sectionBlock}>
-              <View style={styles.sectionHeading}>
-                <View>
-                  <Text style={styles.sectionTitle}>
-                    Benefit Rules
-                  </Text>
-
-                  <Text
-                    style={styles.sectionSubtitle}
-                  >
-                    What your coverage provides
-                  </Text>
-                </View>
-
-                <View
-                  style={[
-                    styles.sectionHeadingIcon,
-                    styles.greenSectionIcon,
-                  ]}
-                >
-                  <HugeiconsIcon
-                    icon={Shield01Icon}
-                    size={17}
-                    color="#059669"
-                  />
-                </View>
-              </View>
-
-              <View style={styles.rulesCard}>
-                <View style={styles.ruleRow}>
-                  <View style={styles.ruleLabelWrap}>
-                    <Text style={styles.ruleLabel}>
-                      Maximum Payout
-                    </Text>
-
-                    <Text
-                      style={styles.ruleDescription}
-                    >
-                      Maximum benefit amount
-                    </Text>
-                  </View>
-
-                  <Text
-                    style={[
-                      styles.ruleValue,
-                      styles.benefitRuleValue,
-                    ]}
-                  >
-                    {formatETB(
-                      group.benefit_minor
-                    )}
-                  </Text>
-                </View>
-
-                <View style={styles.ruleDivider} />
-
-                <View style={styles.ruleRow}>
-                  <View style={styles.ruleLabelWrap}>
-                    <Text style={styles.ruleLabel}>
-                      Requirement
-                    </Text>
-
-                    <Text
-                      style={styles.ruleDescription}
-                    >
-                      Required coverage status
-                    </Text>
-                  </View>
-
-                  <View
-                    style={[
-                      styles.requirementBadge,
-                      {
-                        backgroundColor:
-                          "#ECFDF5",
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={
-                        styles.requirementText
-                      }
-                    >
-                      Active Coverage
-                    </Text>
-                  </View>
-                </View>
-              </View>
-            </View>
-          </View>
-        )}
-
-        {/* ================================================================== */}
-        {/* CLAIMS                                                             */}
-        {/* ================================================================== */}
-
-        {activeTab === "claims" && (
-          <View style={styles.contentSection}>
-            <View style={styles.sectionHeading}>
-              <View>
-                <Text style={styles.sectionTitle}>
-                  Claims History
-                </Text>
-
-                <Text
-                  style={styles.sectionSubtitle}
-                >
-                  Track requests made for this Iddir
-                </Text>
-              </View>
-
-              <View
-                style={styles.claimsCountBadge}
-              >
-                <Text
-                  style={
-                    styles.claimsCountText
-                  }
-                >
-                  {claims.length}
-                </Text>
-              </View>
-            </View>
-
-            {claimsLoading ? (
-              <View style={styles.claimLoadingCard}>
-                <ActivityIndicator
-                  color={colors.primary}
-                />
-
-                <Text
-                  style={styles.claimLoadingText}
-                >
-                  Loading claims...
-                </Text>
-              </View>
-            ) : claims.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <View style={styles.emptyIcon}>
-                  <HugeiconsIcon
-                    icon={File01Icon}
-                    size={27}
-                    color="#64748B"
-                  />
-                </View>
-
-                <Text style={styles.emptyTitle}>
-                  No claims yet
-                </Text>
-
-                <Text
-                  style={styles.emptyDescription}
-                >
-                  You haven't filed any claims for
-                  this Iddir group.
-                </Text>
-
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.emptyAction,
-                    pressed &&
-                    styles.actionPressed,
-                  ]}
-                  onPress={() =>
-                    setFilingClaim(true)
-                  }
-                >
-                  <HugeiconsIcon
-                    icon={File01Icon}
-                    size={17}
-                    color="#FFFFFF"
-                  />
-
-                  <Text
-                    style={styles.emptyActionText}
-                  >
-                    File a Claim
-                  </Text>
-                </Pressable>
-              </View>
-            ) : (
-              <View style={styles.claimsCard}>
-                {claims.map(
-                  (claim, index) => {
-                    const claimStatus =
-                      getClaimStatus(
-                        claim.status
-                      );
-
-                    const claimTitle =
-                      claim.type
-                        .replace(/_/g, " ")
-                        .toLowerCase()
-                        .replace(
-                          /\b\w/g,
-                          (letter) =>
-                            letter.toUpperCase()
-                        );
-
-                    return (
-                      <View
-                        key={claim.id}
-                        style={[
-                          styles.claimRow,
-                          index ===
-                          claims.length - 1 &&
-                          styles.claimRowLast,
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.claimIcon,
-                            {
-                              backgroundColor:
-                                claimStatus.background,
-                            },
-                          ]}
-                        >
-                          <HugeiconsIcon
-                            icon={File01Icon}
-                            size={20}
-                            color={
-                              claimStatus.color
-                            }
-                          />
-                        </View>
-
-                        <View
-                          style={
-                            styles.claimMain
-                          }
-                        >
-                          <Text
-                            style={
-                              styles.claimTitle
-                            }
-                            numberOfLines={1}
-                          >
-                            {claimTitle}
-                          </Text>
-
-                          <Text
-                            style={
-                              styles.claimDate
-                            }
-                          >
-                            {new Date(
-                              claim.created_at
-                            ).toLocaleDateString(
-                              "en-US",
-                              {
-                                month: "short",
-                                day: "numeric",
-                                year: "numeric",
-                              }
-                            )}
-                          </Text>
-
-                          {(
-                            claim.settled_minor ??
-                            0
-                          ) > 0 && (
-                              <Text
-                                style={
-                                  styles.claimSettled
-                                }
-                              >
-                                +
-                                {formatETB(
-                                  claim.settled_minor
-                                )}
-                              </Text>
-                            )}
-                        </View>
-
-                        <View
-                          style={
-                            styles.claimRight
-                          }
-                        >
-                          <View
-                            style={[
-                              styles.claimStatusBadge,
-                              {
-                                backgroundColor:
-                                  claimStatus.background,
-                              },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.claimStatusText,
-                                {
-                                  color:
-                                    claimStatus.color,
-                                },
-                              ]}
-                            >
-                              {
-                                claimStatus.label
-                              }
-                            </Text>
-                          </View>
-
-                          <HugeiconsIcon
-                            icon={
-                              ArrowRight01Icon
-                            }
-                            size={16}
-                            color="#CBD5E1"
-                            style={
-                              styles.claimArrow
-                            }
-                          />
-                        </View>
-                      </View>
-                    );
-                  }
-                )}
-              </View>
-            )}
-          </View>
-        )}
-
-        {/* ================================================================== */}
-        {/* MEMBERS                                                            */}
-        {/* ================================================================== */}
-
-        {activeTab === "members" && (
-          <View style={styles.contentSection}>
-            <View style={styles.sectionHeading}>
-              <View>
-                <Text style={styles.sectionTitle}>Enrolled Members</Text>
-                <Text style={styles.sectionSubtitle}>
-                  Members protected by this Iddir group
-                </Text>
-              </View>
-
-              {isAgent && (
-                <Pressable
-                  style={styles.addMemberHeaderBtn}
-                  onPress={() => setInviteModalVisible(true)}
-                >
-                  <HugeiconsIcon icon={Add01Icon} size={15} color="#FFFFFF" />
-                  <Text style={styles.addMemberHeaderBtnText}>Add</Text>
-                </Pressable>
+              {people.length > 0 ? (
+                <AvatarStack people={people} max={4} size={32} />
+              ) : (
+                <StatusPill label={coverageLabel} tone={coverageTone as any} />
               )}
             </View>
-
-            {membersLoading ? (
-              <View style={styles.claimLoadingCard}>
-                <ActivityIndicator color={colors.primary} />
-                <Text style={styles.claimLoadingText}>Loading members...</Text>
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
+            <View style={styles.metricsRow}>
+              <View style={styles.metric}>
+                <HugeiconsIcon icon={Coins01Icon} size={16} color={colors.azure} strokeWidth={1.7} />
+                <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.contribution")}</Text>
+                <Text style={[styles.metricValue, { color: colors.text }]}>{premiumText}</Text>
               </View>
-            ) : (members || []).length === 0 ? (
-              <View style={styles.emptyCard}>
-                <View style={styles.emptyIcon}>
-                  <HugeiconsIcon icon={UserGroupIcon} size={27} color="#64748B" />
-                </View>
-                <Text style={styles.emptyTitle}>No members yet</Text>
-                <Text style={styles.emptyDescription}>
-                  Invite members using the group code or add them directly.
+              <View style={styles.metric}>
+                <HugeiconsIcon icon={Calendar03Icon} size={16} color={colors.azure} strokeWidth={1.7} />
+                <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.frequency")}</Text>
+                <Text style={[styles.metricValue, { color: colors.text }]}>{freqLabel}</Text>
+              </View>
+              <View style={styles.metric}>
+                <HugeiconsIcon icon={UserGroupIcon} size={16} color={colors.azure} strokeWidth={1.7} />
+                <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.members")}</Text>
+                <Text style={[styles.metricValue, { color: colors.text }]}>
+                  {members.length || group.total_members || "—"}
                 </Text>
-                {(isAgent || isLeader) && (
-                  <Pressable
-                    style={styles.emptyAction}
-                    onPress={() => setInviteModalVisible(true)}
-                  >
-                    <HugeiconsIcon icon={Add01Icon} size={17} color="#FFFFFF" />
-                    <Text style={styles.emptyActionText}>Add Member</Text>
-                  </Pressable>
-                )}
               </View>
-            ) : (
-              <View style={styles.claimsCard}>
-                {(Array.isArray(members) ? members : []).map((member, index) => {
+            </View>
+            <View style={styles.actionsRow}>
+              {isMember && (
+                <Pressable
+                  onPress={openPayPremium}
+                  disabled={payingPremium}
+                  accessibilityRole="button"
+                  style={[styles.primaryBtn, { backgroundColor: colors.ember }]}
+                >
+                  <HugeiconsIcon icon={Wallet02Icon} size={16} color={colors.onEmber} strokeWidth={1.8} />
+                  <Text style={[styles.primaryText, { color: colors.onEmber }]}>{t("groups.payPremium")}</Text>
+                </Pressable>
+              )}
+              <Pressable
+                onPress={() => setFilingClaim(true)}
+                accessibilityRole="button"
+                style={[styles.secondaryBtn, { backgroundColor: colors.surfaceSunken, borderColor: colors.border }]}
+              >
+                <HugeiconsIcon icon={File01Icon} size={16} color={colors.azure} strokeWidth={1.8} />
+                <Text style={[styles.secondaryText, { color: colors.text }]}>{t("groups.fileClaim")}</Text>
+              </Pressable>
+            </View>
+            <View style={styles.copyWrap}>
+              <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupCode")}</Text>
+              <CopyChip
+                value={group.group_id}
+                label={t("groups.copy")}
+                onCopy={async (v) => {
+                  await Clipboard.setStringAsync(v);
+                  toast.show({ title: t("groups.copied"), tone: "success" });
+                }}
+              />
+            </View>
+          </Card>
+
+          {(isAgent || isLeader) && (
+            <Card>
+              <Text style={[styles.hubTitle, { color: colors.azure }]}>
+                {isAgent ? t("groups.facilitatorHub") : t("groups.managementHub")}
+              </Text>
+              <View style={styles.pillRow}>
+                <StatusPill label={t("groups.activeCount", { count: group.total_members || members.length || 0 })} tone="success" />
+                <StatusPill label={t("groups.claimsTotal", { count: claims.length })} tone="neutral" />
+                <StatusPill label={coverageLabel} tone={coverageTone as any} />
+              </View>
+              <View style={styles.actionsRow}>
+                <Pressable
+                  onPress={() => setInviteVisible(true)}
+                  accessibilityRole="button"
+                  style={[styles.primaryBtn, { backgroundColor: colors.ember }]}
+                >
+                  <HugeiconsIcon icon={Add01Icon} size={16} color={colors.onEmber} strokeWidth={1.8} />
+                  <Text style={[styles.primaryText, { color: colors.onEmber }]}>{t("groups.enrollMember")}</Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleInviteLink}
+                  accessibilityRole="button"
+                  style={[styles.secondaryBtn, { backgroundColor: colors.surfaceSunken, borderColor: colors.border }]}
+                >
+                  <HugeiconsIcon icon={Share01Icon} size={16} color={colors.azure} strokeWidth={1.8} />
+                  <Text style={[styles.secondaryText, { color: colors.text }]}>{t("groups.share")}</Text>
+                </Pressable>
+              </View>
+            </Card>
+          )}
+
+          <SegmentBar
+            label={t("groups.overview")}
+            value={activeTab}
+            onChange={(v) => setActiveTab(v as DetailTab)}
+            options={[
+              { value: "overview", label: t("groups.overview") },
+              { value: "claims", label: t("groups.claimsCount", { count: claims.length }) },
+              {
+                value: "members",
+                label: t("groups.membersCount", {
+                  count: members.length || group.total_members || 0,
+                }),
+              },
+            ]}
+          />
+
+          {activeTab === "overview" && (
+            <>
+              <NoticeBar messages={[{ text: `${coverageLabel} — ${coverageText}` }]} />
+              <SectionTitle title={t("groups.contributionRules")} />
+              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.regularContrib")}</Text>
+              <MesobRow icon={Wallet02Icon} title={t("groups.amount")} subtitle={t("groups.requiredContrib")} trailing={<Text style={[styles.rowValue, { color: colors.text }]}>{premiumText}</Text>} />
+              <MesobRow icon={Calendar03Icon} title={t("groups.frequency")} subtitle={t("groups.paymentSchedule")} trailing={<Text style={[styles.rowValue, { color: colors.text }]}>{freqLabel}</Text>} />
+              <MesobRow icon={Calendar03Icon} title={t("groups.currentPeriod")} subtitle={t("groups.premiumPeriod")} trailing={<Text style={[styles.rowValue, { color: colors.text }]}>{currentPeriod()}</Text>} />
+              <SectionTitle title={t("groups.benefitRules")} />
+              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.coverageProvides")}</Text>
+              <MesobRow icon={Shield01Icon} title={t("groups.maxPayout")} subtitle={t("groups.maxBenefit")} trailing={<Text style={[styles.rowValue, { color: colors.text }]}>{benefitText}</Text>} />
+              <MesobRow
+                icon={Shield01Icon}
+                title={t("groups.requirement")}
+                subtitle={t("groups.requiredCoverage")}
+                trailing={<StatusPill label={t("groups.activeCoverage")} tone="success" />}
+              />
+              {claimDates.length > 0 && (
+                <>
+                  <SectionTitle title={t("groups.schedule")} />
+                  <Card>
+                    <MonthCalendar
+                      value={selectedDate ?? claimDates[0]!}
+                      onChange={setSelectedDate}
+                      initialMonth={claimDates[0]!}
+                      marked={claimDates}
+                    />
+                  </Card>
+                </>
+              )}
+            </>
+          )}
+
+          {activeTab === "claims" && (
+            <>
+              <SectionTitle title={t("groups.claimsHistory")} />
+              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.claimsTrack")}</Text>
+              {claimsLoading ? (
+                <SkeletonGroup accessibilityLabel={t("common.loading")}>
+                  <View style={styles.skeletons}>
+                    {[0, 1, 2].map((i) => (
+                      <Skeleton key={i} height={64} radius={18} />
+                    ))}
+                  </View>
+                </SkeletonGroup>
+              ) : claims.length === 0 ? (
+                <EmptyState
+                  title={t("groups.noClaims")}
+                  description={t("groups.noClaimsText")}
+                  icon={<HugeiconsIcon icon={File01Icon} size={22} color={colors.azure} strokeWidth={1.7} />}
+                  action={{ label: t("groups.fileClaim"), onPress: () => setFilingClaim(true) }}
+                />
+              ) : (
+                <>
+                  <Card>
+                    <Timeline
+                      events={claims.map((claim) => ({
+                        key: claim.id,
+                        title: `${claimTypeLabel(claim.type)} · ${claimLabel(claim.status)}`,
+                        time: new Date(claim.created_at).toLocaleDateString("en-US", {
+                          month: "short", day: "numeric", year: "numeric",
+                        }),
+                        description:
+                          (claim.settled_minor ?? 0) > 0
+                            ? `+ETB ${formatETB(claim.settled_minor, 0)}`
+                            : undefined,
+                        state:
+                          claim.status === "SETTLED" || claim.status === "REJECTED"
+                            ? ("done" as const)
+                            : ("current" as const),
+                      }))}
+                    />
+                  </Card>
+                  {claims.map((claim) => (
+                    <MesobRow
+                      key={claim.id}
+                      icon={File01Icon}
+                      title={claimTypeLabel(claim.type)}
+                      subtitle={new Date(claim.created_at).toLocaleDateString("en-US", {
+                        month: "short", day: "numeric", year: "numeric",
+                      })}
+                      trailing={
+                        <View style={styles.claimRight}>
+                          {(claim.settled_minor ?? 0) > 0 && (
+                            <Text style={[styles.rowValue, { color: colors.success }]}>
+                              +ETB {formatETB(claim.settled_minor, 0)}
+                            </Text>
+                          )}
+                          <StatusPill label={claimLabel(claim.status)} tone={claimTone(claim.status) as any} />
+                        </View>
+                      }
+                    />
+                  ))}
+                </>
+              )}
+            </>
+          )}
+
+          {activeTab === "members" && (
+            <>
+              <SectionTitle
+                title={t("groups.members")}
+                actionLabel={isAgent ? t("groups.enrollMember") : undefined}
+                onAction={isAgent ? () => setInviteVisible(true) : undefined}
+              />
+              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.membersProtected")}</Text>
+              {membersLoading ? (
+                <SkeletonGroup accessibilityLabel={t("common.loading")}>
+                  <View style={styles.skeletons}>
+                    {[0, 1, 2].map((i) => (
+                      <Skeleton key={i} height={64} radius={18} />
+                    ))}
+                  </View>
+                </SkeletonGroup>
+              ) : members.length === 0 ? (
+                <EmptyState
+                  title={t("groups.noMembers")}
+                  description={t("groups.noMembersIddirText")}
+                  icon={<HugeiconsIcon icon={UserGroupIcon} size={22} color={colors.azure} strokeWidth={1.7} />}
+                  action={
+                    isAgent || isLeader
+                      ? { label: t("groups.enrollMember"), onPress: () => setInviteVisible(true) }
+                      : undefined
+                  }
+                />
+              ) : (
+                members.map((member, index) => {
                   const isMe = member.user_id === user?.userId;
-                  return (
+                  const label =
+                    member.name || member.msisdn || t("groups.memberN", { n: index + 1 });
+                  const row = (
                     <View
-                      key={member.user_id || index}
                       style={[
-                        styles.claimRow,
-                        index === (members?.length || 0) - 1 && styles.claimRowLast,
+                        styles.memberRow,
+                        {
+                          backgroundColor: colors.surface,
+                          borderColor: isMe ? colors.azure : colors.border,
+                        },
                       ]}
                     >
-                      <View style={[styles.claimIcon, { backgroundColor: "#EFF6FF" }]}>
-                        <HugeiconsIcon icon={UserGroupIcon} size={18} color="#173B8F" />
-                      </View>
-
-                      <View style={styles.claimMain}>
-                        <Text style={styles.claimTitle} numberOfLines={1}>
-                          {member.name || member.msisdn || `Member ${index + 1}`}
-                          {isMe ? " (You)" : ""}
+                      <Avatar name={label} size={40} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.memberName, { color: colors.text }]} numberOfLines={1}>
+                          {label}
+                          {isMe ? ` (${t("groups.you")})` : ""}
                         </Text>
-                        <Text style={styles.claimDate}>
-                          {member.msisdn || "Active Member"}
+                        <Text style={[styles.note, { color: colors.textMuted }]}>
+                          {member.msisdn || t("groups.activeMember")}
                         </Text>
                       </View>
-
-                      {isLeader && !isMe && (
-                        <Pressable
-                          style={styles.removeBtn}
-                          onPress={() => handleRemoveMember(member.user_id, member.name || member.msisdn || `Member ${index + 1}`)}
-                        >
-                          <Text style={styles.removeBtnText}>Remove</Text>
-                        </Pressable>
+                      {member.coverage_status && (
+                        <StatusPill
+                          label={
+                            member.coverage_status === "ACTIVE" ? t("groups.active")
+                            : member.coverage_status === "PAYMENT_DUE" ? t("groups.paymentDue")
+                            : member.coverage_status === "LAPSED" ? t("groups.lapsed")
+                            : member.coverage_status
+                          }
+                          tone={
+                            member.coverage_status === "ACTIVE" ? "success"
+                            : member.coverage_status === "PAYMENT_DUE" ? "warning"
+                            : member.coverage_status === "LAPSED" ? "danger"
+                            : "neutral"
+                          }
+                        />
                       )}
                     </View>
                   );
-                })}
-              </View>
-            )}
-          </View>
-        )}
+                  return isLeader && !isMe ? (
+                    <SwipeRow
+                      key={member.user_id || index}
+                      accessibilityLabel={label}
+                      trailing={[
+                        {
+                          key: "remove",
+                          label: t("groups.remove"),
+                          tone: "danger",
+                          icon: (c) => <HugeiconsIcon icon={Delete01Icon} size={18} color={c} />,
+                          onPress: () => setRemoveTarget({ id: member.user_id, label }),
+                        },
+                      ]}
+                    >
+                      {row}
+                    </SwipeRow>
+                  ) : (
+                    <View key={member.user_id || index}>{row}</View>
+                  );
+                })
+              )}
+            </>
+          )}
+        </ParallaxHeader>
 
-        <View style={styles.bottomSpace} />
-      </ScrollView>
-
-      {/* ================================================================== */}
-      {/* Add member modal                                                   */}
-      {/* ================================================================== */}
-
-      <Modal
-        visible={inviteModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setInviteModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          style={styles.modalOverlay}
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        <Pressable
+          onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel={t("groups.back")}
+          style={[
+            styles.backBtn,
+            { top: insets.top + 10, backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
         >
-          <Pressable
-            style={styles.modalBackdrop}
-            onPress={() => !addMemberMutation.isPending && setInviteModalVisible(false)}
-          />
+          <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
+        </Pressable>
 
-          <View style={styles.modalContent}>
-            <View style={styles.modalHandle} />
-
-            <View style={styles.modalHeader}>
-              <View style={styles.modalIcon}>
-                <HugeiconsIcon icon={UserGroupIcon} size={22} color="#173B8F" />
-              </View>
-
-              <View style={styles.modalHeaderText}>
-                <Text style={styles.modalTitle}>Add Member to Iddir</Text>
-                <Text style={styles.modalSubtitle}>
-                  Directly enroll a member into this insurance group.
-                </Text>
-              </View>
-            </View>
-
-            <PhoneInput
-              label="PHONE NUMBER"
+        <PopDialog
+          visible={inviteVisible}
+          onClose={() => !addMemberMutation.isPending && setInviteVisible(false)}
+          title={t("groups.enrollMember")}
+          message={t("groups.enrollSub")}
+          actions={[
+            { label: t("common.cancel"), onPress: () => setInviteVisible(false) },
+            { label: t("groups.enroll"), tone: "primary", onPress: handleAddMemberSubmit },
+          ]}
+        >
+          <View style={styles.dialogBody}>
+            <PhoneField
+              label={t("groups.phoneNumber")}
               value={invitePhone}
               onChangeText={setInvitePhone}
               autoFocus
             />
-
-            <Text style={styles.inputHint}>
-              The member will be instantly enrolled into this Iddir group.
-            </Text>
-
-            <View style={styles.modalActions}>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.modalCancelButton,
-                  pressed && styles.actionPressed,
-                ]}
-                onPress={() => setInviteModalVisible(false)}
-                disabled={addMemberMutation.isPending}
-              >
-                <Text style={styles.modalCancelText}>Cancel</Text>
-              </Pressable>
-
-              <Pressable
-                style={({ pressed }) => [
-                  styles.modalInviteButton,
-                  addMemberMutation.isPending && styles.modalInviteDisabled,
-                  pressed && !addMemberMutation.isPending && styles.actionPressed,
-                ]}
-                onPress={handleAddMemberSubmit}
-                disabled={addMemberMutation.isPending}
-              >
-                {addMemberMutation.isPending ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <>
-                    <HugeiconsIcon icon={Add01Icon} size={18} color="#FFFFFF" />
-                    <Text style={styles.modalInviteText}>Add Member</Text>
-                  </>
-                )}
-              </Pressable>
-            </View>
+            <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.enrollHint")}</Text>
           </View>
-        </KeyboardAvoidingView>
-      </Modal>
-    </View>
+        </PopDialog>
+
+        <PopDialog
+          visible={removeTarget !== null}
+          onClose={() => setRemoveTarget(null)}
+          title={t("groups.removeMember")}
+          message={
+            removeTarget ? t("groups.removeConfirmGroup", { name: removeTarget.label }) : undefined
+          }
+          actions={[
+            { label: t("common.cancel"), onPress: () => setRemoveTarget(null) },
+            {
+              label: t("groups.remove"),
+              tone: "danger",
+              onPress: () => removeTarget && removeMemberMutation.mutate(removeTarget.id),
+            },
+          ]}
+        />
+      </View>
+    </MorphSheet>
   );
 }
 
-/* ========================================================================== */
-/* Styles                                                                     */
-/* ========================================================================== */
-
 const styles = StyleSheet.create({
-  /* ------------------------------------------------------------------------ */
-  /* Screen                                                                   */
-  /* ------------------------------------------------------------------------ */
-
-  screen: {
-    flex: 1,
-    backgroundColor: "#FFFFFF",
-  },
-
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 14,
-    paddingBottom: 50,
-  },
-
-  /* ------------------------------------------------------------------------ */
-  /* Header                                                                   */
-  /* ------------------------------------------------------------------------ */
-
-  header: {
-    minHeight: 70,
-    paddingHorizontal: 20,
-    paddingVertical: 11,
-    backgroundColor: "#FFFFFF",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderBottomWidth: 1,
-    borderBottomColor: "#F1F5F9",
-  },
-
-  headerButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: "#F7F8FA",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  headerTitleWrap: {
-    flex: 1,
-    alignItems: "center",
-    paddingHorizontal: 12,
-  },
-
-  headerEyebrow: {
-    fontSize: 8,
-    fontWeight: "800",
-    letterSpacing: 1.1,
-    color: "#94A3B8",
-    marginBottom: 2,
-  },
-
-  headerTitle: {
-    maxWidth: 220,
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#111827",
-    textAlign: "center",
-  },
-
-  headerPlaceholder: {
-    width: 42,
-  },
-
-  /* ------------------------------------------------------------------------ */
-  /* Hero                                                                     */
-  /* ------------------------------------------------------------------------ */
-
-  heroCard: {
-    backgroundColor: "#F4F7FF",
-    borderRadius: 26,
-    padding: 17,
-    borderWidth: 1,
-    borderColor: "#E8EEFC",
-    marginBottom: 17,
-    overflow: "hidden",
-  },
-
-  heroTop: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-  },
-
-  heroIdentity: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingRight: 9,
-  },
-
-  heroIcon: {
-    width: 55,
-    height: 55,
-    borderRadius: 28,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 4,
-    borderColor: "#E7EEFF",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 11,
-  },
-
-  heroNameWrap: {
-    flex: 1,
-  },
-
-  heroName: {
-    fontSize: 18,
-    lineHeight: 22,
-    fontWeight: "800",
-    color: "#111827",
-  },
-
-  heroDescription: {
-    fontSize: 10,
-    lineHeight: 15,
-    color: "#64748B",
-    marginTop: 4,
-  },
-
-  statusBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 7,
-    paddingVertical: 5,
-    marginTop: 2,
-  },
-
-  statusBadgeText: {
-    fontSize: 9,
-    fontWeight: "800",
-    marginLeft: 4,
-  },
-
-  /* ------------------------------------------------------------------------ */
-  /* Benefit                                                                  */
-  /* ------------------------------------------------------------------------ */
-
-  benefitHero: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 19,
-    paddingHorizontal: 15,
-    paddingVertical: 14,
-    marginTop: 15,
-    marginBottom: 12,
-  },
-
-  benefitHeroTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-
-  benefitHeroLabel: {
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-    color: "#94A3B8",
-  },
-
-  benefitHeroIcon: {
-    width: 29,
-    height: 29,
-    borderRadius: 10,
-    backgroundColor: "#EEF4FF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  benefitHeroAmount: {
-    fontSize: 27,
-    lineHeight: 32,
-    fontWeight: "800",
-    color: "#111827",
-    marginTop: 5,
-    letterSpacing: -0.6,
-  },
-
-  benefitHeroSubtext: {
-    fontSize: 10,
-    color: "#94A3B8",
-    marginTop: 3,
-  },
-
-  /* ------------------------------------------------------------------------ */
-  /* Stats                                                                    */
-  /* ------------------------------------------------------------------------ */
-
-  statsGrid: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.72)",
-    borderRadius: 17,
-    paddingVertical: 11,
-    marginBottom: 13,
-  },
-
-  statItem: {
-    flex: 1,
-    alignItems: "center",
-    minWidth: 0,
-  },
-
-  statIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 4,
-  },
-
-  blueStatIcon: {
-    backgroundColor: "#EAF1FF",
-  },
-
-  goldStatIcon: {
-    backgroundColor: "#FFF4DE",
-  },
-
-  greenStatIcon: {
-    backgroundColor: "#E8F8F0",
-  },
-
-  statLabel: {
-    fontSize: 8,
-    color: "#94A3B8",
-    marginBottom: 2,
-  },
-
-  statValue: {
-    maxWidth: 88,
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#1E293B",
-    textAlign: "center",
-  },
-
-  heroHeader: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    zIndex: 1,
-  },
-
-  heroMetricsGrid: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 12,
-    marginTop: 12,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    justifyContent: "space-between",
-  },
-
-  heroMetricItem: {
-    flex: 1,
-    alignItems: "center",
-  },
-
-  heroMetricLabel: {
-    fontSize: 8,
-    fontWeight: "800",
-    letterSpacing: 0.5,
-    color: "#64748B",
-    marginBottom: 2,
-  },
-
-  heroMetricValue: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#0F172A",
-  },
-
-  heroMetricDivider: {
-    width: 1,
-    height: 24,
-    backgroundColor: "#E2E8F0",
-  },
-
-  /* ------------------------------------------------------------------------ */
-  /* Actions                                                                  */
-  /* ------------------------------------------------------------------------ */
-
-  actionsRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-
-  primaryAction: {
-    flex: 1,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: "#173B8F",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
-  },
-
-  secondaryAction: {
-    flex: 1,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#D9E2F2",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
-  },
-
-  primaryActionText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-
-  secondaryActionText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#173B8F",
-  },
-
-  actionPressed: {
-    opacity: 0.78,
-    transform: [{ scale: 0.985 }],
-  },
-
-  actionDisabled: {
-    opacity: 0.65,
-  },
-
-  /* ------------------------------------------------------------------------ */
-  /* Tabs                                                                     */
-  /* ------------------------------------------------------------------------ */
-
-  tabsWrapper: {
-    flexDirection: "row",
-    backgroundColor: "#F1F5F9",
-    borderRadius: 15,
-    padding: 4,
-    marginBottom: 20,
-  },
-
-  tab: {
-    flex: 1,
-    minHeight: 42,
-    borderRadius: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 5,
-  },
-
-  tabActive: {
-    backgroundColor: "#FFFFFF",
-    ...shadow.sm,
-  },
-
-  tabText: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: "#64748B",
-  },
-
-  tabTextActive: {
-    color: "#173B8F",
-    fontWeight: "700",
-  },
-
-  tabCount: {
-    minWidth: 19,
-    height: 19,
-    borderRadius: 10,
-    paddingHorizontal: 5,
-    backgroundColor: "#E2E8F0",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  tabCountActive: {
-    backgroundColor: "#EAF1FF",
-  },
-
-  tabCountText: {
-    fontSize: 8,
-    fontWeight: "800",
-    color: "#64748B",
-  },
-
-  tabCountTextActive: {
-    color: "#173B8F",
-  },
-
-  /* ------------------------------------------------------------------------ */
-  /* Content                                                                  */
-  /* ------------------------------------------------------------------------ */
-
-  contentSection: {
-    gap: 0,
-  },
-
-  sectionBlock: {
-    marginBottom: 19,
-  },
-
-  sectionHeading: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 10,
-  },
-
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: "800",
-    color: "#1E293B",
-  },
-
-  sectionSubtitle: {
-    fontSize: 10,
-    color: "#94A3B8",
-    marginTop: 3,
-  },
-
-  sectionHeadingIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
-    backgroundColor: "#EEF4FF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  greenSectionIcon: {
-    backgroundColor: "#ECFDF5",
-  },
-
-  /* ------------------------------------------------------------------------ */
-  /* Coverage                                                                */
-  /* ------------------------------------------------------------------------ */
-
-  coverageCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 19,
-    borderWidth: 1,
-    borderColor: "#E8EDF3",
-    padding: 14,
-    marginBottom: 21,
-  },
-
-  coverageStatusIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 17,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 12,
-  },
-
-  coverageCopy: {
-    flex: 1,
-  },
-
-  coverageTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: "#1E293B",
-  },
-
-  coverageDescription: {
-    fontSize: 10,
-    lineHeight: 15,
-    color: "#64748B",
-    marginTop: 3,
-  },
-
-  /* ------------------------------------------------------------------------ */
-  /* Rules                                                                    */
-  /* ------------------------------------------------------------------------ */
-
-  rulesCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 19,
-    borderWidth: 1,
-    borderColor: "#E8EDF3",
-    paddingHorizontal: 15,
-    overflow: "hidden",
-  },
-
-  ruleRow: {
-    minHeight: 65,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 10,
-  },
-
-  ruleLabelWrap: {
-    flex: 1,
-    paddingRight: 12,
-  },
-
-  ruleLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#334155",
-  },
-
-  ruleDescription: {
-    fontSize: 9,
-    color: "#94A3B8",
-    marginTop: 3,
-  },
-
-  ruleValue: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#111827",
-    textAlign: "right",
-  },
-
-  benefitRuleValue: {
-    color: "#047857",
-  },
-
-  ruleDivider: {
-    height: 1,
-    backgroundColor: "#F1F5F9",
-  },
-
-  requirementBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-
-  requirementText: {
-    fontSize: 9,
-    fontWeight: "700",
-    color: "#047857",
-  },
-
-  /* ------------------------------------------------------------------------ */
-  /* Claims                                                                   */
-  /* ------------------------------------------------------------------------ */
-
-  claimsCountBadge: {
-    minWidth: 29,
-    height: 29,
-    borderRadius: 10,
-    backgroundColor: "#EEF4FF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  claimsCountText: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: "#173B8F",
-  },
-
-  claimLoadingCard: {
-    minHeight: 150,
-    backgroundColor: "#F8FAFC",
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  claimLoadingText: {
-    fontSize: 11,
-    color: "#94A3B8",
-    marginTop: 9,
-  },
-
-  claimsCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#E8EDF3",
-    paddingHorizontal: 14,
-    overflow: "hidden",
-  },
-
-  claimRow: {
-    minHeight: 82,
-    flexDirection: "row",
-    alignItems: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: "#F1F5F9",
-  },
-
-  claimRowLast: {
-    borderBottomWidth: 0,
-  },
-
-  claimIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 11,
-  },
-
-  claimMain: {
-    flex: 1,
-    minWidth: 0,
-  },
-
-  claimTitle: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#1E293B",
-  },
-
-  claimDate: {
-    fontSize: 9,
-    color: "#94A3B8",
-    marginTop: 4,
-  },
-
-  claimSettled: {
-    fontSize: 9,
-    fontWeight: "700",
-    color: "#059669",
-    marginTop: 4,
-  },
-
-  claimRight: {
-    alignItems: "flex-end",
-    marginLeft: 8,
-  },
-
-  claimStatusBadge: {
-    borderRadius: 8,
-    paddingHorizontal: 7,
-    paddingVertical: 5,
-  },
-
-  claimStatusText: {
-    fontSize: 8,
-    fontWeight: "800",
-  },
-
-  claimArrow: {
-    marginTop: 7,
-  },
-
-  /* ------------------------------------------------------------------------ */
-  /* Empty state                                                              */
-  /* ------------------------------------------------------------------------ */
-
-  emptyCard: {
-    backgroundColor: "#F8FAFC",
-    borderRadius: 21,
-    borderWidth: 1,
-    borderColor: "#E8EDF3",
-    alignItems: "center",
-    paddingHorizontal: 25,
-    paddingVertical: 29,
-  },
-
-  emptyIcon: {
-    width: 57,
-    height: 57,
-    borderRadius: 19,
-    backgroundColor: "#EAF1FF",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 13,
-  },
-
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#1E293B",
-  },
-
-  emptyDescription: {
-    maxWidth: 270,
-    fontSize: 10,
-    lineHeight: 16,
-    color: "#64748B",
-    textAlign: "center",
-    marginTop: 5,
-  },
-
-  emptyAction: {
-    height: 42,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    backgroundColor: "#173B8F",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    marginTop: 17,
-  },
-
-  emptyActionText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-
-  /* ------------------------------------------------------------------------ */
-  /* File claim screen                                                        */
-  /* ------------------------------------------------------------------------ */
-
-  claimFormContent: {
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 50,
-  },
-
-  claimIntro: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#F4F7FF",
-    borderRadius: 21,
-    padding: 15,
-    marginBottom: 17,
-    borderWidth: 1,
-    borderColor: "#E8EEFC",
-  },
-
-  claimIntroIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 11,
-  },
-
-  claimIntroText: {
-    flex: 1,
-  },
-
-  claimIntroTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: "#1E293B",
-  },
-
-  claimIntroDescription: {
-    fontSize: 10,
-    lineHeight: 15,
-    color: "#64748B",
-    marginTop: 3,
-  },
-
-  formCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 21,
-    borderWidth: 1,
-    borderColor: "#E8EDF3",
-    padding: 16,
-    ...shadow.sm,
-  },
-
-  agentCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    padding: 12,
-    marginTop: 10,
-    marginBottom: 14,
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 5,
-    elevation: 2,
-  },
-
-  agentCardHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 10,
-  },
-
-  agentBadgeContainer: {
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1,
-    borderColor: "#DBEAFE",
-  },
-
-  agentBadgeText: {
-    fontSize: 8,
-    fontWeight: "800",
-    letterSpacing: 0.7,
-    color: "#173B8F",
-  },
-
-  agentSubHeader: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#64748B",
-  },
-
-  agentCompactMetricsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#F8FAFC",
-    borderRadius: 12,
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: "#F1F5F9",
-    justifyContent: "space-between",
-  },
-
-  agentCompactMetric: {
-    flex: 1,
-    alignItems: "center",
-  },
-
-  agentMetricLabel: {
-    fontSize: 8,
-    fontWeight: "800",
-    letterSpacing: 0.5,
-    color: "#64748B",
-    marginBottom: 2,
-  },
-
-  agentMetricValue: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#0F172A",
-  },
-
-  agentMetricDivider: {
-    width: 1,
-    height: 20,
-    backgroundColor: "#E2E8F0",
-  },
-
-  agentActionRow: {
-    flexDirection: "row",
-    gap: 8,
-    marginTop: 10,
-  },
-
-  agentPrimaryAction: {
-    flex: 1,
-    height: 40,
-    borderRadius: 10,
-    backgroundColor: "#173B8F",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-  },
-
-  agentPrimaryActionText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-
-  agentSecondaryAction: {
-    flex: 1,
-    height: 40,
-    borderRadius: 10,
-    backgroundColor: "#F1F5F9",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-  },
-
-  agentSecondaryActionText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#173B8F",
-  },
-
-  addMemberHeaderBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#173B8F",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    gap: 4,
-  },
-
-  addMemberHeaderBtnText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-
-  removeBtn: {
-    backgroundColor: "#FEF2F2",
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: "#FECACA",
-  },
-
-  removeBtnText: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "#DC2626",
-  },
-
-  modalOverlay: {
-    flex: 1,
-    justifyContent: "flex-end",
-  },
-
-  modalBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(15, 23, 42, 0.4)",
-  },
-
-  modalContent: {
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    paddingBottom: Platform.OS === "ios" ? 40 : 24,
-  },
-
-  modalHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: "#E2E8F0",
-    alignSelf: "center",
-    marginBottom: 16,
-  },
-
-  modalHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    marginBottom: 16,
-  },
-
-  modalIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: "#EFF6FF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  modalHeaderText: {
-    flex: 1,
-  },
-
-  modalTitle: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#0F172A",
-  },
-
-  modalSubtitle: {
-    fontSize: 11,
-    color: "#64748B",
-    marginTop: 2,
-  },
-
-  inputHint: {
-    fontSize: 10,
-    color: "#94A3B8",
-    marginTop: 4,
-    marginBottom: 16,
-  },
-
-  modalActions: {
-    flexDirection: "row",
-    gap: 10,
-  },
-
-  modalCancelButton: {
-    flex: 1,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: "#F1F5F9",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  modalCancelText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#64748B",
-  },
-
-  modalInviteButton: {
-    flex: 1,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: "#173B8F",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-  },
-
-  modalInviteDisabled: {
-    opacity: 0.6,
-  },
-
-  modalInviteText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-
-  /* ------------------------------------------------------------------------ */
-  /* Bottom                                                                    */
-  /* ------------------------------------------------------------------------ */
-
-  bottomSpace: {
-    height: 20,
-  },
+  root: { flex: 1 },
+  headPad: { paddingHorizontal: 20 },
+  heroArt: { flex: 1, alignItems: "center", justifyContent: "center" },
+  content: { paddingHorizontal: 20, paddingBottom: TAB_BAR_CLEARANCE + 60, gap: 12 },
+  backBtn: {
+    position: "absolute", left: 16, width: 44, height: 44, borderRadius: 22,
+    borderWidth: 1, alignItems: "center", justifyContent: "center", zIndex: 5,
+  },
+  balanceRow: { flexDirection: "row", alignItems: "flex-start", gap: 14 },
+  label: { fontSize: 12, fontWeight: "700" },
+  balance: { fontSize: 27, fontWeight: "800", letterSpacing: -0.5, marginTop: 3 },
+  note: { fontSize: 12.5, lineHeight: 17 },
+  center: { textAlign: "center" },
+  divider: { height: 1, marginVertical: 14 },
+  metricsRow: { flexDirection: "row", gap: 10 },
+  metric: { flex: 1, alignItems: "center", gap: 4 },
+  metricValue: { fontSize: 13.5, fontWeight: "800" },
+  actionsRow: { flexDirection: "row", gap: 10, marginTop: 14 },
+  primaryBtn: {
+    flex: 1, minHeight: 48, borderRadius: 14, flexDirection: "row",
+    alignItems: "center", justifyContent: "center", gap: 7,
+  },
+  primaryText: { fontSize: 13, fontWeight: "800" },
+  secondaryBtn: {
+    flex: 1, minHeight: 48, borderRadius: 14, borderWidth: 1, flexDirection: "row",
+    alignItems: "center", justifyContent: "center", gap: 7,
+  },
+  secondaryText: { fontSize: 13, fontWeight: "800" },
+  copyWrap: { gap: 8, marginTop: 14 },
+  hubTitle: { fontSize: 12, fontWeight: "800", letterSpacing: 0.8 },
+  pillRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },
+  rowValue: { fontSize: 14, fontWeight: "800" },
+  claimRight: { alignItems: "flex-end", gap: 5 },
+  skeletons: { gap: 10 },
+  memberRow: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 10,
+  },
+  memberName: { fontSize: 15, fontWeight: "800" },
+  claimIntro: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
+  iconWrap: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" },
+  cardTitle: { fontSize: 16, fontWeight: "800", marginBottom: 3 },
+  sheetContent: { paddingHorizontal: 20, paddingBottom: 36, gap: 14 },
+  sheetTitle: { fontSize: 21, fontWeight: "800", letterSpacing: -0.3 },
+  summaryRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 8, gap: 16 },
+  summaryLabel: { fontSize: 13.5 },
+  summaryValue: { fontSize: 14, fontWeight: "800" },
+  ctaWrap: { alignItems: "center" },
+  dialogBody: { gap: 10 },
 });

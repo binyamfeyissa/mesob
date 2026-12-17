@@ -1,150 +1,135 @@
-import React, { useState } from "react";
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl } from "react-native";
+/**
+ * Loan history — Kinetik redesign. Same query as before: GET /loans.
+ * SegmentBar filter (all / active / past); every status is shown —
+ * the old screen silently hid DECLINED / DEFAULTED loans.
+ */
+import React, { useMemo, useState } from "react";
+import { RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@mesob/api/client";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft01Icon, Briefcase02Icon } from "@hugeicons/core-free-icons";
-import { colors, spacing, radius, typography, shadow } from "../../../../../src/theme/tokens";
+import { Briefcase02Icon, HistoryIcon } from "@hugeicons/core-free-icons";
+import { useKinetikTheme } from "../../../../../src/lib/kinetik/tokens/theme";
+import { SegmentBar } from "../../../../../src/components/kinetik/segment-bar";
+import { SwipeRow } from "../../../../../src/components/kinetik/swipe-row";
+import { EmptyState } from "../../../../../src/components/kinetik/empty-state";
+import { NoticeBar } from "../../../../../src/components/kinetik/notice-bar";
+import { Header, MesobRow, Screen, StatusPill } from "../../../../../src/components/mesob";
+import { useT } from "../../../../../src/i18n";
+import {
+  Gap, LoanSkeleton, etb, fmtDate, isActiveLoan, purposeLabel, statusLabel,
+  statusTone, type Loan,
+} from "./shared";
 
-interface Loan {
-  loan_id: string;
-  status: string;
-  principal_minor: number;
-  outstanding_minor: number;
-  due_date: string;
-  purpose: string;
-}
+type Filter = "all" | "active" | "past";
 
-export function LoanHistory({ onBack, onSelectLoan }: { onBack: () => void, onSelectLoan: (id: string) => void }) {
-  const [isRefreshing, setIsRefreshing] = useState(false);
+export function LoanHistory({
+  onBack, onSelectLoan,
+}: {
+  onBack: () => void;
+  onSelectLoan: (id: string) => void;
+}) {
+  const t = useT();
+  const { colors } = useKinetikTheme();
+  const [refreshing, setRefreshing] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
 
-  const { data: loansData, isLoading, refetch } = useQuery({ 
-    queryKey: ["loans"], 
-    queryFn: () => apiFetch<{ data: Loan[] }>("/loans") 
+  const loansQuery = useQuery({
+    queryKey: ["loans"],
+    queryFn: () => apiFetch<{ data: Loan[] }>("/loans"),
   });
+  const loans = useMemo(() => loansQuery.data?.data ?? [], [loansQuery.data]);
+  const shown = loans.filter((l) =>
+    filter === "all" ? true : filter === "active" ? isActiveLoan(l) : !isActiveLoan(l),
+  );
 
-  const loans = loansData?.data ?? [];
-  const activeLoans = loans.filter(l => l.status === "ACTIVE" || l.status === "OVERDUE");
-  const pastLoans = loans.filter(l => l.status === "REPAID" || l.status === "PAID" || l.status === "CLOSED");
-
-  const onRefresh = async () => {
-    setIsRefreshing(true);
+  const refresh = async () => {
+    setRefreshing(true);
     try {
-      await refetch();
+      await loansQuery.refetch();
     } finally {
-      setIsRefreshing(false);
+      setRefreshing(false);
     }
   };
 
-  if (isLoading && !isRefreshing) {
-    return (
-      <View style={[styles.container, { justifyContent: "center", alignItems: "center" }]}>
-        <ActivityIndicator size="large" color={colors.primary} />
-      </View>
-    );
-  }
-
-  const renderLoanItem = (item: Loan) => (
-    <TouchableOpacity 
-      key={item.loan_id} 
-      style={[styles.loanCard, shadow.sm]} 
-      onPress={() => onSelectLoan(item.loan_id)}
-    >
-      <View style={styles.loanIconBg}>
-        <HugeiconsIcon icon={Briefcase02Icon} size={24} color={colors.primary} />
-      </View>
-      <View style={styles.loanInfo}>
-        <Text style={styles.loanPurpose}>{item.purpose || "Personal Loan"}</Text>
-        <Text style={styles.loanAmount}>ETB {(item.principal_minor / 100).toLocaleString()}</Text>
-      </View>
-      <View style={styles.loanRight}>
-        <View style={[styles.badge, item.status === "ACTIVE" || item.status === "OVERDUE" ? styles.badgeActive : styles.badgeInactive]}>
-          <Text style={[styles.badgeText, item.status === "ACTIVE" || item.status === "OVERDUE" ? { color: colors.success } : { color: colors.textSecondary }]}>
-            {item.status}
-          </Text>
-        </View>
-        <Text style={styles.loanDate}>{item.due_date ? item.due_date.substring(0, 10) : "—"}</Text>
-      </View>
-    </TouchableOpacity>
-  );
-
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-          <HugeiconsIcon icon={ArrowLeft01Icon} size={24} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>My Loans</Text>
-        <View style={{ width: 40 }} />
-      </View>
+    <Screen
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.azure} />
+      }
+    >
+      <Header title={t("loans.myLoans")} onBack={onBack} />
 
-      <ScrollView 
-        contentContainerStyle={styles.content}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={onRefresh}
-            tintColor={colors.primary}
+      {loansQuery.isLoading ? (
+        <LoanSkeleton label={t("loans.loading")} />
+      ) : loansQuery.isError ? (
+        <NoticeBar
+          messages={[{
+            text: t("loans.loansUnavailable"),
+            action: { label: t("loans.retry"), onPress: () => loansQuery.refetch() },
+          }]}
+        />
+      ) : loans.length === 0 ? (
+        <EmptyState
+          title={t("loans.noLoans")}
+          description={t("loans.noLoansText")}
+          icon={<HugeiconsIcon icon={HistoryIcon} size={26} color={colors.azure} strokeWidth={1.7} />}
+        />
+      ) : (
+        <>
+          <SegmentBar
+            options={[
+              { value: "all", label: t("loans.allLoans") },
+              { value: "active", label: t("loans.activeLoans") },
+              { value: "past", label: t("loans.pastLoans") },
+            ]}
+            value={filter}
+            onChange={setFilter}
+            label={t("loans.myLoans")}
           />
-        }
-      >
-        {activeLoans.length > 0 && (
-          <>
-            <Text style={styles.sectionTitle}>Active Loans</Text>
-            {activeLoans.map(renderLoanItem)}
-          </>
-        )}
-
-        {pastLoans.length > 0 && (
-          <>
-            <Text style={[styles.sectionTitle, activeLoans.length > 0 && { marginTop: 24 }]}>Past Loans</Text>
-            {pastLoans.map(renderLoanItem)}
-          </>
-        )}
-
-        {loans.length === 0 && (
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyText}>You haven't taken any loans yet.</Text>
-          </View>
-        )}
-      </ScrollView>
-    </View>
+          <Gap h={16} />
+          {shown.length === 0 ? (
+            <EmptyState title={t("loans.noLoans")} description={t("loans.noLoansText")} />
+          ) : (
+            <View style={{ gap: 10 }}>
+              {shown.map((loan) => (
+                <SwipeRow
+                  key={loan.loan_id}
+                  accessibilityLabel={`${purposeLabel(t, loan.purpose)} ${etb(loan.principal_minor)}`}
+                  trailing={[{
+                    key: "details",
+                    label: t("loans.details"),
+                    tone: "azure",
+                    onPress: () => onSelectLoan(loan.loan_id),
+                  }]}
+                >
+                  <MesobRow
+                    icon={Briefcase02Icon}
+                    title={purposeLabel(t, loan.purpose)}
+                    subtitle={`${etb(loan.principal_minor)} · ${t("loans.dueOn", { date: fmtDate(loan.due_date) })}`}
+                    onPress={() => onSelectLoan(loan.loan_id)}
+                    trailing={
+                      <View style={styles.trailing}>
+                        <StatusPill label={statusLabel(t, loan.status)} tone={statusTone(loan.status)} />
+                        {isActiveLoan(loan) ? (
+                          <Text style={[styles.outstanding, { color: colors.textMuted }]}>
+                            {etb(loan.outstanding_minor)}
+                          </Text>
+                        ) : null}
+                      </View>
+                    }
+                  />
+                </SwipeRow>
+              ))}
+            </View>
+          )}
+        </>
+      )}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.surface },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 16 },
-  backBtn: { width: 40, height: 40, justifyContent: "center" },
-  headerTitle: { ...typography.bodyBold, fontSize: 18 },
-  content: { padding: 16, paddingBottom: 100 },
-  sectionTitle: { ...typography.subheading, marginBottom: 12 },
-  loanCard: { 
-    flexDirection: "row", 
-    backgroundColor: "#FFF", 
-    padding: 16, 
-    borderRadius: radius.lg, 
-    marginBottom: 12,
-    alignItems: "center"
-  },
-  loanIconBg: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: colors.primaryLight,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 12,
-  },
-  loanInfo: { flex: 1 },
-  loanPurpose: { fontSize: 16, fontWeight: "600", color: colors.textPrimary, marginBottom: 4 },
-  loanAmount: { fontSize: 14, color: colors.textSecondary },
-  loanRight: { alignItems: "flex-end" },
-  badge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.sm, marginBottom: 6 },
-  badgeActive: { backgroundColor: colors.successLight },
-  badgeInactive: { backgroundColor: "#F3F4F6" },
-  badgeText: { fontSize: 11, fontWeight: "700" },
-  loanDate: { fontSize: 12, color: colors.textTertiary },
-  emptyState: { alignItems: "center", padding: 32 },
-  emptyText: { color: colors.textSecondary, fontSize: 15 },
+  trailing: { alignItems: "flex-end", gap: 5 },
+  outstanding: { fontSize: 12.5, fontWeight: "700" },
 });

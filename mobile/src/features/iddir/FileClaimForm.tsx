@@ -1,36 +1,39 @@
-import React, { useState } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  ActivityIndicator,
-  Alert,
-} from "react-native";
-import { apiFetch } from "../../api/client";
+/**
+ * File an Iddir claim — Kinetik Phase 2.
+ * ChoiceCards type, GrowArea description, StatusButton + confetti on
+ * real success. Payload unchanged: {type, description, evidence_ref}.
+ * NOTE: evidence attach is the pre-existing placeholder (sets
+ * "uploaded_file_ref"); there is no upload endpoint wired here.
+ */
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { CheckmarkCircle02Icon, Camera01Icon } from "@hugeicons/core-free-icons";
-import { colors, spacing, radius, shadow } from "../../theme/tokens";
+import { Camera01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
+import { apiFetch } from "../../api/client";
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { ChoiceCards } from "../../components/kinetik/choice-cards";
+import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
+import { GrowArea } from "../../components/kinetik/grow-area";
+import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
+import { useToast } from "../../components/mesob";
+import { useT } from "../../i18n";
 
 interface FileClaimFormProps {
   groupId: string;
   onFiled: (claimId: string) => void;
 }
 
-const CLAIM_TYPES = [
-  { id: "MEDICAL", label: "Medical" },
-  { id: "FUNERAL", label: "Funeral" },
-  { id: "ACCIDENT", label: "Accident" },
-  { id: "OTHER", label: "Other" },
-];
-
 export function FileClaimForm({ groupId, onFiled }: FileClaimFormProps) {
+  const t = useT();
+  const toast = useToast();
+  const { colors } = useKinetikTheme();
   const [type, setType] = useState("MEDICAL");
   const [description, setDescription] = useState("");
   const [evidenceRef, setEvidenceRef] = useState("");
   const [loading, setLoading] = useState(false);
   const [isUploaded, setIsUploaded] = useState(false);
+  const [status, setStatus] = useState<ButtonStatus>("idle");
+  const [burst, setBurst] = useState(0);
 
   const handleUploadDummy = () => {
     setIsUploaded(true);
@@ -39,10 +42,15 @@ export function FileClaimForm({ groupId, onFiled }: FileClaimFormProps) {
 
   const handleFile = async () => {
     if (!type || !description.trim()) {
-      Alert.alert("Validation", "Please describe the claim event.");
+      toast.show({
+        title: t("groups.validation"),
+        description: t("groups.claimDescRequired"),
+        tone: "warning",
+      });
       return;
     }
     setLoading(true);
+    setStatus("loading");
     try {
       const res = await apiFetch<{ data: { claim_id: string; status: string } }>(
         `/iddir/groups/${groupId}/claims`,
@@ -51,201 +59,105 @@ export function FileClaimForm({ groupId, onFiled }: FileClaimFormProps) {
           body: JSON.stringify({ type, description, evidence_ref: evidenceRef }),
         }
       );
+      setStatus("success");
+      setBurst((b) => b + 1);
       onFiled(res.data.claim_id);
     } catch (e: any) {
-      Alert.alert("Failed", e.message || "Something went wrong.");
+      setStatus("error");
+      toast.show({
+        title: t("groups.failed"),
+        description: e?.message || t("groups.claimFailedText"),
+        tone: "danger",
+      });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Claim Details</Text>
-      <Text style={styles.subtitle}>Provide information about your claim request.</Text>
+    <ConfettiBurst trigger={burst || undefined}>
+      <View style={styles.wrap}>
+        <Text style={[styles.title, { color: colors.text }]}>{t("groups.claimDetails")}</Text>
+        <Text style={[styles.sub, { color: colors.textMuted }]}>{t("groups.claimDetailsSub")}</Text>
 
-      <View style={styles.field}>
-        <Text style={styles.label}>Claim Type</Text>
-        <View style={styles.typeRow}>
-          {CLAIM_TYPES.map((t) => {
-            const isActive = type === t.id;
-            return (
-              <TouchableOpacity
-                key={t.id}
-                style={[styles.typeBtn, isActive && styles.typeBtnActive]}
-                onPress={() => setType(t.id)}
-              >
-                <Text style={[styles.typeText, isActive && styles.typeTextActive]}>
-                  {t.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </View>
+        <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.claimType")}</Text>
+        <ChoiceCards
+          accessibilityLabel={t("groups.claimType")}
+          value={type}
+          onValueChange={setType}
+          options={[
+            { value: "MEDICAL", title: t("groups.medical") },
+            { value: "FUNERAL", title: t("groups.funeral") },
+            { value: "ACCIDENT", title: t("groups.accident") },
+            { value: "OTHER", title: t("groups.other") },
+          ]}
+        />
 
-      <View style={styles.field}>
-        <Text style={styles.label}>Description</Text>
-        <TextInput
-          style={[styles.input, styles.textArea]}
+        <GrowArea
+          label={t("groups.description")}
           value={description}
           onChangeText={setDescription}
-          placeholder="Describe the incident or reason..."
-          placeholderTextColor={colors.textTertiary}
-          multiline
-          numberOfLines={4}
+          placeholder={t("groups.claimDescPh")}
+          minLines={4}
         />
-      </View>
 
-      <View style={styles.field}>
-        <Text style={styles.label}>Supporting Document / Evidence</Text>
+        <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.evidence")}</Text>
         {isUploaded ? (
-          <View style={styles.uploadedBox}>
-            <HugeiconsIcon icon={CheckmarkCircle02Icon} size={24} color={colors.success} />
-            <Text style={styles.uploadedText}>Document attached</Text>
-            <TouchableOpacity onPress={() => { setIsUploaded(false); setEvidenceRef(""); }}>
-              <Text style={styles.removeText}>Remove</Text>
-            </TouchableOpacity>
+          <View style={[styles.uploaded, { backgroundColor: colors.surfaceSunken, borderColor: colors.border }]}>
+            <HugeiconsIcon icon={CheckmarkCircle02Icon} size={22} color={colors.success} strokeWidth={1.8} />
+            <Text style={[styles.uploadedText, { color: colors.text }]}>{t("groups.documentAttached")}</Text>
+            <Pressable
+              onPress={() => {
+                setIsUploaded(false);
+                setEvidenceRef("");
+              }}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.removeText, { color: colors.danger }]}>{t("groups.remove")}</Text>
+            </Pressable>
           </View>
         ) : (
-          <TouchableOpacity style={styles.uploadBtn} onPress={handleUploadDummy}>
-            <HugeiconsIcon icon={Camera01Icon} size={24} color={colors.textSecondary} />
-            <Text style={styles.uploadBtnText}>Tap to attach photo or file</Text>
-          </TouchableOpacity>
+          <Pressable
+            onPress={handleUploadDummy}
+            accessibilityRole="button"
+            style={[styles.uploadBtn, { borderColor: colors.borderStrong, backgroundColor: colors.surface }]}
+          >
+            <HugeiconsIcon icon={Camera01Icon} size={22} color={colors.textMuted} strokeWidth={1.7} />
+            <Text style={[styles.uploadText, { color: colors.textMuted }]}>{t("groups.attach")}</Text>
+          </Pressable>
         )}
-      </View>
 
-      <TouchableOpacity
-        style={[styles.submitBtn, loading && styles.disabled]}
-        onPress={handleFile}
-        disabled={loading}
-      >
-        {loading ? (
-          <ActivityIndicator color="#FFF" />
-        ) : (
-          <Text style={styles.submitBtnText}>Submit Claim</Text>
-        )}
-      </TouchableOpacity>
-    </View>
+        <View style={styles.ctaWrap}>
+          <StatusButton
+            status={status}
+            disabled={loading}
+            successLabel={t("groups.claimFiled")}
+            errorLabel={t("groups.retry")}
+            onPress={handleFile}
+          >
+            {t("groups.submitClaim")}
+          </StatusButton>
+        </View>
+      </View>
+    </ConfettiBurst>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: spacing.md,
+  wrap: { gap: 14 },
+  title: { fontSize: 20, fontWeight: "800", letterSpacing: -0.3 },
+  sub: { fontSize: 13.5, lineHeight: 19 },
+  label: { fontSize: 13, fontWeight: "700" },
+  uploaded: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    borderWidth: 1, borderRadius: 16, padding: 14,
   },
-  title: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: colors.textPrimary,
-    marginBottom: 4,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    marginBottom: spacing.xl,
-  },
-  field: {
-    marginBottom: spacing.lg,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    marginBottom: 8,
-  },
-  typeRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  typeBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: radius.pill,
-    backgroundColor: "#F1F5F9",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-  },
-  typeBtnActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  typeText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: colors.textSecondary,
-  },
-  typeTextActive: {
-    color: "#FFF",
-  },
-  input: {
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 12,
-    fontSize: 15,
-    color: colors.textPrimary,
-  },
-  textArea: {
-    height: 100,
-    textAlignVertical: "top",
-  },
+  uploadedText: { flex: 1, fontSize: 14.5, fontWeight: "700" },
+  removeText: { fontSize: 13.5, fontWeight: "800" },
   uploadBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    borderStyle: "dashed",
-    borderRadius: radius.md,
-    paddingVertical: 24,
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10,
+    borderWidth: 1, borderStyle: "dashed", borderRadius: 16, paddingVertical: 22,
   },
-  uploadBtnText: {
-    fontSize: 14,
-    fontWeight: "500",
-    color: colors.textSecondary,
-  },
-  uploadedBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#F0FDF4",
-    borderWidth: 1,
-    borderColor: "#BBF7D0",
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: 12,
-  },
-  uploadedText: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: "600",
-    color: colors.success,
-  },
-  removeText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: colors.error,
-  },
-  submitBtn: {
-    backgroundColor: colors.error, // Red for claims
-    borderRadius: radius.md,
-    height: 56,
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: spacing.md,
-    ...shadow.sm,
-  },
-  disabled: {
-    opacity: 0.6,
-  },
-  submitBtnText: {
-    color: "#FFF",
-    fontSize: 16,
-    fontWeight: "700",
-  },
+  uploadText: { fontSize: 13.5, fontWeight: "600" },
+  ctaWrap: { alignItems: "center", marginTop: 4 },
 });

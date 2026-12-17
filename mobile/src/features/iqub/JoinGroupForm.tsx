@@ -1,9 +1,13 @@
+/** Join Iqub by group id + join code — Kinetik Phase 2. Logic unchanged. */
 import { useState } from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from "react-native";
-import { apiFetch } from "../../api/client";
-import { colors, spacing, radius, shadow } from "../../theme/tokens";
-
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
+import { apiFetch } from "../../api/client";
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
+import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
+import { Card, TAB_BAR_CLEARANCE, useToast } from "../../components/mesob";
+import { useT } from "../../i18n";
 
 interface JoinGroupFormProps {
   groupId?: string;
@@ -11,13 +15,18 @@ interface JoinGroupFormProps {
 }
 
 export function JoinGroupForm({ groupId: initialGroupId = "", onJoined }: JoinGroupFormProps) {
+  const t = useT();
+  const toast = useToast();
+  const { colors } = useKinetikTheme();
   const queryClient = useQueryClient();
   const [groupId, setGroupId] = useState(initialGroupId);
   const [joinCode, setJoinCode] = useState("");
   const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState<ButtonStatus>("idle");
+  const [burst, setBurst] = useState(0);
 
   const handleGroupIdChange = (text: string) => {
-    // Check if the pasted text is a deep link (e.g. mesob-user://iqub/join?id=...&code=...)
+    // Deep link paste: mesob-user://iqub/join?id=...&code=...
     if (text.includes("mesob-user://iqub/join")) {
       try {
         const urlMatch = text.match(/(mesob-user:\/\/iqub\/join\?[^\s]+)/);
@@ -32,7 +41,7 @@ export function JoinGroupForm({ groupId: initialGroupId = "", onJoined }: JoinGr
             return;
           }
         }
-      } catch (e) {
+      } catch {
         // Fallback to standard change if parsing fails
       }
     }
@@ -42,89 +51,97 @@ export function JoinGroupForm({ groupId: initialGroupId = "", onJoined }: JoinGr
   const handleJoin = async () => {
     const gid = groupId.trim();
     const code = joinCode.trim();
-    if (!gid) { Alert.alert("Group ID required", "Paste the Group ID shared by the group leader."); return; }
-    if (!code) { Alert.alert("Join code required", "Enter the join code shared by the group leader."); return; }
+    if (!gid) {
+      toast.show({ title: t("groups.joinIdRequired"), description: t("groups.joinIdRequiredText"), tone: "warning" });
+      return;
+    }
+    if (!code) {
+      toast.show({ title: t("groups.joinCodeRequired"), description: t("groups.joinCodeRequiredText"), tone: "warning" });
+      return;
+    }
     setLoading(true);
+    setStatus("loading");
     try {
       await apiFetch(`/iqub/groups/${gid}/members`, {
         method: "POST",
         body: JSON.stringify({ join_code: code }),
       });
-      // Invalidate the query to fetch the new group list
       await queryClient.invalidateQueries({ queryKey: ["iqub-groups"] });
       await queryClient.invalidateQueries({ queryKey: ["iddir-groups"] });
-      
-      Alert.alert("Joined!", "You are now a member of this Iqub group.");
+      setStatus("success");
+      setBurst((b) => b + 1);
+      toast.show({ title: t("groups.joined"), description: t("groups.joinedText"), tone: "success" });
       onJoined();
     } catch (e: any) {
-      Alert.alert("Join failed", e.message);
+      setStatus("error");
+      toast.show({ title: t("groups.joinFailed"), description: e?.message, tone: "danger" });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <View style={styles.form}>
-      <Text style={styles.title}>Join an Iqub Group</Text>
-      <Text style={styles.hint}>
-        Ask your group leader to share the Group ID and Join Code with you.
-      </Text>
-
-      <Text style={styles.label}>Group ID</Text>
-      <TextInput
-        style={styles.input}
-        value={groupId}
-        onChangeText={handleGroupIdChange}
-        autoCapitalize="none"
-        autoCorrect={false}
-        placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-        placeholderTextColor={colors.textTertiary}
-        accessibilityLabel="Iqub group ID"
-      />
-
-      <Text style={styles.label}>Join Code</Text>
-      <TextInput
-        style={[styles.input, styles.codeInput]}
-        value={joinCode}
-        onChangeText={setJoinCode}
-        autoCapitalize="characters"
-        autoCorrect={false}
-        placeholder="XXXXXXXX"
-        placeholderTextColor={colors.textTertiary}
-        accessibilityLabel="Iqub group join code"
-      />
-
-      <TouchableOpacity
-        style={[styles.btn, loading && styles.disabled]}
-        onPress={handleJoin}
-        disabled={loading}
-        accessibilityRole="button"
+    <ConfettiBurst trigger={burst || undefined} style={{ flex: 1 }}>
+      <ScrollView
+        style={{ flex: 1, backgroundColor: colors.background }}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
       >
-        {loading
-          ? <ActivityIndicator color="#FFF" />
-          : <Text style={styles.btnText}>Join Group</Text>
-        }
-      </TouchableOpacity>
-    </View>
+        <Text style={[styles.title, { color: colors.text }]}>{t("groups.joinTitle")}</Text>
+        <Text style={[styles.hint, { color: colors.textMuted }]}>{t("groups.joinHint")}</Text>
+        <Card>
+          <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupId")}</Text>
+          <TextInput
+            value={groupId}
+            onChangeText={handleGroupIdChange}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+            placeholderTextColor={colors.textSubtle}
+            accessibilityLabel={t("groups.groupId")}
+            style={[
+              styles.input,
+              { backgroundColor: colors.surfaceSunken, borderColor: colors.border, color: colors.text },
+            ]}
+          />
+          <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.joinCode")}</Text>
+          <TextInput
+            value={joinCode}
+            onChangeText={setJoinCode}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            placeholder="XXXXXXXX"
+            placeholderTextColor={colors.textSubtle}
+            accessibilityLabel={t("groups.joinCode")}
+            style={[
+              styles.input,
+              styles.codeInput,
+              { backgroundColor: colors.surfaceSunken, borderColor: colors.border, color: colors.text },
+            ]}
+          />
+        </Card>
+        <View style={styles.ctaWrap}>
+          <StatusButton
+            status={status}
+            disabled={loading}
+            successLabel={t("groups.joined")}
+            errorLabel={t("groups.retry")}
+            onPress={handleJoin}
+          >
+            {t("groups.joinGroup")}
+          </StatusButton>
+        </View>
+      </ScrollView>
+    </ConfettiBurst>
   );
 }
 
 const styles = StyleSheet.create({
-  form: { padding: spacing.md },
-  title: { fontSize: 18, fontWeight: "700", color: colors.text, marginBottom: spacing.xs },
-  hint: { fontSize: 13, color: colors.textSecondary, marginBottom: spacing.md, lineHeight: 18 },
-  label: { fontSize: 13, fontWeight: "600", color: colors.textSecondary, marginBottom: 6 },
-  input: {
-    borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
-    paddingHorizontal: spacing.md, paddingVertical: 14,
-    fontSize: 14, color: colors.text, backgroundColor: colors.bg, marginBottom: spacing.md,
-  },
-  codeInput: { fontSize: 20, letterSpacing: 4, textAlign: "center" },
-  btn: {
-    backgroundColor: colors.primary, borderRadius: radius.md,
-    height: 52, alignItems: "center", justifyContent: "center",
-    ...shadow.sm, marginTop: spacing.xs,
-  },
-  disabled: { opacity: 0.5 },
-  btnText: { color: "#FFF", fontWeight: "700", fontSize: 16 },
+  content: { paddingHorizontal: 20, paddingBottom: TAB_BAR_CLEARANCE, gap: 14 },
+  title: { fontSize: 22, fontWeight: "800", letterSpacing: -0.4 },
+  hint: { fontSize: 13.5, lineHeight: 19 },
+  label: { fontSize: 13, fontWeight: "700", marginBottom: 8, marginTop: 6 },
+  input: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 16, minHeight: 56, fontSize: 14, marginBottom: 10 },
+  codeInput: { fontSize: 20, letterSpacing: 4, textAlign: "center", fontWeight: "800" },
+  ctaWrap: { alignItems: "center", marginTop: 6 },
 });

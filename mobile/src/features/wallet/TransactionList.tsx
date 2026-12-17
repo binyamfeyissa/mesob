@@ -1,30 +1,23 @@
-import React from "react";
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+/**
+ * Ledger entries — shared by Activity, Analytics, Statements and lists.
+ * Real endpoint only: GET /ledger/accounts/:id/entries.
+ * Entries carry no counterparty/currency from the server, so titles come
+ * from the entry type and amounts are shown in ETB.
+ */
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
-import { HugeiconsIcon } from "@hugeicons/react-native";
-
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
 import {
-  ArrowDownRight01Icon,
-  ArrowUpRight01Icon,
-  Briefcase02Icon,
-  Coins01Icon,
-  Invoice01Icon,
-  Shield01Icon,
-  Wallet01Icon,
+  ArrowDownRight01Icon, ArrowUpRight01Icon, Briefcase02Icon, Coins01Icon,
+  Invoice01Icon, Shield01Icon, Store01Icon, Wallet01Icon,
 } from "@hugeicons/core-free-icons";
-
 import { apiFetch } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
-
-/* ================================================================
-   TYPES
-   ================================================================ */
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { EmptyState } from "../../components/kinetik/empty-state";
+import { Skeleton, SkeletonGroup } from "../../components/kinetik/skeleton-sweep";
+import { formatETB } from "../../components/mesob";
+import { useT } from "../../i18n";
 
 export interface Entry {
   id: string;
@@ -36,666 +29,151 @@ export interface Entry {
   created_at: string;
 }
 
-interface EntriesResponse {
-  data: Entry[];
+export function useLedgerEntries(limit = 100) {
+  const accountId = useAuthStore((s) => s.user?.walletAccountId ?? "");
+  const query = useQuery<{ data: Entry[] }>({
+    queryKey: ["entries", accountId, limit],
+    queryFn: () => apiFetch(`/ledger/accounts/${accountId}/entries?limit=${limit}`),
+    enabled: !!accountId,
+  });
+  return { ...query, accountId, entries: query.data?.data ?? [] };
 }
 
-interface TransactionListProps {
+const TYPE_KEY: Record<string, string> = {
+  LOAN_REPAYMENT: "activity.typeLoanRepayment",
+  LOAN_DISBURSEMENT: "activity.typeLoanDisbursement",
+  IQUB_CONTRIBUTION: "activity.typeIqub",
+  IDDIR_PAYMENT: "activity.typeIddir",
+  CASH_IN: "activity.typeCashIn",
+  CASH_OUT: "activity.typeCashOut",
+  MERCHANT_PAYMENT: "activity.typeMerchant",
+  BILL_PAYMENT: "activity.typeBill",
+};
+
+export function entryTitleKey(e: Entry): string {
+  return TYPE_KEY[e.type ?? ""] ?? (e.direction === "C" ? "activity.typeReceived" : "activity.typeSent");
+}
+
+/** Back-compat English title for older callers. */
+export function formatTxnTitle(type?: string, counterparty?: string, isCredit?: boolean): string {
+  if (counterparty) return counterparty;
+  const labels: Record<string, string> = {
+    LOAN_REPAYMENT: "Loan repayment", LOAN_DISBURSEMENT: "Loan disbursement",
+    IQUB_CONTRIBUTION: "Iqub contribution", IDDIR_PAYMENT: "Iddir premium",
+    CASH_IN: "Agent cash in", CASH_OUT: "Agent cash out",
+    MERCHANT_PAYMENT: "Merchant payment", BILL_PAYMENT: "Bill payment",
+  };
+  return labels[type ?? ""] ?? (isCredit ? "Money received" : "Money sent");
+}
+
+export function entryIcon(type?: string, isCredit?: boolean): IconSvgElement {
+  switch (type) {
+    case "LOAN_REPAYMENT":
+    case "LOAN_DISBURSEMENT": return Briefcase02Icon;
+    case "IQUB_CONTRIBUTION": return Coins01Icon;
+    case "IDDIR_PAYMENT": return Shield01Icon;
+    case "CASH_IN":
+    case "CASH_OUT": return Wallet01Icon;
+    case "MERCHANT_PAYMENT": return Store01Icon;
+    case "BILL_PAYMENT": return Invoice01Icon;
+    default: return isCredit ? ArrowDownRight01Icon : ArrowUpRight01Icon;
+  }
+}
+
+/** Back-compat meta (icon + tag only; colours come from the theme now). */
+export function getTxnMeta(type?: string, isCredit?: boolean) {
+  return { icon: entryIcon(type, isCredit), tag: formatTxnTitle(type, undefined, isCredit) };
+}
+
+export function entryDateLabel(iso: string, todayLabel: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString()
+    ? `${todayLabel}, ${time}`
+    : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}, ${time}`;
+}
+
+export function EntryRow({ entry, onPress }: { entry: Entry; onPress?: (e: Entry) => void }) {
+  const t = useT();
+  const { colors } = useKinetikTheme();
+  const credit = entry.direction === "C";
+  const title = entry.counterparty || t(entryTitleKey(entry));
+  const body = (
+    <>
+      <View style={[styles.iconWrap, { backgroundColor: credit ? colors.azureSoft : colors.emberSoft }]}>
+        <HugeiconsIcon icon={entryIcon(entry.type, credit)} size={20}
+          color={credit ? colors.azure : colors.text} strokeWidth={1.8} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>{title}</Text>
+        <Text style={[styles.sub, { color: colors.textMuted }]} numberOfLines={1}>
+          {entryDateLabel(entry.created_at, t("common.today"))}
+        </Text>
+      </View>
+      <Text style={[styles.amount, { color: credit ? colors.success : colors.text }]}>
+        {credit ? "+" : "−"}ETB {formatETB(entry.amount_minor)}
+      </Text>
+    </>
+  );
+  const style = [styles.row, { backgroundColor: colors.surface, borderColor: colors.border }];
+  return onPress ? (
+    <Pressable onPress={() => onPress(entry)} accessibilityRole="button"
+      accessibilityLabel={`${title}, ${credit ? "+" : "-"}ETB ${formatETB(entry.amount_minor)}`} style={style}>
+      {body}
+    </Pressable>
+  ) : (
+    <View style={style}>{body}</View>
+  );
+}
+
+export function EntriesSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <SkeletonGroup>
+      <View style={{ gap: 10 }}>
+        {Array.from({ length: rows }).map((_, i) => (
+          <Skeleton key={i} height={68} radius={18} />
+        ))}
+      </View>
+    </SkeletonGroup>
+  );
+}
+
+export function TransactionList({
+  limit = 5, onPressItem,
+}: {
   limit?: number;
   onPressItem?: (item: Entry) => void;
   compact?: boolean;
-}
-
-/* ================================================================
-   DATE
-   ================================================================ */
-
-function formatDate(
-  iso: string
-): string {
-  if (!iso) return "Recent";
-
-  const d = new Date(iso);
-  const now = new Date();
-
-  const isToday =
-    d.toDateString() ===
-    now.toDateString();
-
-  if (isToday) {
-    return `Today, ${d.toLocaleTimeString(
-      "en-US",
-      {
-        hour: "numeric",
-        minute: "2-digit",
-      }
-    )}`;
-  }
-
-  const monthNames = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ];
-
-  return `${monthNames[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
-}
-
-/* ================================================================
-   TITLE
-   ================================================================ */
-
-export function formatTxnTitle(
-  type?: string,
-  counterparty?: string,
-  isCredit?: boolean
-): string {
-  if (counterparty) {
-    return counterparty;
-  }
-
-  switch (type) {
-    case "LOAN_REPAYMENT":
-      return "Loan Repayment";
-
-    case "LOAN_DISBURSEMENT":
-      return "Loan Disbursement";
-
-    case "IQUB_CONTRIBUTION":
-      return "Iqub Contribution";
-
-    case "IDDIR_PAYMENT":
-      return "Iddir Premium";
-
-    case "CASH_IN":
-      return "Agent Cash In";
-
-    case "CASH_OUT":
-      return "Agent Cash Out";
-
-    case "MERCHANT_PAYMENT":
-      return "Merchant Payment";
-
-    case "BILL_PAYMENT":
-      return "Bill Payment";
-
-    case "TRANSFER":
-      return isCredit
-        ? "Money Received"
-        : "Money Transfer";
-
-    default:
-      return isCredit
-        ? "Money Received"
-        : "Money Sent";
-  }
-}
-
-/* ================================================================
-   TRANSACTION METADATA
-   ================================================================ */
-
-export function getTxnMeta(
-  type?: string,
-  isCredit?: boolean
-) {
-  switch (type) {
-    case "LOAN_REPAYMENT":
-    case "LOAN_DISBURSEMENT":
-      return {
-        icon: Briefcase02Icon,
-        bg: "#E8F2FF",
-        color: "#1D5ED8",
-        tag: "Loan",
-      };
-
-    case "IQUB_CONTRIBUTION":
-      return {
-        icon: Coins01Icon,
-        bg: "#E8F2FF",
-        color: "#1D5ED8",
-        tag: "Iqub",
-      };
-
-    case "IDDIR_PAYMENT":
-      return {
-        icon: Shield01Icon,
-        bg: "#FFF3D8",
-        color: "#D18A00",
-        tag: "Iddir",
-      };
-
-    case "CASH_IN":
-    case "CASH_OUT":
-      return {
-        icon: Wallet01Icon,
-        bg: "#EAF3FF",
-        color: "#1769E8",
-        tag: "Agent",
-      };
-
-    case "MERCHANT_PAYMENT":
-    case "BILL_PAYMENT":
-      return {
-        icon: Invoice01Icon,
-        bg: "#EEF1F6",
-        color: "#4A5870",
-        tag: "Payment",
-      };
-
-    default:
-      if (isCredit) {
-        return {
-          icon: ArrowDownRight01Icon,
-          bg: "#E6F8F2",
-          color: "#05A579",
-          tag: "Received",
-        };
-      }
-
-      return {
-        icon: ArrowUpRight01Icon,
-        bg: "#EAF3FF",
-        color: "#1769E8",
-        tag: "Sent",
-      };
-  }
-}
-
-/* ================================================================
-   COMPONENT
-   ================================================================ */
-
-export function TransactionList({
-  limit = 3,
-  onPressItem,
-  compact = false,
-}: TransactionListProps) {
-  const user = useAuthStore(
-    (s) => s.user
-  );
-
-  const accountId =
-    user?.walletAccountId ?? "";
-
-  const { data, isLoading } =
-    useQuery<EntriesResponse>({
-      queryKey: [
-        "entries",
-        accountId,
-        limit,
-      ],
-
-      queryFn: () =>
-        apiFetch(
-          `/ledger/accounts/${accountId}/entries?limit=${limit}`
-        ),
-
-      enabled: !!accountId,
-    });
-
-  /*
-    Hard cap at three for the home screen.
-
-    Even if a caller accidentally passes 20,
-    the dashboard never grows vertically.
-  */
-  const entries = (
-    data?.data ?? []
-  ).slice(0, 3);
-
-  /* ==============================================================
-     LOADING
-     ============================================================== */
-
-  if (isLoading) {
+}) {
+  const t = useT();
+  const { entries, isLoading, isError, refetch } = useLedgerEntries(limit);
+  if (isLoading) return <EntriesSkeleton rows={3} />;
+  if (isError) {
     return (
-      <View
-        style={[
-          styles.container,
-          compact && styles.containerCompact,
-        ]}
-      >
-        {[0, 1, 2].map((item) => (
-          <View
-            key={item}
-            style={[
-              styles.skeletonRow,
-              compact &&
-              styles.skeletonRowCompact,
-            ]}
-          >
-            <View
-              style={[
-                styles.skeletonIcon,
-                compact &&
-                styles.skeletonIconCompact,
-              ]}
-            />
-
-            <View style={styles.skeletonContent}>
-              <View
-                style={
-                  styles.skeletonTitle
-                }
-              />
-
-              <View
-                style={
-                  styles.skeletonSubtitle
-                }
-              />
-            </View>
-
-            <View
-              style={
-                styles.skeletonAmount
-              }
-            />
-          </View>
-        ))}
-      </View>
+      <EmptyState title={t("activity.errorTitle")} description={t("activity.errorText")}
+        action={{ label: t("common.retry"), onPress: () => refetch() }} />
     );
   }
-
-  /* ==============================================================
-     EMPTY
-     ============================================================== */
-
-  if (entries.length === 0) {
-    return (
-      <View
-        style={[
-          styles.empty,
-          compact && styles.emptyCompact,
-        ]}
-      >
-        <View style={styles.emptyIcon}>
-          <HugeiconsIcon
-            icon={Wallet01Icon}
-            size={20}
-            color="#94A3B8"
-          />
-        </View>
-
-        <View>
-          <Text style={styles.emptyTitle}>
-            No transactions yet
-          </Text>
-
-          <Text style={styles.emptyText}>
-            Your wallet activity will appear here.
-          </Text>
-        </View>
-      </View>
-    );
+  if (!entries.length) {
+    return <EmptyState title={t("activity.emptyTitle")} description={t("activity.emptyText")} />;
   }
-
-  /* ==============================================================
-     TRANSACTIONS
-     ============================================================== */
-
   return (
-    <View
-      style={[
-        styles.container,
-        compact && styles.containerCompact,
-      ]}
-    >
-      {entries.map((item, index) => {
-        const isCredit =
-          item.direction === "C";
-
-        const amount = (
-          item.amount_minor / 100
-        ).toLocaleString("en-US", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        });
-
-        const label =
-          formatTxnTitle(
-            item.type,
-            item.counterparty,
-            isCredit
-          );
-
-        const meta = getTxnMeta(
-          item.type,
-          isCredit
-        );
-
-        const isLast =
-          index === entries.length - 1;
-
-        return (
-          <TouchableOpacity
-            key={
-              item.id ||
-              index.toString()
-            }
-            activeOpacity={
-              onPressItem ? 0.7 : 1
-            }
-            disabled={!onPressItem}
-            onPress={() =>
-              onPressItem?.(item)
-            }
-          >
-            <View
-              style={[
-                styles.row,
-                compact &&
-                styles.rowCompact,
-              ]}
-            >
-              {/* Icon */}
-              <View
-                style={[
-                  styles.iconCircle,
-                  {
-                    backgroundColor:
-                      meta.bg,
-                  },
-                  compact &&
-                  styles.iconCircleCompact,
-                ]}
-              >
-                <HugeiconsIcon
-                  icon={meta.icon}
-                  size={
-                    compact ? 18 : 20
-                  }
-                  color={meta.color}
-                  strokeWidth={1.9}
-                />
-              </View>
-
-              {/* Text */}
-              <View
-                style={[
-                  styles.rowMeta,
-                  compact &&
-                  styles.rowMetaCompact,
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                  style={[
-                    styles.rowTitle,
-                    compact &&
-                    styles.rowTitleCompact,
-                  ]}
-                >
-                  {label}
-                </Text>
-
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.rowSubtitle,
-                    compact &&
-                    styles.rowSubtitleCompact,
-                  ]}
-                >
-                  {formatDate(
-                    item.created_at
-                  )}
-                  {"  "}•{"  "}
-                  {meta.tag}
-                </Text>
-              </View>
-
-              {/* Amount */}
-              <View
-                style={styles.amountContainer}
-              >
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.7}
-                  style={[
-                    styles.amount,
-                    isCredit
-                      ? styles.amountCredit
-                      : styles.amountDebit,
-
-                    compact &&
-                    styles.amountCompact,
-                  ]}
-                >
-                  {isCredit ? "+" : "−"}
-                  ETB {amount}
-                </Text>
-              </View>
-            </View>
-
-            {!isLast && (
-              <View
-                style={styles.separator}
-              />
-            )}
-          </TouchableOpacity>
-        );
-      })}
+    <View style={{ gap: 10 }}>
+      {entries.slice(0, limit).map((e) => (
+        <EntryRow key={e.id} entry={e} onPress={onPressItem} />
+      ))}
     </View>
   );
 }
 
-/* ================================================================
-   STYLES
-   ================================================================ */
-
 const styles = StyleSheet.create({
-  container: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 23,
-    borderWidth: 1,
-    borderColor: "#E9EEF5",
-    overflow: "hidden",
-  },
-
-  containerCompact: {
-    borderRadius: 19,
-  },
-
   row: {
-    minHeight: 67,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 15,
+    flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 18,
+    borderWidth: 1, paddingHorizontal: 14, paddingVertical: 12, minHeight: 68,
   },
-
-  rowCompact: {
-    minHeight: 57,
-    paddingHorizontal: 13,
-  },
-
-  iconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 13,
-  },
-
-  iconCircleCompact: {
-    width: 37,
-    height: 37,
-    borderRadius: 19,
-    marginRight: 10,
-  },
-
-  rowMeta: {
-    flex: 1,
-    minWidth: 0,
-    marginRight: 8,
-  },
-
-  rowMetaCompact: {
-    marginRight: 5,
-  },
-
-  rowTitle: {
-    color: "#111B39",
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: "800",
-    letterSpacing: -0.25,
-  },
-
-  rowTitleCompact: {
-    fontSize: 13,
-    lineHeight: 16,
-  },
-
-  rowSubtitle: {
-    color: "#66738C",
-    fontSize: 11,
-    lineHeight: 15,
-    marginTop: 2,
-  },
-
-  rowSubtitleCompact: {
-    fontSize: 10,
-    lineHeight: 13,
-  },
-
-  amountContainer: {
-    maxWidth: "40%",
-    alignItems: "flex-end",
-    justifyContent: "center",
-  },
-
-  amount: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "800",
-    letterSpacing: -0.3,
-  },
-
-  amountCompact: {
-    fontSize: 11.5,
-    lineHeight: 15,
-  },
-
-  amountCredit: {
-    color: "#08A77A",
-  },
-
-  amountDebit: {
-    color: "#101B39",
-  },
-
-  separator: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: "#E9EEF5",
-    marginLeft: 72,
-    marginRight: 15,
-  },
-
-  /* ==============================================================
-     LOADING
-     ============================================================== */
-
-  skeletonRow: {
-    height: 67,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 15,
-  },
-
-  skeletonRowCompact: {
-    height: 57,
-  },
-
-  skeletonIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "#EEF2F7",
-    marginRight: 13,
-  },
-
-  skeletonIconCompact: {
-    width: 37,
-    height: 37,
-    borderRadius: 19,
-    marginRight: 10,
-  },
-
-  skeletonContent: {
-    flex: 1,
-    gap: 7,
-  },
-
-  skeletonTitle: {
-    width: "54%",
-    height: 11,
-    borderRadius: 5,
-    backgroundColor: "#EEF2F7",
-  },
-
-  skeletonSubtitle: {
-    width: "34%",
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: "#F3F5F8",
-  },
-
-  skeletonAmount: {
-    width: 72,
-    height: 11,
-    borderRadius: 5,
-    backgroundColor: "#EEF2F7",
-  },
-
-  /* ==============================================================
-     EMPTY
-     ============================================================== */
-
-  empty: {
-    minHeight: 90,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-    paddingHorizontal: 20,
-  },
-
-  emptyCompact: {
-    minHeight: 75,
-  },
-
-  emptyIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "#F2F5F9",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  emptyTitle: {
-    color: "#17213A",
-    fontSize: 13,
-    fontWeight: "800",
-  },
-
-  emptyText: {
-    color: "#718096",
-    fontSize: 10,
-    marginTop: 2,
-  },
+  iconWrap: { width: 42, height: 42, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  title: { fontSize: 15, fontWeight: "700" },
+  sub: { fontSize: 12.5, marginTop: 2 },
+  amount: { fontSize: 15, fontWeight: "800" },
 });

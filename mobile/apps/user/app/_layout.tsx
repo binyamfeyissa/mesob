@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ActivityIndicator, View, StyleSheet, Alert } from "react-native";
+import { View, StyleSheet } from "react-native";
 import { Slot, useRouter, useSegments, useRootNavigationState } from "expo-router";
 import { useFonts } from "expo-font";
 import { Text, TextInput } from "react-native";
@@ -13,7 +13,9 @@ import { queryClient } from "../../../src/api/queryClient";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { MesobThemeProvider, useThemeStore } from "../../../src/theme/mesob";
 import { useLanguageStore } from "../../../src/i18n";
-import { ToastProvider } from "../../../src/components/mesob";
+import { ToastProvider, useToast } from "../../../src/components/mesob";
+import { DotLoader } from "../../../src/components/kinetik/dot-loader";
+import { translate, useLanguageStore as useLangStore } from "../../../src/i18n";
 import { useKinetikTheme } from "../../../src/lib/kinetik/tokens/theme";
 
 // Global Font Override for React Native
@@ -56,6 +58,7 @@ export default function RootLayout() {
 
 function AuthGuard() {
   const { colors } = useKinetikTheme();
+  const toast = useToast();
   useEffect(() => { useThemeStore.getState().hydrate(); useLanguageStore.getState().hydrate(); }, []);
   const { isReady: isAuthReady, isAuthenticated, hydrate: hydrateAuth, user, logout } = useAuthStore();
   const { isReady: isOnboardingReady, hasOnboarded, hydrate: hydrateOnboarding } = useOnboardingStore();
@@ -84,13 +87,16 @@ function AuthGuard() {
 
     if (isAuthenticated && user?.role === "AGENT") {
       logout();
-      Alert.alert("Role Mismatch", "Agents cannot log in to the User App. Please use the Agent App.");
+      const lang = useLangStore.getState().lang;
+      toast.show({ title: translate(lang, "auth.roleMismatchTitle"), description: translate(lang, "auth.roleMismatchAgent"), tone: "danger" });
       return;
     }
 
-    if (!isAuthenticated && inTabsGroup) {
+    const PUBLIC = new Set(["login", "onboarding"]);
+    const AUTHED_EXTRA = new Set(["help", "notifications", "statements"]);
+    if (!isAuthenticated && !PUBLIC.has(segments[0] ?? "")) {
       router.replace("/login");
-    } else if (isAuthenticated && !inTabsGroup && segments[0] !== undefined) {
+    } else if (isAuthenticated && !inTabsGroup && !AUTHED_EXTRA.has(segments[0] ?? "") && segments[0] !== undefined) {
       router.replace("/(tabs)");
     }
   }, [isAuthenticated, isAuthReady, hasOnboarded, isOnboardingReady, segments, rootNavigationState?.key, user, logout]);
@@ -102,7 +108,7 @@ function AuthGuard() {
       <Slot />
       {!isReady && (
         <View style={[StyleSheet.absoluteFill, styles.splash, { backgroundColor: colors.background }]}>
-          <ActivityIndicator color="#1B4FDE" size="large" />
+          <DotLoader />
         </View>
       )}
     </View>

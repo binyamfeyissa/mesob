@@ -16,6 +16,17 @@ import { useMesobScheme } from "../../theme/mesob";
 import { LANGUAGES, useLanguageStore, useT, type Lang } from "../../i18n";
 
 export { ToastProvider, useToast } from "../kinetik/toast-stack";
+export { PinPad, PinDots, isWeakPin } from "./pin-pad";
+
+/** Plain surface card on Kinetik tokens. */
+export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const { colors } = useKinetikTheme();
+  return (
+    <View style={[{ backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 20, padding: 16 }, style]}>
+      {children}
+    </View>
+  );
+}
 
 /** Bottom padding so floating Liquid Tabs never cover content. */
 export const TAB_BAR_CLEARANCE = 104;

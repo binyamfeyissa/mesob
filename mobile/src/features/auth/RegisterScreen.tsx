@@ -1,9 +1,15 @@
 import { useState } from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, Image, SafeAreaView, ScrollView } from "react-native";
-import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft02Icon, ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { apiFetch } from "../../api/client";
-import { sanitizeEthiopianPhone } from "../../components/PhoneInput";
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { useLanguageStore, useT } from "../../i18n";
+import {
+  IconButton, LanguagePicker, PhoneField, Screen,
+  isValidEthiopianMobile, toMsisdn, useToast,
+} from "../../components/mesob";
+import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
+import { WordCascade } from "../../components/kinetik/word-cascade";
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 
 interface RegisterScreenProps {
   onSuccess: (registrationId: string, msisdn: string, regionId: string, lang: string) => void;
@@ -14,43 +20,49 @@ interface RegisterScreenProps {
 const DEFAULT_REGION = "00000000-0000-7000-8000-000000000001"; // Default to Addis Ababa
 
 export function RegisterScreen({ onSuccess, onBack, onLogin }: RegisterScreenProps) {
+  const t = useT();
+  const toast = useToast();
+  const { colors } = useKinetikTheme();
+  const lang = useLanguageStore((s) => s.lang);
   const [msisdn, setMsisdn] = useState("");
   const [loading, setLoading] = useState(false);
-  const [lang, setLang] = useState("EN");
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<ButtonStatus>("idle");
+
+  const fail = () => {
+    setStatus("error");
+    setTimeout(() => setStatus("idle"), 1600);
+  };
 
   const handleRegister = async () => {
-    // Basic validation, prepend +251 if not present
-    let formattedMsisdn = msisdn;
-    if (formattedMsisdn.startsWith("9") && formattedMsisdn.length === 9) {
-      formattedMsisdn = `+251${formattedMsisdn}`;
-    } else if (formattedMsisdn.startsWith("09") && formattedMsisdn.length === 10) {
-      formattedMsisdn = `+251${formattedMsisdn.substring(1)}`;
-    }
-    
-    if (!formattedMsisdn.match(/^\+2519\d{8}$/)) {
-      Alert.alert("Invalid number", "Enter a valid Ethiopian mobile number");
+    if (!isValidEthiopianMobile(msisdn)) {
+      setError(t("auth.phoneInvalid"));
+      toast.show({ title: t("auth.invalidNumberTitle"), description: t("auth.phoneInvalid"), tone: "warning" });
+      fail();
       return;
     }
-
+    const formattedMsisdn = toMsisdn(msisdn);
+    setError(null);
     setLoading(true);
+    setStatus("loading");
     try {
       const res = await apiFetch<{ data: { registration_id: string; otp_channel: string; expires_in: number } }>(
         "/identity/register",
-        { method: "POST", body: JSON.stringify({ msisdn: formattedMsisdn, lang: lang.toLowerCase() }) }
+        { method: "POST", body: JSON.stringify({ msisdn: formattedMsisdn, lang }) },
       );
-      onSuccess(res.data.registration_id, formattedMsisdn, DEFAULT_REGION, lang.toLowerCase());
+      setStatus("success");
+      onSuccess(res.data.registration_id, formattedMsisdn, DEFAULT_REGION, lang);
     } catch (e: any) {
+      fail();
       if (e.message?.includes("active account already exists") || e.message?.includes("MSISDN_TAKEN")) {
-        Alert.alert(
-          "Account Exists", 
-          "This phone number is already registered with Mesob.",
-          [
-            { text: "Cancel", style: "cancel" },
-            { text: "Log In", onPress: onLogin }
-          ]
-        );
+        toast.show({
+          title: t("auth.accountExistsTitle"),
+          description: t("auth.accountExistsBody"),
+          tone: "warning",
+          action: onLogin ? { label: t("auth.logIn"), onPress: onLogin } : undefined,
+        });
       } else {
-        Alert.alert("Error", e.message);
+        toast.show({ title: t("auth.errorTitle"), description: e.message, tone: "danger" });
       }
     } finally {
       setLoading(false);
@@ -58,236 +70,73 @@ export function RegisterScreen({ onSuccess, onBack, onLogin }: RegisterScreenPro
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <View style={styles.container}>
-        
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={onBack} style={styles.iconBtn}>
-            <HugeiconsIcon icon={ArrowLeft02Icon} size={24} color="#111827" />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.langBtn}>
-            <Text style={styles.langText}>{lang}</Text>
-            <HugeiconsIcon icon={ArrowDown01Icon} size={16} color="#111827" />
-          </TouchableOpacity>
-        </View>
-
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} bounces={false}>
-          {/* Logo */}
-          <View style={styles.logoContainer}>
-            <Image source={require("../../assets/images/mesob logo ver.png")} style={styles.logoImage} />
+    <Screen>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        {onBack ? (
+          <View style={styles.top}>
+            <IconButton icon={ArrowLeft01Icon} onPress={onBack} label={t("auth.back")} />
           </View>
+        ) : null}
+        <Image
+          source={require("../../assets/images/mesob logo ver.png")}
+          style={styles.logo}
+          accessibilityIgnoresInvertColors
+        />
+        <WordCascade text={t("auth.createAccount")} style={[styles.title, { color: colors.text }]} />
+        <Text style={[styles.subtitle, { color: colors.textMuted }]}>{t("auth.createAccountSub")}</Text>
 
-          <Text style={styles.title}>Create Your Account</Text>
-          <Text style={styles.subtitle}>Let's get you started with{"\n"}Mesob Wallet</Text>
+        <PhoneField
+          value={msisdn}
+          onChangeText={(v) => {
+            setError(null);
+            setMsisdn(v);
+          }}
+          label={t("auth.phoneLabel")}
+          error={error ?? undefined}
+          autoFocus
+        />
 
-          {/* Phone Input */}
-          <View style={styles.inputContainer}>
-            <View style={styles.countryCode}>
-              {/* Fallback for flag if we don't have an asset */}
-              <Text style={styles.flagEmoji}>🇪🇹</Text>
-              <Text style={styles.countryCodeText}>+251</Text>
-              <HugeiconsIcon icon={ArrowDown01Icon} size={16} color="#6B7280" />
-            </View>
-            <View style={styles.divider} />
-            <TextInput
-              style={styles.input}
-              value={msisdn}
-              onChangeText={(val) => setMsisdn(sanitizeEthiopianPhone(val))}
-              keyboardType="phone-pad"
-              placeholder="9XX XXX XXX"
-              placeholderTextColor="#9CA3AF"
-              maxLength={10}
-            />
-          </View>
-
-          {/* Continue Button */}
-          <TouchableOpacity
-            style={[styles.primaryBtn, loading && styles.btnDisabled]}
+        <View style={styles.submit}>
+          <StatusButton
+            status={status}
             onPress={handleRegister}
             disabled={loading}
+            successLabel={t("auth.codeSent")}
+            errorLabel={t("common.retry")}
           >
-            <Text style={styles.primaryBtnText}>{loading ? "Sending..." : "Continue"}</Text>
-          </TouchableOpacity>
+            {t("auth.continue")}
+          </StatusButton>
+        </View>
 
+        <View style={styles.linkRow}>
+          <Text style={[styles.linkText, { color: colors.textMuted }]}>{t("auth.alreadyHaveAccount")}</Text>
+          <Pressable onPress={onLogin} accessibilityRole="button" hitSlop={8}>
+            <Text style={[styles.linkAction, { color: colors.azure }]}>{t("auth.logIn")}</Text>
+          </Pressable>
+        </View>
 
-          {/* Login Link */}
-          <TouchableOpacity onPress={onLogin} style={{alignItems: 'center', marginTop: 16}}>
-            <Text style={styles.loginText}>Already have an account? <Text style={styles.linkText}>Log in</Text></Text>
-          </TouchableOpacity>
+        <View style={styles.language}>
+          <LanguagePicker />
+        </View>
 
-          <View style={{ flex: 1, minHeight: 40 }} />
-
-          {/* Footer */}
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>
-              By continuing, you agree to our{"\n"}
-              <Text style={styles.linkText}>Terms of Service</Text> and <Text style={styles.linkText}>Privacy Policy</Text>
-            </Text>
-          </View>
-        </ScrollView>
-        
-      </View>
-    </SafeAreaView>
+        <Text style={[styles.terms, { color: colors.textSubtle }]}>{t("auth.termsLine")}</Text>
+      </KeyboardAvoidingView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#FFFFFF" },
-  container: { flex: 1, paddingHorizontal: 24 },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 16,
+  top: { flexDirection: "row", marginBottom: 12 },
+  logo: { width: 72, height: 72, resizeMode: "contain", marginBottom: 20 },
+  title: { fontSize: 32, lineHeight: 38, fontWeight: "800", letterSpacing: -0.8 },
+  subtitle: { fontSize: 15, lineHeight: 22, marginTop: 8, marginBottom: 28 },
+  submit: { marginTop: 22, alignItems: "stretch" },
+  linkRow: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center",
+    gap: 6, marginTop: 24, flexWrap: "wrap",
   },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "#F3F4F6",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  langBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    gap: 4,
-  },
-  langText: { fontSize: 14, fontWeight: "600", color: "#111827" },
-  content: {
-    flexGrow: 1,
-    paddingTop: 20,
-  },
-  logoContainer: {
-    alignItems: "center",
-    marginBottom: 32,
-  },
-  logoImage: {
-    width: 120,
-    height: 120,
-    resizeMode: "contain",
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: "800",
-    color: "#111827",
-    textAlign: "center",
-    marginBottom: 12,
-  },
-  subtitle: {
-    fontSize: 15,
-    color: "#6B7280",
-    textAlign: "center",
-    marginBottom: 40,
-    lineHeight: 22,
-  },
-  inputContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    borderRadius: 16,
-    height: 60,
-    marginBottom: 24,
-    backgroundColor: "#FFFFFF",
-  },
-  countryCode: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    gap: 6,
-  },
-  flagEmoji: {
-    fontSize: 18,
-  },
-  countryCodeText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#111827",
-  },
-  divider: {
-    width: 1,
-    height: 30,
-    backgroundColor: "#E5E7EB",
-  },
-  input: {
-    flex: 1,
-    height: "100%",
-    paddingHorizontal: 16,
-    fontSize: 16,
-    color: "#111827",
-    fontWeight: "500",
-  },
-  primaryBtn: {
-    backgroundColor: "#1B4FDE",
-    borderRadius: 16,
-    height: 56,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  btnDisabled: { opacity: 0.6 },
-  primaryBtnText: {
-    color: "#FFFFFF",
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  orDivider: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginVertical: 24,
-    paddingHorizontal: 20,
-  },
-  orLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: "#E5E7EB",
-  },
-  orText: {
-    color: "#9CA3AF",
-    paddingHorizontal: 12,
-    fontSize: 14,
-  },
-  googleBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    borderRadius: 16,
-    height: 56,
-    backgroundColor: "#FFFFFF",
-  },
-  googleIcon: {
-    width: 20,
-    height: 20,
-    marginRight: 12,
-  },
-  googleBtnText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#111827",
-  },
-  footer: {
-    paddingBottom: 24,
-  },
-  footerText: {
-    textAlign: "center",
-    color: "#6B7280",
-    fontSize: 13,
-    lineHeight: 20,
-  },
-  linkText: {
-    color: "#1B4FDE",
-    fontWeight: "600",
-  },
-  loginText: {
-    color: "#6B7280",
-    fontSize: 14,
-  },
+  linkText: { fontSize: 14 },
+  linkAction: { fontSize: 14, fontWeight: "800" },
+  language: { marginTop: 28 },
+  terms: { fontSize: 12.5, lineHeight: 18, textAlign: "center", marginTop: 24 },
 });

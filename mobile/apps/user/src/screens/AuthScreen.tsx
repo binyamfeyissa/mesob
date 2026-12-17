@@ -4,6 +4,7 @@ import { LoginScreen } from "../../../../src/features/auth/LoginScreen";
 import { RegisterScreen } from "../../../../src/features/auth/RegisterScreen";
 import { OTPScreen } from "../../../../src/features/auth/OTPScreen";
 import { SetPINScreen } from "../../../../src/features/auth/SetPINScreen";
+import { useKinetikTheme } from "../../../../src/lib/kinetik/tokens/theme";
 
 type Step = "login" | "register" | "otp" | "setpin";
 
@@ -13,6 +14,7 @@ interface AuthScreenProps {
 }
 
 export function AuthScreen({ onAuthenticated, expectedRole }: AuthScreenProps) {
+  const { colors } = useKinetikTheme();
   const [step, setStep] = useState<Step>("login");
   const [registrationId, setRegistrationId] = useState("");
   const [challengeToken, setChallengeToken] = useState("");
@@ -36,7 +38,7 @@ export function AuthScreen({ onAuthenticated, expectedRole }: AuthScreenProps) {
   }, [step]);
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       {step === "login" && (
         <LoginScreen onSuccess={onAuthenticated} onRegister={() => setStep("register")} expectedRole={expectedRole} />
       )}
@@ -54,7 +56,8 @@ export function AuthScreen({ onAuthenticated, expectedRole }: AuthScreenProps) {
       )}
       {step === "otp" && (
         <OTPScreen 
-          registrationId={registrationId} 
+          registrationId={registrationId}
+          msisdn={msisdn || undefined}
           onSuccess={(ct) => { setChallengeToken(ct); setStep("setpin"); }} 
           onBack={() => setStep("register")}
         />

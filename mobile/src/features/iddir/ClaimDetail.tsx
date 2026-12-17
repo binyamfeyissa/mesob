@@ -1,6 +1,16 @@
-import { View, Text, StyleSheet, ActivityIndicator } from "react-native";
+/**
+ * DEAD / superseded (no importers; claims list lives in IddirGroupDetail).
+ * Kept for Phase 4 removal. Light Kinetik restyle, query unchanged.
+ */
+import { StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { EmptyState } from "../../components/kinetik/empty-state";
+import { Skeleton, SkeletonGroup } from "../../components/kinetik/skeleton-sweep";
+import { Timeline } from "../../components/kinetik/timeline";
+import { Card, StatusPill, formatETB } from "../../components/mesob";
+import { useT } from "../../i18n";
 
 interface ClaimDetailProps {
   groupId: string;
@@ -16,36 +26,86 @@ interface ClaimResponse {
   };
 }
 
-const statusColor = (s: string) =>
-  ({ UNDER_REVIEW: "#F59E0B", APPROVED: "#059669", REJECTED: "#DC2626", SETTLED: "#1B4FDE" }[s] ?? "#6B7280");
-
 export function ClaimDetail({ groupId, claimId }: ClaimDetailProps) {
-  const { data, isLoading } = useQuery({
+  const t = useT();
+  const { colors } = useKinetikTheme();
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["claim", groupId, claimId],
     queryFn: () => apiFetch<ClaimResponse>(`/iddir/groups/${groupId}/claims/${claimId}`),
     refetchInterval: 30_000,
   });
 
-  if (isLoading) return <ActivityIndicator style={{ margin: 32 }} />;
-
-  const c = data?.data;
-  return (
-    <View style={styles.card}>
-      <Text style={styles.id}>Claim {c?.claim_id?.slice(0, 8)}...</Text>
-      <View style={[styles.badge, { backgroundColor: statusColor(c?.status ?? "") + "22" }]}>
-        <Text style={[styles.badgeText, { color: statusColor(c?.status ?? "") }]}>{c?.status}</Text>
+  if (isLoading) {
+    return (
+      <View style={styles.cardWrap}>
+        <SkeletonGroup accessibilityLabel={t("common.loading")}>
+          <Skeleton height={120} radius={20} />
+        </SkeletonGroup>
       </View>
-      {(c?.settled_minor ?? 0) > 0 && (
-        <Text style={styles.settled}>Settlement: {((c!.settled_minor) / 100).toFixed(2)} ETB</Text>
+    );
+  }
+  if (isError || !data?.data) {
+    return (
+      <View style={styles.cardWrap}>
+        <EmptyState
+          title={t("groups.loadError")}
+          description={t("groups.loadErrorText")}
+          action={{ label: t("groups.retry"), onPress: () => refetch() }}
+        />
+      </View>
+    );
+  }
+
+  const c = data.data;
+  const label =
+    c.status === "UNDER_REVIEW" ? t("groups.underReview")
+    : c.status === "APPROVED" ? t("groups.approved")
+    : c.status === "REJECTED" ? t("groups.rejected")
+    : c.status === "SETTLED" ? t("groups.settled")
+    : c.status;
+  const tone =
+    c.status === "APPROVED" || c.status === "SETTLED" ? "success"
+    : c.status === "REJECTED" ? "danger"
+    : c.status === "UNDER_REVIEW" ? "warning"
+    : "neutral";
+
+  return (
+    <Card style={styles.card}>
+      <Text style={[styles.id, { color: colors.textMuted }]}>
+        {t("groups.claimN", { id: `${c.claim_id?.slice(0, 8)}…` })}
+      </Text>
+      <View style={styles.pillRow}>
+        <StatusPill label={label} tone={tone as any} />
+      </View>
+      <Timeline
+        events={[
+          {
+            key: "filed",
+            title: t("groups.claimFiled"),
+            time: "",
+            state: "done",
+          },
+          {
+            key: "status",
+            title: label,
+            time: "",
+            state: c.status === "SETTLED" || c.status === "REJECTED" ? "done" : "current",
+          },
+        ]}
+      />
+      {(c.settled_minor ?? 0) > 0 && (
+        <Text style={[styles.settled, { color: colors.success }]}>
+          {t("groups.settlement", { amount: `ETB ${formatETB(c.settled_minor)}` })}
+        </Text>
       )}
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { margin: 16, backgroundColor: "#FFF", borderRadius: 16, padding: 20 },
-  id: { fontSize: 14, color: "#6B7280", marginBottom: 12 },
-  badge: { alignSelf: "flex-start", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, marginBottom: 12 },
-  badgeText: { fontWeight: "700", fontSize: 14 },
-  settled: { fontSize: 16, fontWeight: "700", color: "#059669" },
+  cardWrap: { margin: 16 },
+  card: { margin: 16, gap: 12 },
+  id: { fontSize: 13, fontWeight: "700" },
+  pillRow: { flexDirection: "row" },
+  settled: { fontSize: 16, fontWeight: "800" },
 });
