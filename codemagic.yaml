@@ -1,0 +1,255 @@
+# Codemagic unsigned iOS IPAs for Mesob (sideload with SideStore/Sideloadly,
+# free Apple ID, 7-day expiry). No Apple Developer account / certificates.
+# Adapted from the proven liquid-glass-lab codemagic.yaml pattern:
+# Metal Toolchain download + one warm xcodebuild retry (ExpoModulesMacros
+# 5s scan timeout on cold CI), scheme from .xcodeproj name, loud failure
+# if no .app / no main.jsbundle / IPA under 1MB.
+# GitHub Actions macOS jobs queued 15+ min, so Codemagic is the build route.
+
+workflows:
+  ios-unsigned-user:
+    name: Mesob Wallet unsigned IPA (sideload)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: redesign-kinetik-ui
+          include: true
+          source: true
+      cancel_previous_builds: true
+    environment:
+      xcode: latest
+      node: 22
+      vars:
+        APP_DIR: mobile/apps/user
+        IPA_NAME: MesobWallet-unsigned.ipa
+        CI: "true"
+        EXPO_NO_TELEMETRY: "1"
+    cache:
+      cache_paths:
+        - $HOME/.cache/yarn
+        - $HOME/Library/Caches/CocoaPods
+        - $CM_BUILD_DIR/mobile/apps/user/ios/Pods
+    scripts:
+      - name: Show tool versions
+        script: |
+          set -euo pipefail
+          node --version
+          xcodebuild -version
+      - name: Install the Metal Toolchain (Xcode 26 ships it separately)
+        script: |
+          xcodebuild -downloadComponent MetalToolchain || echo "MetalToolchain download skipped/failed - continuing"
+      - name: Enable Yarn 1.22.22 and install JS dependencies
+        script: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare yarn@1.22.22 --activate
+          yarn --version
+          cd "$CM_BUILD_DIR/mobile"
+          yarn install --frozen-lockfile
+      - name: Expo prebuild (iOS) and pod install
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$APP_DIR"
+          npx expo prebuild --platform ios --clean --no-install
+          echo "export NODE_BINARY=$(command -v node)" > ios/.xcode.env.local
+          cat ios/.xcode.env.local
+          cd ios && pod install
+      - name: Build unsigned Release app (signing OFF, one warm retry)
+        script: |
+          set -uo pipefail
+          cd "$CM_BUILD_DIR/$APP_DIR"
+          WORKSPACE=$(ls -d ios/*.xcworkspace | head -1)
+          PROJECT=$(ls -d ios/*.xcodeproj | head -1)
+          SCHEME=$(basename "$PROJECT" .xcodeproj)
+          echo "Workspace: $WORKSPACE"
+          echo "Project:   $PROJECT"
+          echo "Scheme:    $SCHEME"
+          run_build() {
+            xcodebuild \
+              -workspace "$WORKSPACE" \
+              -scheme "$SCHEME" \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination "generic/platform=iOS" \
+              -derivedDataPath "$CM_BUILD_DIR/build-user" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              COMPILER_INDEX_STORE_ENABLE=NO \
+              build 2>&1 | tee -a "$CM_BUILD_DIR/xcodebuild-user.log"
+            return ${PIPESTATUS[0]}
+          }
+          : > "$CM_BUILD_DIR/xcodebuild-user.log"
+          run_build
+          STATUS=$?
+          if [ "$STATUS" -ne 0 ]; then
+            echo "########## First attempt failed (exit $STATUS) - retrying once with warm caches ##########"
+            run_build
+            STATUS=$?
+          fi
+          if [ "$STATUS" -ne 0 ]; then
+            echo "================ COMPILER ERRORS (extracted) ================"
+            grep -n -B1 -A6 "error:" "$CM_BUILD_DIR/xcodebuild-user.log" | tail -120 || true
+            echo "============================================================="
+            exit "$STATUS"
+          fi
+      - name: Package unsigned IPA
+        script: |
+          set -euo pipefail
+          APP_PATH=$(find "$CM_BUILD_DIR/build-user" -name "*.app" -path "*Release-iphoneos*" | head -1)
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: no .app found under Release-iphoneos - build did not produce the app."
+            find "$CM_BUILD_DIR/build-user/Build/Products" -maxdepth 2 -type d || true
+            exit 1
+          fi
+          echo "App: $APP_PATH"
+          du -sh "$APP_PATH"
+          test -f "$APP_PATH/Info.plist"
+          echo "Bundle ID: $(plutil -extract CFBundleIdentifier raw "$APP_PATH/Info.plist")"
+          if [ ! -f "$APP_PATH/main.jsbundle" ]; then
+            echo "ERROR: no main.jsbundle inside the .app - JS was not embedded"
+            exit 1
+          fi
+          echo "Embedded bundle: $(du -sh "$APP_PATH/main.jsbundle")"
+          cd "$CM_BUILD_DIR"
+          rm -rf Payload "$IPA_NAME"
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry "$IPA_NAME" Payload
+          rm -rf Payload
+          ls -lh "$IPA_NAME"
+          SIZE=$(stat -f%z "$IPA_NAME")
+          if [ "$SIZE" -lt 1000000 ]; then
+            echo "ERROR: .ipa is only $SIZE bytes - something is still wrong."
+            exit 1
+          fi
+          unzip -l "$IPA_NAME" | head -20
+    artifacts:
+      - MesobWallet-unsigned.ipa
+      - $CM_BUILD_DIR/xcodebuild-user.log
+  ios-unsigned-agent:
+    name: Mesob Agent unsigned IPA (sideload)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: redesign-kinetik-ui
+          include: true
+          source: true
+      cancel_previous_builds: true
+    environment:
+      xcode: latest
+      node: 22
+      vars:
+        APP_DIR: mobile/apps/agent
+        IPA_NAME: MesobAgent-unsigned.ipa
+        CI: "true"
+        EXPO_NO_TELEMETRY: "1"
+    cache:
+      cache_paths:
+        - $HOME/.cache/yarn
+        - $HOME/Library/Caches/CocoaPods
+        - $CM_BUILD_DIR/mobile/apps/agent/ios/Pods
+    scripts:
+      - name: Show tool versions
+        script: |
+          set -euo pipefail
+          node --version
+          xcodebuild -version
+      - name: Install the Metal Toolchain (Xcode 26 ships it separately)
+        script: |
+          xcodebuild -downloadComponent MetalToolchain || echo "MetalToolchain download skipped/failed - continuing"
+      - name: Enable Yarn 1.22.22 and install JS dependencies
+        script: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare yarn@1.22.22 --activate
+          yarn --version
+          cd "$CM_BUILD_DIR/mobile"
+          yarn install --frozen-lockfile
+      - name: Expo prebuild (iOS) and pod install
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/$APP_DIR"
+          npx expo prebuild --platform ios --clean --no-install
+          echo "export NODE_BINARY=$(command -v node)" > ios/.xcode.env.local
+          cat ios/.xcode.env.local
+          cd ios && pod install
+      - name: Build unsigned Release app (signing OFF, one warm retry)
+        script: |
+          set -uo pipefail
+          cd "$CM_BUILD_DIR/$APP_DIR"
+          WORKSPACE=$(ls -d ios/*.xcworkspace | head -1)
+          PROJECT=$(ls -d ios/*.xcodeproj | head -1)
+          SCHEME=$(basename "$PROJECT" .xcodeproj)
+          echo "Workspace: $WORKSPACE"
+          echo "Project:   $PROJECT"
+          echo "Scheme:    $SCHEME"
+          run_build() {
+            xcodebuild \
+              -workspace "$WORKSPACE" \
+              -scheme "$SCHEME" \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination "generic/platform=iOS" \
+              -derivedDataPath "$CM_BUILD_DIR/build-agent" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              COMPILER_INDEX_STORE_ENABLE=NO \
+              build 2>&1 | tee -a "$CM_BUILD_DIR/xcodebuild-agent.log"
+            return ${PIPESTATUS[0]}
+          }
+          : > "$CM_BUILD_DIR/xcodebuild-agent.log"
+          run_build
+          STATUS=$?
+          if [ "$STATUS" -ne 0 ]; then
+            echo "########## First attempt failed (exit $STATUS) - retrying once with warm caches ##########"
+            run_build
+            STATUS=$?
+          fi
+          if [ "$STATUS" -ne 0 ]; then
+            echo "================ COMPILER ERRORS (extracted) ================"
+            grep -n -B1 -A6 "error:" "$CM_BUILD_DIR/xcodebuild-agent.log" | tail -120 || true
+            echo "============================================================="
+            exit "$STATUS"
+          fi
+      - name: Package unsigned IPA
+        script: |
+          set -euo pipefail
+          APP_PATH=$(find "$CM_BUILD_DIR/build-agent" -name "*.app" -path "*Release-iphoneos*" | head -1)
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: no .app found under Release-iphoneos - build did not produce the app."
+            find "$CM_BUILD_DIR/build-agent/Build/Products" -maxdepth 2 -type d || true
+            exit 1
+          fi
+          echo "App: $APP_PATH"
+          du -sh "$APP_PATH"
+          test -f "$APP_PATH/Info.plist"
+          echo "Bundle ID: $(plutil -extract CFBundleIdentifier raw "$APP_PATH/Info.plist")"
+          if [ ! -f "$APP_PATH/main.jsbundle" ]; then
+            echo "ERROR: no main.jsbundle inside the .app - JS was not embedded"
+            exit 1
+          fi
+          echo "Embedded bundle: $(du -sh "$APP_PATH/main.jsbundle")"
+          cd "$CM_BUILD_DIR"
+          rm -rf Payload "$IPA_NAME"
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry "$IPA_NAME" Payload
+          rm -rf Payload
+          ls -lh "$IPA_NAME"
+          SIZE=$(stat -f%z "$IPA_NAME")
+          if [ "$SIZE" -lt 1000000 ]; then
+            echo "ERROR: .ipa is only $SIZE bytes - something is still wrong."
+            exit 1
+          fi
+          unzip -l "$IPA_NAME" | head -20
+    artifacts:
+      - MesobAgent-unsigned.ipa
+      - $CM_BUILD_DIR/xcodebuild-agent.log
