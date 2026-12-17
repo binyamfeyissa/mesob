@@ -1,0 +1,141 @@
+name: iOS unsigned IPA (sideload)
+
+# Builds unsigned .ipa files for both Mesob apps on a cloud Mac.
+# Install on iPhone with SideStore / Sideloadly using a free Apple ID
+# (free-account signing expires after 7 days; refresh to keep using).
+# No Apple Developer account or certificates are used here.
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Which app to build
+        type: choice
+        options:
+          - both
+          - user
+          - agent
+        default: both
+  push:
+    branches:
+      - redesign-kinetik-ui
+    paths:
+      - "mobile/**"
+      - ".github/workflows/ios-unsigned-ipa.yml"
+
+permissions:
+  contents: read
+
+env:
+  CI: "true"
+  EXPO_NO_TELEMETRY: "1"
+
+jobs:
+  build-ipa:
+    name: ${{ matrix.label }} unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 60
+    # On manual runs, honour the app input; pushes build both.
+    if: github.event_name == 'push' || inputs.app == 'both' || inputs.app == matrix.app
+    concurrency:
+      group: ios-unsigned-ipa-${{ github.ref }}-${{ matrix.app }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: user
+            label: Mesob Wallet
+            ipa: MesobWallet-unsigned.ipa
+          - app: agent
+            label: Mesob Agent
+            ipa: MesobAgent-unsigned.ipa
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: yarn
+          cache-dependency-path: mobile/yarn.lock
+
+      - name: Enable Yarn 1.22.22 (repo packageManager)
+        run: |
+          corepack enable
+          corepack prepare yarn@1.22.22 --activate
+          yarn --version
+
+      # yarn.lock is the workspace lockfile. package-lock.json also exists in
+      # mobile/ from a one-off npm install; do not use it here.
+      - name: Install JS dependencies
+        working-directory: mobile
+        run: yarn install --frozen-lockfile
+
+      - name: Expo prebuild (iOS)
+        working-directory: mobile/apps/${{ matrix.app }}
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Point Xcode JS bundling at this Node
+        working-directory: mobile/apps/${{ matrix.app }}
+        run: |
+          echo "export NODE_BINARY=$(command -v node)" > ios/.xcode.env.local
+          cat ios/.xcode.env.local
+          ls ios
+
+      - name: Pod install
+        working-directory: mobile/apps/${{ matrix.app }}/ios
+        run: pod install
+
+      - name: Build unsigned Release app
+        working-directory: mobile/apps/${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          WORKSPACE=$(ls -d ios/*.xcworkspace | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Workspace: $WORKSPACE"
+          echo "Scheme: $SCHEME"
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            build
+
+      - name: Package unsigned IPA
+        working-directory: mobile/apps/${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "No .app found under build/Build/Products/Release-iphoneos"
+            find build/Build/Products -maxdepth 3 || true
+            exit 1
+          fi
+          echo "App: $APP_PATH"
+          test -f "$APP_PATH/Info.plist"
+          echo "Bundle ID: $(plutil -extract CFBundleIdentifier raw "$APP_PATH/Info.plist")"
+          echo "Version: $(plutil -extract CFBundleShortVersionString raw "$APP_PATH/Info.plist") ($(plutil -extract CFBundleVersion raw "$APP_PATH/Info.plist"))"
+          rm -rf Payload "${{ matrix.ipa }}"
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          test -f Payload/*.app/Info.plist
+          zip -r -y "${{ matrix.ipa }}" Payload > /dev/null
+          rm -rf Payload
+          ls -lh "${{ matrix.ipa }}"
+          unzip -l "${{ matrix.ipa }}" | head -n 20
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesob-${{ matrix.app }}-unsigned-ipa
+          path: mobile/apps/${{ matrix.app }}/${{ matrix.ipa }}
+          if-no-files-found: error
+          retention-days: 14
