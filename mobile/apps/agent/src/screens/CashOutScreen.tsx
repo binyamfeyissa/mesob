@@ -1,22 +1,16 @@
-import { ScrollView, StyleSheet, View } from "react-native";
+import { useRouter } from "expo-router";
 import { CashOutForm } from "../../../../src/features/cashops/CashOutForm";
-import { AgentHeader } from "../../../../src/components/AgentHeader";
+import { Header, Screen } from "../../../../src/components/mesob";
+import { useT } from "../../../../src/i18n";
 
+/** Standalone cash-out screen (operations hub embeds the form in-place). */
 export function CashOutScreen() {
+  const t = useT();
+  const router = useRouter();
   return (
-    <View style={styles.root}>
-      <AgentHeader title="Cash Out" subtitle="Process customer withdrawal request" showBack />
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: 110, paddingTop: 16 }}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <CashOutForm />
-      </ScrollView>
-    </View>
+    <Screen>
+      <Header title={t("agent.opsCashOutTitle")} subtitle={t("agent.opsCashOutDesc")} onBack={() => router.back()} />
+      <CashOutForm />
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#F9FAFC" },
-});

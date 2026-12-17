@@ -1,22 +1,16 @@
-import { ScrollView, StyleSheet, View } from "react-native";
+import { useRouter } from "expo-router";
 import { CashInForm } from "../../../../src/features/cashops/CashInForm";
-import { AgentHeader } from "../../../../src/components/AgentHeader";
+import { Header, Screen } from "../../../../src/components/mesob";
+import { useT } from "../../../../src/i18n";
 
+/** Standalone cash-in screen (operations hub embeds the form in-place). */
 export function CashInScreen() {
+  const t = useT();
+  const router = useRouter();
   return (
-    <View style={styles.root}>
-      <AgentHeader title="Cash In" subtitle="Deposit cash to customer account" showBack />
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: 110, paddingTop: 16 }}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <CashInForm />
-      </ScrollView>
-    </View>
+    <Screen>
+      <Header title={t("agent.opsCashInTitle")} subtitle={t("agent.opsCashInDesc")} onBack={() => router.back()} />
+      <CashInForm />
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#F9FAFC" },
-});

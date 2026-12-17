@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ActivityIndicator, View, StyleSheet, Alert } from "react-native";
+import { View, StyleSheet } from "react-native";
 import { Slot, useRouter, useSegments, useRootNavigationState } from "expo-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -11,7 +11,9 @@ import { queryClient } from "../../../src/api/queryClient";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { MesobThemeProvider, useThemeStore } from "../../../src/theme/mesob";
 import { useLanguageStore } from "../../../src/i18n";
-import { ToastProvider } from "../../../src/components/mesob";
+import { ToastProvider, useToast } from "../../../src/components/mesob";
+import { DotLoader } from "../../../src/components/kinetik/dot-loader";
+import { translate, useLanguageStore as useLangStore } from "../../../src/i18n";
 import { useKinetikTheme } from "../../../src/lib/kinetik/tokens/theme";
 
 export default function RootLayout() {
@@ -38,6 +40,7 @@ export default function RootLayout() {
 
 function AuthGuard() {
   const { colors } = useKinetikTheme();
+  const toast = useToast();
   const { isReady, isAuthenticated, hydrate, user, logout } = useAuthStore();
   const router = useRouter();
   const segments = useSegments();
@@ -51,14 +54,15 @@ function AuthGuard() {
 
     if (isAuthenticated && user && user.role !== "AGENT") {
       logout();
-      Alert.alert("Role Mismatch", "Users cannot log in to the Agent App. Please use the User App.");
+      const lang = useLangStore.getState().lang;
+      toast.show({ title: translate(lang, "auth.roleMismatchTitle"), description: translate(lang, "auth.roleMismatchUser"), tone: "danger" });
       return;
     }
 
     const inTabsGroup = segments[0] === "(tabs)";
     if (!isAuthenticated && segments[0] !== "login") {
       router.replace("/login");
-    } else if (isAuthenticated && !inTabsGroup) {
+    } else if (isAuthenticated && !inTabsGroup && segments[0] !== "notifications") {
       router.replace("/(tabs)/home");
     }
   }, [isAuthenticated, isReady, segments, rootNavigationState?.key, user, logout]);
@@ -68,7 +72,7 @@ function AuthGuard() {
       <Slot />
       {!isReady && (
         <View style={[StyleSheet.absoluteFill, styles.splash, { backgroundColor: colors.background }]}>
-          <ActivityIndicator color="#2563EB" size="large" />
+          <DotLoader />
         </View>
       )}
     </View>

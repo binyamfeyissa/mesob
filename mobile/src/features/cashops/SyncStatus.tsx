@@ -1,388 +1,172 @@
-import { View, Text, TouchableOpacity, StyleSheet, Alert } from "react-native";
+/**
+ * Offline queue status — Kinetik Phase 3. Queue reads/writes preserved:
+ * retry = resetToPending, dismiss = dismiss (confirm via PopDialog),
+ * Sync Now routes to the sync-progress screen which runs the sync engine.
+ */
 import { useCallback, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
-import { operationQueue, type QueuedOperation } from "../../sync/queue";
-import { colors } from "../../theme/tokens";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
-  ArrowReloadHorizontalIcon,
-  TickDouble01Icon,
-  Alert01Icon,
-  CloudSyncIcon,
-  CheckmarkCircle02Icon,
-  Coins01Icon,
-  SentIcon,
-  User01Icon,
+  ArrowReloadHorizontalIcon, ArrowUp01Icon, ArrowDown01Icon, UserAdd01Icon,
 } from "@hugeicons/core-free-icons";
+import { operationQueue, type QueuedOperation } from "../../sync/queue";
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { NoticeBar } from "../../components/kinetik/notice-bar";
+import { EmptyState } from "../../components/kinetik/empty-state";
+import { SwipeRow } from "../../components/kinetik/swipe-row";
+import { PopDialog } from "../../components/kinetik/pop-dialog";
+import { MesobRow, StatusPill, formatETB, useToast } from "../../components/mesob";
+import { useT } from "../../i18n";
 
-function formatOp(op: QueuedOperation): string {
-  const payload = op.payload as any;
-  const msisdn = payload.user_msisdn || payload.customer_msisdn || payload.msisdn || "";
-  const amount = payload.amount_minor;
-  const etb = amount != null ? `${(amount / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })} ETB` : "";
-
-  let label = "Operation";
-  if (op.type === "CASH_IN") label = "Cash Deposit";
-  else if (op.type === "CASH_OUT") label = "Cash Withdrawal";
-  else if (op.type === "ONBOARD") label = "Onboard";
-
-  return [label, msisdn, etb].filter(Boolean).join(" · ");
+export function opLabelKey(type: string): string {
+  if (type === "CASH_IN") return "agent.opCashIn";
+  if (type === "CASH_OUT") return "agent.opCashOut";
+  if (type === "ONBOARD") return "agent.opOnboard";
+  return "agent.opOther";
 }
 
-function statusConfig(status: QueuedOperation["status"]) {
-  switch (status) {
-    case "PENDING":
-      return { color: "#D97706", bg: "#FFF7ED", border: "#FED7AA", icon: CloudSyncIcon, label: "PENDING" };
-    case "SYNCED":
-      return { color: "#059669", bg: "#ECFDF5", border: "#A7F3D0", icon: TickDouble01Icon, label: "SYNCED" };
-    case "REJECTED":
-      return { color: "#DC2626", bg: "#FEF2F2", border: "#FECACA", icon: Alert01Icon, label: "REJECTED" };
-    default:
-      return { color: "#64748B", bg: "#F8FAFC", border: "#E2E8F0", icon: CloudSyncIcon, label: status };
-  }
+export function opDetails(op: QueuedOperation): { msisdn: string; amountMinor: number | null } {
+  const payload = op.payload as Record<string, unknown>;
+  const msisdn = String(payload.user_msisdn || payload.customer_msisdn || payload.msisdn || "");
+  const amount = typeof payload.amount_minor === "number" ? payload.amount_minor : null;
+  return { msisdn, amountMinor: amount };
 }
 
 export function SyncStatus() {
+  const t = useT();
+  const toast = useToast();
   const router = useRouter();
+  const { colors } = useKinetikTheme();
   const [ops, setOps] = useState<QueuedOperation[]>(() => operationQueue.getAll());
+  const [dismissId, setDismissId] = useState<string | null>(null);
+
+  const refresh = useCallback(() => setOps([...operationQueue.getAll()]), []);
+  useFocusEffect(refresh);
+
+  const activeOps = ops.filter((o) => o.status !== "SYNCED");
   const pendingCount = ops.filter((o) => o.status === "PENDING").length;
   const rejectedCount = ops.filter((o) => o.status === "REJECTED").length;
-
-  const refresh = () => setOps([...operationQueue.getAll()]);
-
-  useFocusEffect(
-    useCallback(() => {
-      refresh();
-    }, [])
-  );
-
-  const handleDismiss = (id: string) => {
-    operationQueue.dismiss(id);
-    refresh();
-  };
 
   const handleRetry = (id: string) => {
     operationQueue.resetToPending(id);
     refresh();
+    toast.show({ title: t("agent.syncRetry"), description: t("agent.syncQueueSub"), tone: "neutral" });
   };
 
-  const activeOps = ops.filter((o) => o.status !== "SYNCED");
+  const handleDismiss = () => {
+    if (dismissId) operationQueue.dismiss(dismissId);
+    setDismissId(null);
+    refresh();
+  };
 
   return (
-    <View style={styles.wrapper}>
-      {/* Header */}
-      <View style={styles.pageHeader}>
-        <View>
-          <Text style={styles.pageTitle}>Offline Queue</Text>
-          <Text style={styles.pageSubtitle}>
+    <View style={styles.wrap}>
+      <View style={styles.headRow}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.title, { color: colors.text }]}>{t("agent.syncTitle")}</Text>
+          <Text style={[styles.sub, { color: colors.textMuted }]}>
             {activeOps.length > 0
-              ? `${pendingCount} pending · ${rejectedCount} rejected`
-              : "All operations settled to server"}
+              ? t("agent.syncCounts", { pending: pendingCount, rejected: rejectedCount })
+              : t("agent.syncAllSettled")}
           </Text>
         </View>
-
-        {activeOps.length > 0 && (
-          <TouchableOpacity
-            style={styles.syncBtn}
-            onPress={() => router.push("/(tabs)/sync-progress" as any)}
+        {activeOps.length > 0 ? (
+          <Pressable
+            onPress={() => router.push("/(tabs)/sync-progress" as never)}
             accessibilityRole="button"
+            style={[styles.syncBtn, { backgroundColor: colors.ember }]}
           >
-            <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={14} color="#FFFFFF" />
-            <Text style={styles.syncBtnText}>Sync Now</Text>
-          </TouchableOpacity>
-        )}
+            <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={15} color={colors.onEmber} strokeWidth={2} />
+            <Text style={[styles.syncBtnText, { color: colors.onEmber }]}>{t("agent.syncNow")}</Text>
+          </Pressable>
+        ) : null}
       </View>
 
-      {/* Empty State Banner (Compact & Premium) */}
       {activeOps.length === 0 ? (
-        <View style={styles.syncedBanner}>
-          <View style={styles.syncedIconBg}>
-            <HugeiconsIcon icon={CheckmarkCircle02Icon} size={20} color="#059669" />
-          </View>
-          <View style={styles.syncedTextWrap}>
-            <Text style={styles.syncedTitle}>System Synced</Text>
-            <Text style={styles.syncedSubtitle}>All offline cash operations have been settled.</Text>
-          </View>
-          <View style={styles.readyBadge}>
-            <Text style={styles.readyBadgeText}>READY</Text>
-          </View>
-        </View>
+        <EmptyState title={t("agent.allSynced")} description={t("agent.syncEmptyText")} />
       ) : (
-        /* Queue Active List */
-        <View style={styles.list}>
+        <>
+          <NoticeBar
+            messages={[{ text: t("agent.syncCounts", { pending: pendingCount, rejected: rejectedCount }) }]}
+          />
           {activeOps.map((item) => {
-            const config = statusConfig(item.status);
-            const isCashIn = item.type === "CASH_IN";
-            const isCashOut = item.type === "CASH_OUT";
-            const IconComp = isCashIn ? Coins01Icon : isCashOut ? SentIcon : User01Icon;
-
-            return (
-              <View key={item.id} style={styles.row}>
-                <View style={styles.rowContent}>
-                  <View style={styles.iconBox}>
-                    <HugeiconsIcon
-                      icon={IconComp}
-                      size={18}
-                      color={isCashIn ? "#059669" : isCashOut ? "#D97706" : "#7C3AED"}
-                    />
-                  </View>
-
-                  <View style={styles.rowLeft}>
-                    <Text style={styles.opType}>{formatOp(item)}</Text>
-                    <Text style={styles.capturedAt}>
-                      {new Date(item.capturedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} ·{" "}
-                      {new Date(item.capturedAt).toLocaleDateString()}
-                    </Text>
-
-                    {item.syncError ? (
-                      <View style={styles.errorContainer}>
-                        <HugeiconsIcon icon={Alert01Icon} size={12} color="#DC2626" />
-                        <Text style={styles.errorText} numberOfLines={2}>
-                          {item.syncError}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-
-                  <View style={styles.rowRight}>
-                    <View style={[styles.badge, { backgroundColor: config.bg, borderColor: config.border }]}>
-                      <HugeiconsIcon icon={config.icon} size={11} color={config.color} />
-                      <Text style={[styles.badgeText, { color: config.color }]}>{config.label}</Text>
-                    </View>
-                  </View>
-                </View>
-
-                {item.status === "REJECTED" && (
-                  <View style={styles.actionRow}>
-                    <TouchableOpacity
-                      onPress={() => handleRetry(item.id)}
-                      style={[styles.actionBtn, { backgroundColor: "#EFF6FF", borderColor: "#BFDBFE" }]}
-                    >
-                      <Text style={[styles.actionText, { color: "#173B8F" }]}>Retry Sync</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      onPress={() => {
-                        Alert.alert("Dismiss Operation", "Remove this rejected operation from queue?", [
-                          { text: "Cancel", style: "cancel" },
-                          { text: "Dismiss", style: "destructive", onPress: () => handleDismiss(item.id) },
-                        ]);
-                      }}
-                      style={[styles.actionBtn, { backgroundColor: "#FEF2F2", borderColor: "#FECACA" }]}
-                    >
-                      <Text style={[styles.actionText, { color: "#DC2626" }]}>Dismiss</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
+            const { msisdn, amountMinor } = opDetails(item);
+            const label = t(opLabelKey(item.type));
+            const subtitle = [
+              msisdn,
+              amountMinor != null ? `ETB ${formatETB(amountMinor)}` : "",
+              new Date(item.capturedAt).toLocaleString(),
+            ].filter(Boolean).join(" · ");
+            const row = (
+              <View>
+              <MesobRow
+                icon={item.type === "CASH_IN" ? ArrowDown01Icon : item.type === "CASH_OUT" ? ArrowUp01Icon : UserAdd01Icon}
+                iconColor={colors.ember}
+                iconBg={colors.emberSoft}
+                title={label}
+                subtitle={subtitle}
+                trailing={
+                  <StatusPill
+                    label={item.status === "REJECTED" ? t("agent.syncRejected") : t("agent.syncPending")}
+                    tone={item.status === "REJECTED" ? "danger" : "warning"}
+                  />
+                }
+              />
+              {item.syncError ? (
+                <Text style={[styles.errorText, { color: colors.danger }]}>{item.syncError}</Text>
+              ) : null}
               </View>
             );
+            return item.status === "REJECTED" ? (
+              <SwipeRow
+                key={item.id}
+                accessibilityLabel={label}
+                leading={{
+                  key: "retry",
+                  label: t("agent.syncRetry"),
+                  tone: "success",
+                  onPress: () => handleRetry(item.id),
+                }}
+                trailing={[{
+                  key: "dismiss",
+                  label: t("agent.syncDismiss"),
+                  tone: "danger",
+                  onPress: () => setDismissId(item.id),
+                }]}
+              >
+                {row}
+              </SwipeRow>
+            ) : (
+              <View key={item.id}>{row}</View>
+            );
           })}
-        </View>
+        </>
       )}
+
+      <PopDialog
+        visible={dismissId !== null}
+        onClose={() => setDismissId(null)}
+        title={t("agent.syncDismissTitle")}
+        message={t("agent.syncDismissText")}
+        actions={[
+          { label: t("common.cancel"), onPress: () => setDismissId(null) },
+          { label: t("agent.syncDismiss"), tone: "danger", onPress: handleDismiss },
+        ]}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    width: "100%",
-  },
-
-  pageHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 10,
-  },
-
-  pageTitle: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#0F172A",
-  },
-
-  pageSubtitle: {
-    fontSize: 11,
-    color: "#64748B",
-    marginTop: 1,
-  },
-
+  wrap: { gap: 12 },
+  headRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  title: { fontSize: 16, fontWeight: "800" },
+  sub: { fontSize: 12, marginTop: 2 },
   syncBtn: {
-    height: 32,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: "#173B8F",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
+    flexDirection: "row", alignItems: "center", gap: 6,
+    borderRadius: 999, paddingHorizontal: 14, height: 38,
   },
-
-  syncBtnText: {
-    color: "#FFFFFF",
-    fontWeight: "700",
-    fontSize: 11,
-  },
-
-  syncedBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#ECFDF5",
-    borderRadius: 16,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: "#A7F3D0",
-    gap: 10,
-  },
-
-  syncedIconBg: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  syncedTextWrap: {
-    flex: 1,
-  },
-
-  syncedTitle: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#065F46",
-  },
-
-  syncedSubtitle: {
-    fontSize: 10,
-    color: "#047857",
-    marginTop: 1,
-  },
-
-  readyBadge: {
-    backgroundColor: "#D1FAE5",
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: "#6EE7B7",
-  },
-
-  readyBadgeText: {
-    fontSize: 9,
-    fontWeight: "800",
-    color: "#065F46",
-    letterSpacing: 0.5,
-  },
-
-  list: {
-    gap: 10,
-  },
-
-  row: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-
-  rowContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-
-  iconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: "#F8FAFC",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 10,
-  },
-
-  rowLeft: {
-    flex: 1,
-    marginRight: 8,
-  },
-
-  rowRight: {
-    alignItems: "flex-end",
-  },
-
-  opType: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#0F172A",
-  },
-
-  capturedAt: {
-    fontSize: 10,
-    color: "#64748B",
-    marginTop: 2,
-  },
-
-  errorContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FEF2F2",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    gap: 4,
-    marginTop: 6,
-  },
-
-  errorText: {
-    fontSize: 10,
-    fontWeight: "600",
-    color: "#DC2626",
-    flex: 1,
-  },
-
-  badge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderWidth: 1,
-  },
-
-  badgeText: {
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 0.5,
-  },
-
-  actionRow: {
-    flexDirection: "row",
-    gap: 8,
-    marginTop: 10,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: "#F1F5F9",
-  },
-
-  actionBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    flex: 1,
-    alignItems: "center",
-    borderWidth: 1,
-  },
-
-  actionText: {
-    fontSize: 11,
-    fontWeight: "700",
-  },
+  syncBtnText: { fontSize: 12.5, fontWeight: "800" },
+  errorText: { fontSize: 11.5, fontWeight: "600", marginTop: 6, paddingHorizontal: 4 },
 });

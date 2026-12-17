@@ -1,26 +1,15 @@
-import { ScrollView, StyleSheet, View } from "react-native";
+import { useRouter } from "expo-router";
 import { OnboardForm } from "../../../../src/features/cashops/OnboardForm";
-import { AgentHeader } from "../../../../src/components/AgentHeader";
+import { Header, Screen } from "../../../../src/components/mesob";
+import { useT } from "../../../../src/i18n";
 
 export function OnboardScreen() {
+  const t = useT();
+  const router = useRouter();
   return (
-    <View style={styles.root}>
-      <AgentHeader
-        title="Onboard Customer"
-        subtitle="Register a new customer account"
-        showBack={true}
-      />
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: 110, paddingTop: 16 }}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <OnboardForm />
-      </ScrollView>
-    </View>
+    <Screen>
+      <Header title={t("agent.onboardTitle")} subtitle={t("agent.opsOnboardDesc")} onBack={() => router.back()} />
+      <OnboardForm />
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#F9FAFC" },
-});

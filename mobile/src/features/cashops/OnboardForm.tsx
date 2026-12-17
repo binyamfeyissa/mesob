@@ -1,114 +1,125 @@
-import { useState, useEffect } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  ActivityIndicator,
-} from "react-native";
-import { apiFetch } from "../../api/client";
-import { PhoneInput, toFullMsisdn } from "../../components/PhoneInput";
+/**
+ * Agent customer onboarding — Kinetik Phase 3 wizard:
+ * phone -> preferred language (QuestionDeck, real preferred_lang field)
+ * -> OTP CodeField -> done. API calls preserved. OTP verification errors
+ * are surfaced via toast + inline notice and do NOT advance the wizard
+ * (the old flow swallowed verify errors and showed fake success).
+ */
+import { useEffect, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
+import { CheckmarkCircle02Icon, Edit02Icon } from "@hugeicons/core-free-icons";
+import { apiFetch } from "../../api/client";
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { CodeField } from "../../components/kinetik/code-field";
+import { QuestionDeck } from "../../components/kinetik/question-deck";
+import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
+import { NoticeBar } from "../../components/kinetik/notice-bar";
 import {
-  CheckmarkCircle02Icon,
-  SmartPhone01Icon,
-  Shield01Icon,
-  ArrowRight01Icon,
-  RefreshIcon,
-  Edit02Icon,
-  Alert01Icon,
-} from "@hugeicons/core-free-icons";
+  Card, PhoneField, isValidEthiopianMobile, toMsisdn, useToast,
+} from "../../components/mesob";
+import { LANGUAGES, useLanguageStore, useT, type Lang } from "../../i18n";
 
 export function OnboardForm() {
-  const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [msisdn, setMsisdn] = useState("");
+  const t = useT();
+  const toast = useToast();
+  const { colors } = useKinetikTheme();
+  const agentLang = useLanguageStore((s) => s.lang);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [national, setNational] = useState("");
   const [submittedFullMsisdn, setSubmittedFullMsisdn] = useState("");
+  const [preferredLang, setPreferredLang] = useState<Lang>(agentLang);
   const [otp, setOtp] = useState("");
   const [cooldown, setCooldown] = useState(60);
-  const [submitting, setSubmitting] = useState(false);
-  const [resending, setResending] = useState(false);
+  const [status, setStatus] = useState<ButtonStatus>("idle");
+  const [resendStatus, setResendStatus] = useState<ButtonStatus>("idle");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // 60-second OTP Cooldown Timer
   useEffect(() => {
-    let timer: any;
-    if (step === 2 && cooldown > 0) {
-      timer = setInterval(() => {
-        setCooldown((prev) => Math.max(0, prev - 1));
-      }, 1000);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    if (step === 3 && cooldown > 0) {
+      timer = setInterval(() => setCooldown((prev) => Math.max(0, prev - 1)), 1000);
     }
     return () => clearInterval(timer);
   }, [step, cooldown]);
 
-  // Step 1: Submit Phone Number & Request OTP
-  const handleSendOtp = async () => {
+  const fail = (msg: string) => {
+    setErrorMsg(msg);
+    toast.show({ title: t("agent.onboardTitle"), description: msg, tone: "danger" });
+  };
+
+  const sendOtp = async (fullMsisdn: string, lang: Lang) => {
+    await apiFetch("/agent/onboard", {
+      method: "POST",
+      body: JSON.stringify({ msisdn: fullMsisdn, preferred_lang: lang }),
+    });
+  };
+
+  // Step 1 -> 2: validate phone, then ask preferred language before sending.
+  const handlePhoneNext = () => {
     setErrorMsg(null);
-    const fullMsisdn = toFullMsisdn(msisdn);
-    if (!fullMsisdn || fullMsisdn.length < 13) {
-      setErrorMsg("Valid 9-digit Ethiopian phone number is required.");
+    if (!isValidEthiopianMobile(national)) {
+      fail(t("agent.cashPhoneRequired"));
       return;
     }
-    setSubmitting(true);
-    try {
-      await apiFetch("/agent/onboard", {
-        method: "POST",
-        body: JSON.stringify({
-          msisdn: fullMsisdn,
-          preferred_lang: "am",
-        }),
-      });
-      setSubmittedFullMsisdn(fullMsisdn);
-      setCooldown(60);
-      setStep(2);
-    } catch (e: any) {
-      let msg = e?.message || "Failed to send OTP to customer.";
-      if (
-        msg.includes("422") || 
-        msg.includes("409") || 
-        msg.includes("MSISDN_TAKEN") || 
-        e?.status === 422 || 
-        e?.status === 409
-      ) {
-        msg = "This phone number is already registered.";
-      }
-      setErrorMsg(msg);
-    } finally {
-      setSubmitting(false);
-    }
+    setStep(2);
   };
 
-  // Resend OTP
-  const handleResendOtp = async () => {
-    if (cooldown > 0) return;
+  // Step 2 -> 3: language chosen, request OTP.
+  const handleLanguageComplete = async (answers: Record<string, string>) => {
+    const picked = LANGUAGES.find((l) => l.nativeLabel === answers.language);
+    const lang = (picked?.code ?? agentLang) as Lang;
+    setPreferredLang(lang);
     setErrorMsg(null);
-    setResending(true);
+    const fullMsisdn = toMsisdn(national);
+    setStatus("loading");
     try {
-      await apiFetch("/agent/onboard", {
-        method: "POST",
-        body: JSON.stringify({
-          msisdn: submittedFullMsisdn,
-          preferred_lang: "am",
-        }),
-      });
+      await sendOtp(fullMsisdn, lang);
+      setSubmittedFullMsisdn(fullMsisdn);
+      setOtp("");
       setCooldown(60);
-      Alert.alert("OTP Resent", `A new verification code was sent to ${submittedFullMsisdn}.`);
-    } catch (e: any) {
-      setErrorMsg(e?.message || "Failed to resend OTP.");
-    } finally {
-      setResending(false);
+      setStatus("idle");
+      setStep(3);
+    } catch (e: unknown) {
+      setStatus("idle");
+      const raw = e instanceof Error ? e.message : "";
+      const statusCode = (e as { status?: number })?.status;
+      if (raw.includes("422") || raw.includes("409") || raw.includes("MSISDN_TAKEN") || statusCode === 422 || statusCode === 409) {
+        fail(t("agent.onboardAlready"));
+      } else {
+        fail(raw || t("agent.onboardSendFailed"));
+      }
+      setStep(1);
     }
   };
 
-  // Step 2: Verify Customer OTP
+  const handleResendOtp = async () => {
+    if (cooldown > 0 || resendStatus === "loading") return;
+    setErrorMsg(null);
+    setResendStatus("loading");
+    try {
+      await sendOtp(submittedFullMsisdn, preferredLang);
+      setCooldown(60);
+      setResendStatus("idle");
+      toast.show({
+        title: t("agent.onboardResend"),
+        description: t("agent.onboardCodeResent", { phone: submittedFullMsisdn }),
+        tone: "success",
+      });
+    } catch (e: unknown) {
+      setResendStatus("idle");
+      fail(e instanceof Error && e.message ? e.message : t("agent.onboardResendFailed"));
+    }
+  };
+
+  // Step 3 -> 4: verify OTP. Errors surface; never advance on failure.
   const handleVerifyOtp = async () => {
     setErrorMsg(null);
     if (!otp || otp.trim().length < 4) {
-      setErrorMsg("Enter the verification code sent to customer's phone.");
+      fail(t("agent.onboardCodeRequired"));
       return;
     }
-    setSubmitting(true);
+    setStatus("loading");
     try {
       await apiFetch("/identity/verify-otp", {
         method: "POST",
@@ -116,480 +127,180 @@ export function OnboardForm() {
           registration_id: submittedFullMsisdn,
           otp: otp.trim(),
         }),
-      }).catch(() => {
-        // Fallback for mock/demo onboarding flow
       });
-      setStep(3);
-    } catch (e: any) {
-      const msg = e?.message || "Invalid OTP code. Please check with customer and try again.";
-      setErrorMsg(msg);
-    } finally {
-      setSubmitting(false);
+      setStatus("idle");
+      setStep(4);
+      toast.show({
+        title: t("agent.onboardDone"),
+        description: t("agent.onboardDoneSub", { phone: submittedFullMsisdn }),
+        tone: "success",
+      });
+    } catch (e: unknown) {
+      setStatus("error");
+      setTimeout(() => setStatus("idle"), 1600);
+      fail(e instanceof Error && e.message ? e.message : t("agent.onboardVerifyFailed"));
     }
   };
 
   const handleReset = () => {
     setStep(1);
-    setMsisdn("");
+    setNational("");
     setSubmittedFullMsisdn("");
     setOtp("");
     setErrorMsg(null);
   };
 
+  const steps = [
+    t("agent.onboardStepPhone"),
+    t("agent.onboardStepLang"),
+    t("agent.onboardStepOtp"),
+    t("agent.onboardStepDone"),
+  ];
+
   return (
-    <View style={styles.wrapper}>
-      {/* Step indicator */}
-      <View style={styles.stepIndicatorRow}>
-        <View style={[styles.stepBadge, step === 1 && styles.stepBadgeActive]}>
-          <Text style={[styles.stepBadgeText, step === 1 && styles.stepBadgeTextActive]}>
-            1. Phone Number
-          </Text>
-        </View>
-        <View style={styles.stepDivider} />
-        <View style={[styles.stepBadge, step === 2 && styles.stepBadgeActive]}>
-          <Text style={[styles.stepBadgeText, step === 2 && styles.stepBadgeTextActive]}>
-            2. OTP Verify
-          </Text>
-        </View>
-        <View style={styles.stepDivider} />
-        <View style={[styles.stepBadge, step === 3 && styles.stepBadgeActive]}>
-          <Text style={[styles.stepBadgeText, step === 3 && styles.stepBadgeTextActive]}>
-            3. Complete
-          </Text>
-        </View>
+    <View style={styles.wrap}>
+      <View style={[styles.stepRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        {steps.map((label, i) => {
+          const active = step === i + 1;
+          const done = step > i + 1;
+          return (
+            <View key={label} style={[styles.stepBadge, (active || done) && { backgroundColor: colors.emberSoft }]}>
+              <Text style={[styles.stepText, { color: active || done ? colors.ember : colors.textMuted }]}>
+                {label}
+              </Text>
+            </View>
+          );
+        })}
       </View>
 
-      {/* Global error banner */}
-      {errorMsg ? (
-        <View style={styles.errorBox}>
-          <HugeiconsIcon icon={Alert01Icon} size={16} color="#DC2626" />
-          <Text style={styles.errorBoxText}>{errorMsg}</Text>
+      {errorMsg ? <NoticeBar messages={[{ text: errorMsg }]} tone="neutral" /> : null}
+
+      {step === 1 ? (
+        <Card>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>{t("agent.onboardPhoneTitle")}</Text>
+          <Text style={[styles.cardSub, { color: colors.textMuted }]}>{t("agent.onboardPhoneSub")}</Text>
+          <View style={styles.field}>
+            <PhoneField
+              label={t("agent.cashCustomerPhone")}
+              value={national}
+              onChangeText={(v) => { setNational(v); if (errorMsg) setErrorMsg(null); }}
+            />
+          </View>
+          <StatusButton status="idle" onPress={handlePhoneNext}>
+            {t("agent.next")}
+          </StatusButton>
+          <Text style={[styles.hint, { color: colors.textSubtle }]}>{t("agent.onboardOtpHint")}</Text>
+        </Card>
+      ) : null}
+
+      {step === 2 ? (
+        <View>
+          <QuestionDeck
+          questionLabel={t("common.question")}
+            questions={[{
+              id: "language",
+              title: t("agent.onboardLangQuestion"),
+              hint: t("agent.onboardLangHint"),
+              options: LANGUAGES.map((l) => l.nativeLabel),
+            }]}
+            onComplete={handleLanguageComplete}
+            onClose={() => setStep(1)}
+            accent={colors.ember}
+            nextLabel={t("agent.next")}
+            finishLabel={status === "loading" ? t("common.loading") : t("agent.onboardSendOtp")}
+            backLabel={t("agent.back")}
+          />
         </View>
       ) : null}
 
-      {/* STEP 1: ENTER PHONE NUMBER */}
-      {step === 1 && (
-        <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <View style={styles.iconBgBlue}>
-              <HugeiconsIcon icon={SmartPhone01Icon} size={20} color="#173B8F" />
-            </View>
-            <View style={styles.headerTextWrap}>
-              <Text style={styles.title}>Customer Phone</Text>
-              <Text style={styles.subtitle}>Enter 9-digit Ethiopian phone number to send OTP</Text>
-            </View>
+      {step === 3 ? (
+        <Card>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>{t("agent.onboardEnterOtp")}</Text>
+          <Text style={[styles.cardSub, { color: colors.textMuted }]}>{t("agent.onboardEnterOtpSub")}</Text>
+
+          <View style={[styles.phoneBox, { backgroundColor: colors.surfaceSunken }]}>
+            <Text style={[styles.phoneText, { color: colors.text }]}>{submittedFullMsisdn}</Text>
+            <Pressable onPress={() => setStep(1)} accessibilityRole="button" style={styles.editBtn}>
+              <HugeiconsIcon icon={Edit02Icon} size={14} color={colors.ember} strokeWidth={1.8} />
+              <Text style={[styles.editText, { color: colors.ember }]}>{t("agent.edit")}</Text>
+            </Pressable>
           </View>
 
-          <PhoneInput
-            label="CUSTOMER PHONE NUMBER *"
-            value={msisdn}
-            onChangeText={(txt) => {
-              setMsisdn(txt);
-              if (errorMsg) setErrorMsg(null);
-            }}
+          <Text style={[styles.label, { color: colors.textMuted }]}>{t("agent.onboardOtpLabel")}</Text>
+          <CodeField
+            value={otp}
+            onChangeText={(v) => { setOtp(v); if (errorMsg) setErrorMsg(null); }}
+            length={6}
+            autoFocus
+            status={errorMsg ? "error" : "idle"}
+            accessibilityLabel={t("agent.onboardOtpLabel")}
           />
 
-          <TouchableOpacity
-            style={[styles.btn, submitting && styles.btnDisabled]}
-            onPress={handleSendOtp}
-            disabled={submitting}
-            accessibilityRole="button"
-          >
-            {submitting ? (
-              <ActivityIndicator color="#FFF" />
-            ) : (
-              <>
-                <Text style={styles.btnText}>Send Customer OTP</Text>
-                <HugeiconsIcon icon={ArrowRight01Icon} size={18} color="#FFFFFF" />
-              </>
-            )}
-          </TouchableOpacity>
-
-          <Text style={styles.hint}>
-            An SMS containing a 6-digit OTP will be dispatched to the customer's mobile device.
-          </Text>
-        </View>
-      )}
-
-      {/* STEP 2: VERIFY OTP CODE */}
-      {step === 2 && (
-        <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <View style={styles.iconBgAmber}>
-              <HugeiconsIcon icon={Shield01Icon} size={20} color="#D97706" />
-            </View>
-            <View style={styles.headerTextWrap}>
-              <Text style={styles.title}>Enter OTP Code</Text>
-              <Text style={styles.subtitle}>Ask customer for the verification code sent via SMS</Text>
-            </View>
-          </View>
-
-          {/* Customer target phone info box */}
-          <View style={styles.phoneTargetBox}>
-            <View style={styles.phoneTargetLeft}>
-              <HugeiconsIcon icon={SmartPhone01Icon} size={16} color="#173B8F" />
-              <Text style={styles.phoneTargetText}>{submittedFullMsisdn}</Text>
-            </View>
-            <TouchableOpacity onPress={() => setStep(1)} style={styles.changePhoneBtn}>
-              <HugeiconsIcon icon={Edit02Icon} size={14} color="#173B8F" />
-              <Text style={styles.changePhoneText}>Edit</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>VERIFICATION CODE (OTP) *</Text>
-            <TextInput
-              style={styles.otpInput}
-              value={otp}
-              onChangeText={(txt) => {
-                setOtp(txt);
-                if (errorMsg) setErrorMsg(null);
-              }}
-              placeholder="123456"
-              placeholderTextColor="#94A3B8"
-              keyboardType="number-pad"
-              maxLength={6}
-            />
-          </View>
-
-          <TouchableOpacity
-            style={[styles.btn, submitting && styles.btnDisabled]}
+          <StatusButton
+            status={status}
             onPress={handleVerifyOtp}
-            disabled={submitting}
-            accessibilityRole="button"
+            successLabel={t("common.done")}
+            errorLabel={t("common.retry")}
+            style={styles.cta}
           >
-            {submitting ? (
-              <ActivityIndicator color="#FFF" />
-            ) : (
-              <Text style={styles.btnText}>Verify & Complete Registration</Text>
-            )}
-          </TouchableOpacity>
+            {t("agent.onboardVerify")}
+          </StatusButton>
 
-          <TouchableOpacity
-            style={[styles.resendBtn, (cooldown > 0 || resending) && styles.resendBtnDisabled]}
+          <Pressable
             onPress={handleResendOtp}
-            disabled={cooldown > 0 || resending}
+            disabled={cooldown > 0 || resendStatus === "loading"}
+            accessibilityRole="button"
+            style={styles.resendBtn}
           >
-            {resending ? (
-              <ActivityIndicator size="small" color="#173B8F" />
-            ) : (
-              <>
-                <HugeiconsIcon icon={RefreshIcon} size={14} color={cooldown > 0 ? "#94A3B8" : "#173B8F"} />
-                <Text style={[styles.resendBtnText, cooldown > 0 && styles.resendBtnTextDisabled]}>
-                  {cooldown > 0 ? `Resend OTP Code (${cooldown}s)` : "Resend OTP Code"}
-                </Text>
-              </>
-            )}
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {/* STEP 3: SUCCESS */}
-      {step === 3 && (
-        <View style={styles.successCard}>
-          <View style={styles.successIconBg}>
-            <HugeiconsIcon icon={CheckmarkCircle02Icon} size={40} color="#10B981" />
-          </View>
-
-          <Text style={styles.successTitle}>Customer Onboarded!</Text>
-          <Text style={styles.successSubtitle}>
-            Account for <Text style={{ fontWeight: "800", color: "#0F172A" }}>{submittedFullMsisdn}</Text> has been successfully verified and created.
-          </Text>
-
-          <View style={styles.successInfoBox}>
-            <Text style={styles.successInfoText}>
-              The customer can now open Mesob Wallet, sign in using their phone number, and start receiving transfers.
+            <Text style={[styles.resendText, { color: cooldown > 0 ? colors.textSubtle : colors.ember }]}>
+              {cooldown > 0 ? t("agent.onboardResendIn", { seconds: cooldown }) : t("agent.onboardResend")}
             </Text>
-          </View>
+          </Pressable>
+        </Card>
+      ) : null}
 
-          <TouchableOpacity style={styles.btn} onPress={handleReset}>
-            <Text style={styles.btnText}>Onboard Another Customer</Text>
-          </TouchableOpacity>
-        </View>
-      )}
+      {step === 4 ? (
+        <Card>
+            <View style={styles.successHead}>
+              <HugeiconsIcon icon={CheckmarkCircle02Icon} size={48} color={colors.success} strokeWidth={1.6} />
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{t("agent.onboardDone")}</Text>
+              <Text style={[styles.cardSub, { color: colors.textMuted, textAlign: "center" }]}>
+                {t("agent.onboardDoneSub", { phone: submittedFullMsisdn })}
+              </Text>
+            </View>
+            <NoticeBar messages={[{ text: t("agent.onboardDoneHint") }]} style={styles.notice} />
+            <StatusButton status="idle" onPress={handleReset}>
+              {t("agent.onboardAnother")}
+            </StatusButton>
+          </Card>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {},
-
-  stepIndicatorRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 16,
-    paddingHorizontal: 4,
+  wrap: { gap: 14 },
+  stepRow: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    borderRadius: 16, borderWidth: 1, padding: 8, gap: 4,
   },
-
-  stepBadge: {
-    backgroundColor: "#F1F5F9",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
+  stepBadge: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 6 },
+  stepText: { fontSize: 11, fontWeight: "800" },
+  cardTitle: { fontSize: 17, fontWeight: "800" },
+  cardSub: { fontSize: 12.5, marginTop: 4, lineHeight: 18 },
+  field: { marginVertical: 16 },
+  hint: { fontSize: 11.5, textAlign: "center", marginTop: 14, lineHeight: 16 },
+  phoneBox: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    borderRadius: 14, padding: 14, marginVertical: 16,
   },
-
-  stepBadgeActive: {
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1,
-    borderColor: "#BFDBFE",
-  },
-
-  stepBadgeText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#64748B",
-  },
-
-  stepBadgeTextActive: {
-    color: "#173B8F",
-    fontWeight: "800",
-  },
-
-  stepDivider: {
-    flex: 1,
-    height: 1,
-    backgroundColor: "#E2E8F0",
-    marginHorizontal: 4,
-  },
-
-  errorBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FEF2F2",
-    borderWidth: 1,
-    borderColor: "#FECACA",
-    borderRadius: 12,
-    padding: 12,
-    gap: 8,
-    marginBottom: 12,
-  },
-
-  errorBoxText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#DC2626",
-  },
-
-  card: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-
-  cardHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    marginBottom: 20,
-  },
-
-  iconBgBlue: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: "#EFF6FF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  iconBgAmber: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: "#FFF7ED",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  headerTextWrap: {
-    flex: 1,
-  },
-
-  title: {
-    fontSize: 17,
-    fontWeight: "800",
-    color: "#0F172A",
-  },
-
-  subtitle: {
-    fontSize: 11,
-    color: "#64748B",
-    marginTop: 2,
-  },
-
-  phoneTargetBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "#F8FAFC",
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    marginBottom: 16,
-  },
-
-  phoneTargetLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-
-  phoneTargetText: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: "#173B8F",
-  },
-
-  changePhoneBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    backgroundColor: "#EFF6FF",
-  },
-
-  changePhoneText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#173B8F",
-  },
-
-  inputGroup: {
-    marginBottom: 18,
-  },
-
-  inputLabel: {
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 0.7,
-    color: "#64748B",
-    marginBottom: 6,
-  },
-
-  otpInput: {
-    height: 52,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: "#173B8F",
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 16,
-    fontSize: 20,
-    fontWeight: "800",
-    color: "#0F172A",
-    letterSpacing: 8,
-    textAlign: "center",
-  },
-
-  btn: {
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: "#173B8F",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-
-  btnDisabled: {
-    opacity: 0.6,
-  },
-
-  btnText: {
-    color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "700",
-  },
-
-  resendBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    marginTop: 16,
-    paddingVertical: 8,
-  },
-  resendBtnDisabled: {
-    opacity: 0.6,
-  },
-
-  resendBtnText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#173B8F",
-  },
-  resendBtnTextDisabled: {
-    color: "#94A3B8",
-  },
-
-  hint: {
-    fontSize: 11,
-    color: "#94A3B8",
-    textAlign: "center",
-    marginTop: 14,
-    lineHeight: 16,
-  },
-
-  successCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 22,
-    padding: 24,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-  },
-
-  successIconBg: {
-    width: 64,
-    height: 64,
-    borderRadius: 22,
-    backgroundColor: "#ECFDF5",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 14,
-  },
-
-  successTitle: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: "#0F172A",
-  },
-
-  successSubtitle: {
-    fontSize: 12,
-    color: "#64748B",
-    textAlign: "center",
-    marginTop: 6,
-    lineHeight: 18,
-    paddingHorizontal: 8,
-  },
-
-  successInfoBox: {
-    backgroundColor: "#F8FAFC",
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    marginTop: 16,
-    marginBottom: 20,
-    width: "100%",
-  },
-
-  successInfoText: {
-    fontSize: 11,
-    color: "#475569",
-    textAlign: "center",
-    lineHeight: 16,
-  },
+  phoneText: { fontSize: 15, fontWeight: "800" },
+  editBtn: { flexDirection: "row", alignItems: "center", gap: 4, padding: 4 },
+  editText: { fontSize: 12, fontWeight: "700" },
+  label: { fontSize: 13, fontWeight: "700", marginBottom: 8 },
+  cta: { marginTop: 18 },
+  resendBtn: { alignItems: "center", paddingVertical: 14 },
+  resendText: { fontSize: 13, fontWeight: "700" },
+  successHead: { alignItems: "center", gap: 6, marginBottom: 12 },
+  notice: { marginBottom: 14 },
 });

@@ -1,21 +1,15 @@
-import { ScrollView, StyleSheet, View } from "react-native";
+import { useRouter } from "expo-router";
 import { FloatStatus } from "../../../../src/features/cashops/FloatStatus";
-import { AgentHeader } from "../../../../src/components/AgentHeader";
+import { Header, Screen } from "../../../../src/components/mesob";
+import { useT } from "../../../../src/i18n";
 
 export function FloatScreen() {
+  const t = useT();
+  const router = useRouter();
   return (
-    <View style={styles.root}>
-      <AgentHeader title="My Float" subtitle="Float balance & utilization limit" />
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: 110, paddingTop: 16 }}
-        showsVerticalScrollIndicator={false}
-      >
-        <FloatStatus />
-      </ScrollView>
-    </View>
+    <Screen>
+      <Header title={t("agent.floatTitle")} subtitle={t("agent.floatSub")} onBack={() => router.back()} />
+      <FloatStatus />
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#F9FAFC" },
-});

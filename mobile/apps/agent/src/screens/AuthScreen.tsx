@@ -1,65 +1,68 @@
-import { useState, useEffect } from "react";
+/**
+ * Agent login — Kinetik Phase 3. PhoneField -> PinPad (auto-submit at 6
+ * digits) + StatusButton. Login API, role check, session and agent-region
+ * caching preserved exactly. No biometric flow existed for agents, so none
+ * is invented here.
+ */
+import { useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  ActivityIndicator,
-  Image,
-  BackHandler,
+  BackHandler, Image, KeyboardAvoidingView, Platform, Pressable,
+  ScrollView, StyleSheet, Text, View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { HugeiconsIcon } from "@hugeicons/react-native";
-import { CallIcon, LockIcon, EyeIcon, EyeOffIcon } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../../../src/api/client";
 import { useAuthStore } from "../../../../src/lib/authStore";
-import { colors } from "../../../../src/theme/tokens";
-import { sanitizeEthiopianPhone, toFullMsisdn } from "../../../../src/components/PhoneInput";
+import { useKinetikTheme } from "../../../../src/lib/kinetik/tokens/theme";
+import { StatusButton, type ButtonStatus } from "../../../../src/components/kinetik/status-button";
+import { NoticeBar } from "../../../../src/components/kinetik/notice-bar";
+import {
+  LanguagePicker, PhoneField, PinDots, PinPad,
+  isValidEthiopianMobile, toMsisdn, useToast,
+} from "../../../../src/components/mesob";
+import { useT } from "../../../../src/i18n";
 
 const DEMO_AGENT = { msisdn: "+251911000004", pin: "111111" };
+const PIN_LENGTH = 6;
 
 export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
+  const t = useT();
+  const toast = useToast();
+  const { colors } = useKinetikTheme();
   const { setSession } = useAuthStore();
-  const [msisdn, setMsisdn] = useState("");
+  const [national, setNational] = useState("");
   const [pin, setPin] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [pinVisible, setPinVisible] = useState(false);
-  const [step, setStep] = useState("login");
+  const [status, setStatus] = useState<ButtonStatus>("idle");
+  const [step, setStep] = useState<"phone" | "pin">("phone");
   const [error, setError] = useState<string | null>(null);
-
   const [storedMsisdn, setStoredMsisdn] = useState("");
 
   useEffect(() => {
     AsyncStorage.getItem("msisdn").then((val) => {
-      if (val) setStoredMsisdn(val);
+      if (val) {
+        setStoredMsisdn(val);
+        setStep("pin");
+      }
     });
   }, []);
 
   useEffect(() => {
     const onBackPress = () => {
-      if (step === "otp" || step === "setpin") {
-        setStep("register");
-        return true;
-      } else if (step === "register") {
-        setStep("login");
+      if (step === "pin" && !storedMsisdn) {
+        setStep("phone");
+        setPin("");
         return true;
       }
       return false;
     };
     const backHandler = BackHandler.addEventListener("hardwareBackPress", onBackPress);
     return () => backHandler.remove();
-  }, [step]);
+  }, [step, storedMsisdn]);
 
   const doLogin = async (m: string, p: string) => {
-    setLoading(true);
+    setStatus("loading");
     setError(null);
-    const fullMsisdn = m.startsWith("+251") ? m : toFullMsisdn(m);
+    const fullMsisdn = m.startsWith("+251") ? m : toMsisdn(m);
     try {
       const res = await apiFetch<{
         data: {
@@ -77,8 +80,15 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
       });
 
       if (res.data.role !== "AGENT") {
-        setError("Access Denied: This app is for agents only.");
-        setLoading(false);
+        setStatus("error");
+        setPin("");
+        setError(t("auth.roleMismatchUser"));
+        toast.show({
+          title: t("auth.roleMismatchTitle"),
+          description: t("auth.roleMismatchUser"),
+          tone: "danger",
+        });
+        setTimeout(() => setStatus("idle"), 1600);
         return;
       }
 
@@ -101,133 +111,164 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
         // Non-fatal — OnboardForm falls back to default region
       }
 
+      setStatus("success");
       onAuthenticated();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Try again");
-    } finally {
-      setLoading(false);
+      setStatus("error");
+      setPin("");
+      setError(e instanceof Error ? e.message : t("common.retry"));
+      setTimeout(() => setStatus("idle"), 1600);
+    }
+  };
+
+  const targetMsisdn = storedMsisdn || national;
+
+  const onDigit = (d: string) => {
+    if (status === "loading" || pin.length >= PIN_LENGTH) return;
+    const next = pin + d;
+    setPin(next);
+    setError(null);
+    if (next.length === PIN_LENGTH) {
+      if (!targetMsisdn) {
+        setError(t("agent.loginEnterPhonePin"));
+        setPin("");
+        return;
+      }
+      doLogin(targetMsisdn, next);
     }
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.flex}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={styles.flex}
+      >
         <ScrollView
           contentContainerStyle={styles.container}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Logo */}
-          <View style={styles.logoContainer}>
+          <View style={styles.logoWrap}>
             <Image
               source={require("../../../../src/assets/images/mesob logo ver.png")}
-              style={styles.logoImage}
+              style={styles.logo}
             />
           </View>
+          <Text style={[styles.heading, { color: colors.text }]}>{t("agent.loginTitle")}</Text>
+          <Text style={[styles.subheading, { color: colors.textMuted }]}>{t("agent.loginSub")}</Text>
 
-          <Text style={styles.heading}>Mesob Agent Console</Text>
-          <Text style={styles.subheading}>Log in with your registered agent credentials</Text>
+          {error ? <NoticeBar messages={[{ text: error }]} tone="neutral" style={styles.notice} /> : null}
 
-          {/* Form Fields */}
-          <View style={styles.fieldGroup}>
-            {storedMsisdn ? (
-              <View style={{ marginBottom: 24, alignItems: "center" }}>
-                <Text style={styles.fieldLabel}>WELCOME BACK</Text>
-                <Text style={{ fontSize: 18, fontWeight: "700", color: "#111827", marginTop: 4 }}>{storedMsisdn}</Text>
-              </View>
-            ) : (
-              <>
-                <Text style={styles.fieldLabel}>PHONE NUMBER</Text>
-                <View style={styles.inputWrapper}>
-                  <View style={styles.countryCode}>
-                    <Text style={styles.flagEmoji}>🇪🇹</Text>
-                    <Text style={styles.countryCodeText}>+251</Text>
-                  </View>
-                  <View style={styles.divider} />
-                  <TextInput
-                    style={styles.input}
-                    value={msisdn}
-                    onChangeText={(val) => setMsisdn(sanitizeEthiopianPhone(val))}
-                    keyboardType="phone-pad"
-                    placeholder="911 223 344"
-                    placeholderTextColor="#9CA3AF"
-                    autoComplete="tel"
-                    maxLength={11}
-                    accessibilityLabel="Phone number"
-                  />
-                </View>
-              </>
-            )}
-
-            <Text style={[styles.fieldLabel, { marginTop: storedMsisdn ? 0 : 16 }]}>SECURITY PIN</Text>
-            <View style={styles.inputWrapper}>
-              <HugeiconsIcon icon={LockIcon} size={18} color="#6B7280" strokeWidth={1.8} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, styles.inputFlex]}
-                value={pin}
-                onChangeText={setPin}
-                keyboardType="number-pad"
-                secureTextEntry={!pinVisible}
-                maxLength={6}
-                placeholder="••••••"
-                placeholderTextColor="#9CA3AF"
-                accessibilityLabel="PIN"
+          {step === "phone" ? (
+            <View style={styles.section}>
+              <PhoneField
+                label={t("agent.loginPhone")}
+                value={national}
+                onChangeText={setNational}
+                autoFocus
               />
-              <TouchableOpacity onPress={() => setPinVisible((v) => !v)} style={styles.eyeBtn}>
-                <HugeiconsIcon
-                  icon={pinVisible ? EyeIcon : EyeOffIcon}
-                  size={18}
-                  color="#6B7280"
-                  strokeWidth={1.8}
-                />
-              </TouchableOpacity>
+              <StatusButton
+                status="idle"
+                disabled={!isValidEthiopianMobile(national)}
+                onPress={() => {
+                  if (!isValidEthiopianMobile(national)) {
+                    setError(t("agent.loginPhoneInvalid"));
+                    return;
+                  }
+                  setError(null);
+                  setStep("pin");
+                }}
+                style={styles.cta}
+              >
+                {t("agent.next")}
+              </StatusButton>
             </View>
-          </View>
+          ) : (
+            <View style={styles.section}>
+              {storedMsisdn ? (
+                <View style={styles.welcome}>
+                  <Text style={[styles.welcomeLabel, { color: colors.textMuted }]}>
+                    {t("agent.loginWelcomeBack").toUpperCase()}
+                  </Text>
+                  <Text style={[styles.welcomePhone, { color: colors.text }]}>{storedMsisdn}</Text>
+                </View>
+              ) : (
+                <Pressable
+                  onPress={() => { setStep("phone"); setPin(""); }}
+                  accessibilityRole="button"
+                  style={styles.welcome}
+                >
+                  <Text style={[styles.welcomePhone, { color: colors.text }]}>{toMsisdn(national)}</Text>
+                  <Text style={[styles.changePhone, { color: colors.ember }]}>
+                    {t("agent.loginChangePhone")}
+                  </Text>
+                </Pressable>
+              )}
 
-          {error && (
-            <View style={styles.errorContainer}>
-              <Text style={styles.errorText}>{error}</Text>
+              <Text style={[styles.pinTitle, { color: colors.text }]}>{t("agent.loginPinTitle")}</Text>
+              <PinDots length={PIN_LENGTH} filled={pin.length} error={status === "error"} />
+              <PinPad
+                onDigit={onDigit}
+                onDelete={() => setPin((p) => p.slice(0, -1))}
+                deleteLabel={t("agent.loginDelete")}
+                disabled={status === "loading"}
+              />
+
+              <StatusButton
+                status={status}
+                disabled={pin.length < PIN_LENGTH}
+                onPress={() => {
+                  if (!targetMsisdn || pin.length < PIN_LENGTH) {
+                    setError(t("agent.loginEnterPhonePin"));
+                    return;
+                  }
+                  doLogin(targetMsisdn, pin);
+                }}
+                successLabel={t("common.done")}
+                errorLabel={t("common.retry")}
+                style={styles.cta}
+              >
+                {t("agent.loginSignIn")}
+              </StatusButton>
+
+              {storedMsisdn ? (
+                <Pressable
+                  style={styles.notYou}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    AsyncStorage.clear();
+                    setStoredMsisdn("");
+                    setNational("");
+                    setPin("");
+                    setStep("phone");
+                  }}
+                >
+                  <Text style={[styles.notYouText, { color: colors.danger }]}>
+                    {t("agent.loginNotYou")}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           )}
 
-          {storedMsisdn && (
-            <TouchableOpacity 
-              style={{ alignItems: "center", marginBottom: 24 }}
-              onPress={() => {
-                AsyncStorage.clear();
-                setStoredMsisdn("");
-                setMsisdn("");
-              }}
-            >
-              <Text style={{ color: "#EF4444", fontWeight: "700", fontSize: 14 }}>Not you? Log in as another agent</Text>
-            </TouchableOpacity>
-          )}
-
-          <TouchableOpacity
-            style={[styles.btn, loading && styles.btnDisabled]}
-            onPress={() => {
-              const targetMsisdn = storedMsisdn || msisdn;
-              if (!targetMsisdn || !pin) { setError("Enter phone and PIN"); return; }
-              doLogin(targetMsisdn, pin);
-            }}
-            disabled={loading}
-            accessibilityRole="button"
-          >
-            {loading ? <ActivityIndicator color="#FFF" /> : <Text style={styles.btnText}>Log In as Agent</Text>}
-          </TouchableOpacity>
-
-          <View style={styles.demoSection}>
-            <Text style={styles.demoLabel}>DEMO AGENT ACCOUNT</Text>
-            <TouchableOpacity
-              style={styles.demoBtn}
+          <View style={[styles.demo, { borderTopColor: colors.border }]}>
+            <Text style={[styles.demoLabel, { color: colors.textSubtle }]}>
+              {t("agent.loginDemo").toUpperCase()}
+            </Text>
+            <Pressable
               onPress={() => doLogin(DEMO_AGENT.msisdn, DEMO_AGENT.pin)}
-              disabled={loading}
+              disabled={status === "loading"}
               accessibilityRole="button"
+              style={[styles.demoBtn, { backgroundColor: colors.emberSoft, borderColor: colors.border }]}
             >
-              <Text style={styles.demoBtnText}>Use Demo: {DEMO_AGENT.msisdn}</Text>
-              <Text style={styles.demoBtnSub}>PIN: {DEMO_AGENT.pin}</Text>
-            </TouchableOpacity>
+              <Text style={[styles.demoBtnText, { color: colors.ember }]}>
+                {t("agent.loginUseDemo", { phone: DEMO_AGENT.msisdn })}
+              </Text>
+            </Pressable>
           </View>
+
+          <LanguagePicker />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -235,109 +276,27 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#FFFFFF" },
+  safe: { flex: 1 },
   flex: { flex: 1 },
-  container: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 20, paddingBottom: 40 },
-  errorContainer: {
-    backgroundColor: "#FEF2F2",
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 24,
-    alignItems: "center",
-  },
-  errorText: {
-    color: "#EF4444",
-    fontSize: 14,
-    fontWeight: "500",
-  },
-  
-  logoContainer: {
-    alignItems: "center",
-    marginBottom: 20,
-    marginTop: 10,
-  },
-  logoImage: {
-    width: 110,
-    height: 110,
-    resizeMode: "contain",
-  },
-  heading: {
-    fontSize: 26,
-    fontWeight: "800",
-    color: "#111827",
-    textAlign: "center",
-    marginBottom: 6,
-  },
-  subheading: {
-    fontSize: 14,
-    color: "#6B7280",
-    textAlign: "center",
-    marginBottom: 28,
-  },
-  fieldGroup: { marginBottom: 24 },
-  fieldLabel: {
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-    color: "#94A3B8",
-    marginBottom: 8,
-  },
-  inputWrapper: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    paddingHorizontal: 16,
-    height: 56,
-  },
-  countryCode: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginRight: 10,
-  },
-  countryCodeText: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#111827",
-    marginLeft: 6,
-  },
-  flagEmoji: { fontSize: 20 },
-  divider: { width: 1, height: 26, backgroundColor: "#E5E7EB", marginRight: 12 },
-  inputIcon: { marginRight: 10 },
-  input: { flex: 1, fontSize: 16, color: "#111827", height: "100%", fontWeight: "500" },
-  inputFlex: { flex: 1 },
-  eyeBtn: { padding: 4 },
-  btn: {
-    backgroundColor: "#1B4FDE",
-    borderRadius: 16,
-    height: 56,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#1B4FDE",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  btnDisabled: { opacity: 0.6 },
-  btnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "800" },
-  demoSection: {
-    marginTop: 32,
-    paddingTop: 24,
-    borderTopWidth: 1,
-    borderTopColor: "#F3F4F6",
-    alignItems: "center",
-  },
-  demoLabel: { fontSize: 10, fontWeight: "800", letterSpacing: 0.8, color: "#94A3B8", marginBottom: 12 },
+  container: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 20, paddingBottom: 40, gap: 16 },
+  logoWrap: { alignItems: "center", marginTop: 10 },
+  logo: { width: 110, height: 110, resizeMode: "contain" },
+  heading: { fontSize: 26, fontWeight: "800", textAlign: "center", letterSpacing: -0.4 },
+  subheading: { fontSize: 14, textAlign: "center", marginTop: -8 },
+  notice: { marginTop: 4 },
+  section: { gap: 6 },
+  cta: { marginTop: 18 },
+  welcome: { alignItems: "center", gap: 4, marginBottom: 8 },
+  welcomeLabel: { fontSize: 11, fontWeight: "800", letterSpacing: 0.8 },
+  welcomePhone: { fontSize: 18, fontWeight: "800" },
+  changePhone: { fontSize: 13, fontWeight: "700" },
+  pinTitle: { fontSize: 16, fontWeight: "800", textAlign: "center" },
+  notYou: { alignItems: "center", paddingVertical: 14 },
+  notYouText: { fontWeight: "700", fontSize: 14 },
+  demo: { borderTopWidth: 1, paddingTop: 20, alignItems: "center", gap: 10 },
+  demoLabel: { fontSize: 10, fontWeight: "800", letterSpacing: 0.8 },
   demoBtn: {
-    backgroundColor: "#DBEAFE",
-    borderRadius: 14,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    alignItems: "center",
+    borderRadius: 14, borderWidth: 1, paddingHorizontal: 20, paddingVertical: 12, alignItems: "center",
   },
-  demoBtnText: { fontSize: 13, fontWeight: "700", color: "#1E3A8A" },
-  demoBtnSub: { fontSize: 11, color: "#3B82F6", marginTop: 2, fontWeight: "600" },
+  demoBtnText: { fontSize: 13, fontWeight: "800" },
 });

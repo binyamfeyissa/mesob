@@ -1,47 +1,46 @@
+/**
+ * Agent cash-in — Kinetik Phase 3. PhoneField + MoneyField + confirm dialog
+ * + StatusButton + toast. API, idempotency key and offline-queue behaviour
+ * preserved exactly: 4xx business errors surface and are NOT enqueued;
+ * network failures enqueue for sync and show the queued NoticeBar.
+ */
 import { useState } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  Image,
-  ActivityIndicator,
-} from "react-native";
-import { HugeiconsIcon } from "@hugeicons/react-native";
-import {
-  SmartPhone01Icon,
-  Coins01Icon,
-  CheckmarkCircle02Icon,
-  Shield01Icon,
-  SentIcon,
-} from "@hugeicons/core-free-icons";
+import { StyleSheet, Text, View } from "react-native";
+import { useQueryClient } from "@tanstack/react-query";
 import { generateCaptureKey } from "../../sync/idempotency";
 import { operationQueue } from "../../sync/queue";
-import { colors } from "../../theme/tokens";
-import { sanitizeEthiopianPhone, toFullMsisdn } from "../../components/PhoneInput";
 import { apiFetch, ApiError, getAccessToken } from "../../api/client";
-import { useQueryClient } from "@tanstack/react-query";
+import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { MoneyField } from "../../components/kinetik/money-field";
+import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
+import { NoticeBar } from "../../components/kinetik/notice-bar";
+import { FilterChips } from "../../components/kinetik/filter-chips";
+import { PopDialog } from "../../components/kinetik/pop-dialog";
+import {
+  Card, PhoneField, formatETB, isValidEthiopianMobile, toMsisdn, useToast,
+} from "../../components/mesob";
+import { useT } from "../../i18n";
+
+const PRESETS = [100, 500, 1000, 5000];
 
 export function CashInForm() {
+  const t = useT();
+  const toast = useToast();
+  const { colors } = useKinetikTheme();
   const queryClient = useQueryClient();
-  const [msisdn, setMsisdn] = useState("");
-  const [amountETB, setAmountETB] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [national, setNational] = useState("");
+  const [amountMinor, setAmountMinor] = useState(0);
+  const [status, setStatus] = useState<ButtonStatus>("idle");
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [queuedFor, setQueuedFor] = useState<string | null>(null);
 
-  const parsedAmount = parseFloat(amountETB) || 0;
+  const parsedAmount = amountMinor / 100;
 
   const handleSubmit = async () => {
-    const fullMsisdn = toFullMsisdn(msisdn);
-    if (!fullMsisdn || fullMsisdn.length < 13 || isNaN(parsedAmount) || parsedAmount <= 0) {
-      Alert.alert("Invalid input", "Enter a valid 9-digit phone number and amount.");
-      return;
-    }
-    setLoading(true);
+    const fullMsisdn = toMsisdn(national);
+    setConfirmOpen(false);
+    setStatus("loading");
     const captureKey = generateCaptureKey();
-    const amountMinor = Math.round(parsedAmount * 100);
-
     try {
       if (getAccessToken()) {
         await apiFetch("/agent/cash-in", {
@@ -53,12 +52,14 @@ export function CashInForm() {
             captured_at: new Date().toISOString(),
           }),
         });
-        
-        // Refresh agent float and recent transactions globally
         queryClient.invalidateQueries({ queryKey: ["agent-float"] });
         queryClient.invalidateQueries({ queryKey: ["agent-recent-transactions"] });
-        
-        Alert.alert("Success", `Cash-in of ${parsedAmount.toLocaleString("en-US")} ETB for ${fullMsisdn} completed.`);
+        setStatus("success");
+        toast.show({
+          title: t("cashIn"),
+          description: t("agent.cashInSuccess", { amount: formatETB(amountMinor), phone: fullMsisdn }),
+          tone: "success",
+        });
       } else {
         operationQueue.enqueue({
           id: captureKey,
@@ -66,409 +67,140 @@ export function CashInForm() {
           payload: { user_msisdn: fullMsisdn, amount_minor: amountMinor },
           capturedAt: new Date().toISOString(),
         });
-        Alert.alert("Saved Offline", `Cash-in for ${fullMsisdn} saved. Sync when back online.`);
+        setStatus("success");
+        setQueuedFor(fullMsisdn);
+        toast.show({
+          title: t("agent.cashQueuedTitle"),
+          description: t("agent.cashQueuedText", { phone: fullMsisdn }),
+          tone: "warning",
+        });
       }
-      setMsisdn("");
-      setAmountETB("");
-    } catch (e: any) {
+      setNational("");
+      setAmountMinor(0);
+    } catch (e: unknown) {
       if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
-        // Business logic failure from server (e.g. 422 USER_NOT_FOUND)
-        // Show clean error message and DO NOT enqueue for offline sync!
-        const rawMsg = e.message || "Transaction failed";
+        // Business logic failure (e.g. 422 USER_NOT_FOUND): surface, do NOT enqueue.
+        const rawMsg = e.message || t("agent.cashFailedTitle");
         const cleanMsg = rawMsg.includes(":") ? rawMsg.split(":").slice(1).join(":").trim() : rawMsg;
-        Alert.alert("Cash In Failed", cleanMsg || rawMsg);
+        setStatus("error");
+        toast.show({ title: t("agent.cashFailedTitle"), description: cleanMsg || rawMsg, tone: "danger" });
       } else {
-        // True network drop or offline failure
+        // True network drop or offline failure: queue for sync.
         operationQueue.enqueue({
           id: captureKey,
           type: "CASH_IN",
           payload: { user_msisdn: fullMsisdn, amount_minor: amountMinor },
           capturedAt: new Date().toISOString(),
         });
-        Alert.alert("Saved Offline", `Couldn't reach server. Cash-in saved for sync.`);
-        setMsisdn("");
-        setAmountETB("");
+        setStatus("success");
+        setQueuedFor(fullMsisdn);
+        toast.show({ title: t("agent.cashQueuedTitle"), description: t("agent.cashQueuedOffline"), tone: "warning" });
+        setNational("");
+        setAmountMinor(0);
       }
     } finally {
-      setLoading(false);
+      setTimeout(() => setStatus("idle"), 1600);
     }
   };
 
+  const onConfirmPress = () => {
+    if (!isValidEthiopianMobile(national) || amountMinor <= 0) {
+      toast.show({ title: t("agent.cashFailedTitle"), description: t("agent.cashInvalid"), tone: "danger" });
+      return;
+    }
+    setConfirmOpen(true);
+  };
+
   return (
-    <View style={styles.container}>
-      {/* Hero Header Card */}
-      <View style={styles.heroCard}>
-        <Image
-          source={require("../../assets/images/mesob icon for light background.png")}
-          style={styles.heroWatermark}
-          resizeMode="contain"
+    <View style={styles.wrap}>
+      {queuedFor ? (
+        <NoticeBar
+          messages={[{ text: t("agent.cashQueuedText", { phone: queuedFor }) }]}
+          onDismiss={() => setQueuedFor(null)}
         />
+      ) : null}
 
-        <View style={styles.heroTop}>
-          <View style={styles.heroBadge}>
-            <View style={styles.badgeDot} />
-            <Text style={styles.badgeText}>INSTANT DEPOSIT</Text>
-          </View>
-          <View style={styles.feeChip}>
-            <Text style={styles.feeChipText}>0% Fee</Text>
-          </View>
-        </View>
+      <Card>
+        <PhoneField
+          label={t("agent.cashCustomerPhone")}
+          value={national}
+          onChangeText={setNational}
+        />
+      </Card>
 
-        <Text style={styles.heroTitle}>Customer Cash In</Text>
-        <Text style={styles.heroDesc}>
-          Deposit physical cash into customer wallet. Funds settle instantly to customer balance.
-        </Text>
-      </View>
+      <Card>
+        <Text style={[styles.label, { color: colors.textMuted }]}>{t("agent.cashAmount")}</Text>
+        <MoneyField
+          value={amountMinor}
+          onChangeValue={setAmountMinor}
+          label={t("agent.cashAmount")}
+          currency="ETB "
+        />
+        <FilterChips
+          accessibilityLabel={t("agent.cashAmount")}
+          multiple={false}
+          options={PRESETS.map((p) => ({ value: String(p), label: `+${p.toLocaleString("en-US")}` }))}
+          value={PRESETS.includes(parsedAmount) ? [String(parsedAmount)] : []}
+          onValueChange={(vals) => {
+            const v = vals[vals.length - 1];
+            if (v) setAmountMinor(Number(v) * 100);
+          }}
+          style={styles.presets}
+        />
+      </Card>
 
-      {/* Customer Phone Input Card */}
-      <View style={styles.card}>
-        <Text style={styles.cardLabel}>CUSTOMER PHONE NUMBER</Text>
-        <View style={styles.phoneInputRow}>
-          <View style={styles.flagBadge}>
-            <Text style={styles.flagEmoji}>🇪🇹</Text>
-            <Text style={styles.countryCode}>+251</Text>
-          </View>
-          <TextInput
-            style={styles.phoneInput}
-            value={msisdn}
-            onChangeText={(val) => setMsisdn(sanitizeEthiopianPhone(val))}
-            keyboardType="phone-pad"
-            placeholder="911 223 344"
-            placeholderTextColor="#94A3B8"
-            maxLength={11}
-            accessibilityLabel="Customer phone number"
-          />
-          <HugeiconsIcon icon={SmartPhone01Icon} size={20} color="#64748B" />
-        </View>
-      </View>
-
-      {/* Deposit Amount Card */}
-      <View style={styles.card}>
-        <Text style={styles.cardLabel}>DEPOSIT AMOUNT (ETB)</Text>
-        
-        <View style={styles.amountDisplay}>
-          <Text style={styles.currencyPrefix}>ETB</Text>
-          <TextInput
-            style={styles.amountInput}
-            value={amountETB}
-            onChangeText={setAmountETB}
-            keyboardType="decimal-pad"
-            placeholder="0"
-            placeholderTextColor="#CBD5E1"
-            accessibilityLabel="Deposit Amount"
-          />
-        </View>
-
-        {/* Quick Amount Preset Chips */}
-        <View style={styles.presetGrid}>
-          {[100, 500, 1000, 5000].map((preset) => (
-            <TouchableOpacity
-              key={preset}
-              style={[
-                styles.presetChip,
-                parsedAmount === preset && styles.presetChipActive,
-              ]}
-              onPress={() => setAmountETB(preset.toString())}
-              activeOpacity={0.7}
-            >
-              <Text
-                style={[
-                  styles.presetText,
-                  parsedAmount === preset && styles.presetTextActive,
-                ]}
-              >
-                +{preset.toLocaleString("en-US")}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
-
-      {/* Transaction Summary Card */}
-      {parsedAmount > 0 && (
-        <View style={styles.summaryCard}>
-          <View style={styles.summaryTitleRow}>
-            <HugeiconsIcon icon={Coins01Icon} size={18} color={colors.primary} />
-            <Text style={styles.summaryTitle}>Transaction Summary</Text>
-          </View>
-
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Customer Phone:</Text>
-            <Text style={styles.summaryValue}>+251 {msisdn || "—"}</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Deposit Amount:</Text>
-            <Text style={styles.summaryValueHighlight}>
-              ETB {parsedAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+      {amountMinor > 0 ? (
+        <Card>
+          <Text style={[styles.summaryTitle, { color: colors.text }]}>{t("agent.cashSummary")}</Text>
+          <View style={styles.row}>
+            <Text style={[styles.rowLabel, { color: colors.textMuted }]}>{t("agent.cashCustomer")}</Text>
+            <Text style={[styles.rowValue, { color: colors.text }]}>
+              {national ? toMsisdn(national) : "—"}
             </Text>
           </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Settlement Time:</Text>
-            <Text style={styles.summaryValue}>Instant ⚡</Text>
+          <View style={styles.row}>
+            <Text style={[styles.rowLabel, { color: colors.textMuted }]}>{t("agent.cashAmount")}</Text>
+            <Text style={[styles.rowValue, { color: colors.ember }]}>ETB {formatETB(amountMinor)}</Text>
           </View>
-        </View>
-      )}
+          <View style={styles.row}>
+            <Text style={[styles.rowLabel, { color: colors.textMuted }]}>{t("agent.cashSettlement")}</Text>
+            <Text style={[styles.rowValue, { color: colors.text }]}>{t("agent.cashInstant")}</Text>
+          </View>
+        </Card>
+      ) : null}
 
-      {/* Submit Action Button */}
-      <TouchableOpacity
-        style={[styles.submitBtn, loading && styles.btnDisabled]}
-        onPress={handleSubmit}
-        disabled={loading}
-        activeOpacity={0.85}
+      <StatusButton
+        status={status}
+        onPress={onConfirmPress}
+        successLabel={t("common.done")}
+        errorLabel={t("common.retry")}
       >
-        {loading ? (
-          <ActivityIndicator color="#FFF" />
-        ) : (
-          <View style={styles.submitBtnContent}>
-            <HugeiconsIcon icon={SentIcon} size={20} color="#FFF" />
-            <Text style={styles.submitBtnText}>Confirm Cash In Deposit</Text>
-          </View>
-        )}
-      </TouchableOpacity>
+        {t("agent.cashConfirmIn")}
+      </StatusButton>
+
+      <PopDialog
+        visible={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        title={t("agent.cashConfirmTitle")}
+        message={t("agent.cashConfirmText", {
+          amount: formatETB(amountMinor),
+          phone: national ? toMsisdn(national) : "",
+        })}
+        actions={[
+          { label: t("common.cancel"), onPress: () => setConfirmOpen(false) },
+          { label: t("common.confirm"), tone: "primary", onPress: handleSubmit },
+        ]}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    gap: 16,
-  },
-
-  heroCard: {
-    backgroundColor: "#173B8F",
-    borderRadius: 24,
-    padding: 20,
-    position: "relative",
-    overflow: "hidden",
-    shadowColor: "#173B8F",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.25,
-    shadowRadius: 14,
-    elevation: 4,
-  },
-  heroWatermark: {
-    position: "absolute",
-    right: -20,
-    bottom: -20,
-    width: 140,
-    height: 140,
-    opacity: 0.12,
-  },
-  heroTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 12,
-  },
-  heroBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "rgba(255, 255, 255, 0.16)",
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.25)",
-  },
-  badgeDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "#10B981",
-  },
-  badgeText: {
-    color: "#FFFFFF",
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 0.5,
-  },
-  feeChip: {
-    backgroundColor: "rgba(16, 185, 129, 0.2)",
-    borderRadius: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderWidth: 1,
-    borderColor: "rgba(16, 185, 129, 0.4)",
-  },
-  feeChipText: {
-    color: "#34D399",
-    fontSize: 10,
-    fontWeight: "800",
-  },
-  heroTitle: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: "#FFFFFF",
-    marginBottom: 4,
-    letterSpacing: -0.4,
-  },
-  heroDesc: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: "rgba(255, 255, 255, 0.8)",
-  },
-
-  card: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 22,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: "#E8EDF3",
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.03,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  cardLabel: {
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-    color: "#64748B",
-    marginBottom: 10,
-  },
-
-  phoneInputRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#F8FAFC",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    paddingHorizontal: 12,
-    height: 52,
-    gap: 10,
-  },
-  flagBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingRight: 8,
-    borderRightWidth: 1,
-    borderRightColor: "#CBD5E1",
-  },
-  flagEmoji: { fontSize: 16 },
-  countryCode: { fontSize: 14, fontWeight: "700", color: "#1E293B" },
-  phoneInput: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#0F172A",
-  },
-
-  amountDisplay: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#F8FAFC",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    paddingHorizontal: 16,
-    height: 60,
-    marginBottom: 12,
-  },
-  currencyPrefix: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: "#64748B",
-    marginRight: 8,
-  },
-  amountInput: {
-    flex: 1,
-    fontSize: 28,
-    fontWeight: "900",
-    color: "#0F172A",
-    letterSpacing: -1,
-  },
-
-  presetGrid: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  presetChip: {
-    flex: 1,
-    backgroundColor: "#EEF4FF",
-    borderWidth: 1,
-    borderColor: "#DCE6FE",
-    borderRadius: 12,
-    paddingVertical: 8,
-    alignItems: "center",
-  },
-  presetChipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  presetText: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: colors.primary,
-  },
-  presetTextActive: {
-    color: "#FFFFFF",
-  },
-
-  summaryCard: {
-    backgroundColor: "#F4F7FF",
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#E4EDFF",
-    gap: 8,
-  },
-  summaryTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginBottom: 4,
-  },
-  summaryTitle: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#1E293B",
-  },
-  summaryRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  summaryLabel: {
-    fontSize: 12,
-    color: "#64748B",
-  },
-  summaryValue: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#1E293B",
-  },
-  summaryValueHighlight: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: colors.primary,
-  },
-
-  submitBtn: {
-    backgroundColor: colors.primary,
-    height: 54,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
-    elevation: 4,
-    marginTop: 4,
-  },
-  btnDisabled: { opacity: 0.6 },
-  submitBtnContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  submitBtnText: {
-    color: "#FFFFFF",
-    fontSize: 15,
-    fontWeight: "800",
-  },
+  wrap: { gap: 14 },
+  label: { fontSize: 13, fontWeight: "700", marginBottom: 8 },
+  presets: { marginTop: 14 },
+  summaryTitle: { fontSize: 15, fontWeight: "800", marginBottom: 10 },
+  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 5 },
+  rowLabel: { fontSize: 13 },
+  rowValue: { fontSize: 13.5, fontWeight: "800" },
 });
