@@ -30,7 +30,7 @@ export function useWalletBalance() {
   return {
     ...query,
     accountId,
-    balanceMinor: query.data?.data?.balance_minor ?? 0,
+    balanceMinor: Number(query.data?.data?.balance_minor) || 0,
     hasBalance: query.data?.data?.balance_minor != null,
   };
 }

@@ -44,8 +44,11 @@ export default function HelpScreen() {
           questions={FAQ_KEYS.map((k) => ({
             id: k,
             title: t(`auth.q${k}`),
-            hint: t("auth.faqAnswer"),
-            options: [t(`auth.a${k}`)],
+            content: (
+              <Text style={[styles.answer, { color: colors.textMuted }]}>
+                {t(`auth.a${k}`)}
+              </Text>
+            ),
           }))}
           onComplete={() => setDone(true)}
           accent={colors.azure}
@@ -61,6 +64,7 @@ export default function HelpScreen() {
           icon={HelpCircleIcon}
           title={t("auth.helpContactTitle")}
           subtitle={t("auth.helpContactBody")}
+          onPress={() => router.push("/agent-chat")}
         />
       </View>
     </Screen>
@@ -69,6 +73,7 @@ export default function HelpScreen() {
 
 const styles = StyleSheet.create({
   subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 20 },
-  deck: { marginHorizontal: -6 },
+  deck: { marginHorizontal: 0 },
+  answer: { fontSize: 16, lineHeight: 24, flexShrink: 1, flexWrap: "wrap" },
   contact: { marginTop: 24 },
 });

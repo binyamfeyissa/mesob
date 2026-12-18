@@ -1,7 +1,9 @@
 /**
- * Profile — Kinetik Profile template structure: avatar in a turning
- * blue/gold ring, real stat tiles, grouped settings cards (not a flat
- * list). Real data only: GET /identity/me (thin: may omit name/tier),
+ * Profile — minimized: ONE Kinetik Vital Arcs card summarizing the
+ * user (user icon, name/phone, KYC tier arc + disc), then minimal
+ * grouped rows (KYC/PIN/theme/language switcher/server/help/logout).
+ * Language is a switcher control only, never shown as user data.
+ * Real data only: GET /identity/me (thin: may omit name/tier),
  * PATCH /identity/me/language, POST /identity/pin/change,
  * POST /identity/kyc/upgrade, POST /identity/logout.
  * Theme Switch: the WHOLE row is the press target (before, only the
@@ -17,12 +19,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Animated, {
-  Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming,
+  useAnimatedStyle, useSharedValue, withTiming,
 } from "react-native-reanimated";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
 import {
   ArrowRight01Icon, Calendar01Icon, HelpCircleIcon, InformationCircleIcon,
-  Invoice01Icon, LockIcon, Moon02Icon, Notification01Icon, ShieldUserIcon, Sun01Icon,
+  Invoice01Icon, LockIcon, Moon02Icon, Notification01Icon, ShieldUserIcon, Sun01Icon, UserIcon,
 } from "@hugeicons/core-free-icons";
 import { apiFetch, clearAccessToken } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
@@ -34,14 +36,15 @@ import { ThemeSwitch } from "../../components/kinetik/theme-switch";
 import { TwoStepButton } from "../../components/kinetik/two-step-button";
 import { MonthCalendar } from "../../components/kinetik/month-calendar";
 import { TipBubble } from "../../components/kinetik/tip-bubble";
+import { VitalArcs } from "../../components/kinetik/vital-arcs";
 import {
   Header, LanguagePicker, PinDots, PinPad, PrimaryActionButton, Screen,
-  ServerUrlSetting, StatusPill, TAB_BAR_CLEARANCE, isWeakPin, useToast,
+  ServerUrlSetting, TAB_BAR_CLEARANCE, isWeakPin, useToast,
 } from "../../components/mesob";
 import { EntriesSkeleton } from "../wallet/TransactionList";
 import { TextField } from "../payments/PaymentFlow";
 import { useMesobScheme } from "../../theme/mesob";
-import { LANGUAGES, useLanguageStore, useT } from "../../i18n";
+import { useLanguageStore, useT } from "../../i18n";
 
 interface ProfileResponse {
   data: {
@@ -57,18 +60,6 @@ interface ProfileResponse {
 
 type SubView = "main" | "pin" | "kyc";
 
-/**
- * Real initials from the real name. With no name on file the avatar
- * shows the last two phone digits — never "+" from "+251...".
- */
-export function avatarInitials(fullName: string, msisdn: string): string {
-  const words = fullName.trim().split(/\s+/).filter((w) => /[^\d+]/.test(w));
-  if (words.length > 0) {
-    return words.slice(0, 2).map((w) => w[0]).join("").toUpperCase();
-  }
-  const digits = msisdn.replace(/\D/g, "");
-  return digits.length >= 2 ? digits.slice(-2) : "M";
-}
 
 export function ProfileScreen() {
   const t = useT();
@@ -92,7 +83,6 @@ export function ProfileScreen() {
   const fullName = profile?.full_name?.trim() || "";
   // Tier only when the server/session actually reports one (>0).
   const tier = profile?.kyc_tier ?? (user && user.kycTier > 0 ? user.kycTier : undefined);
-  const langLabel = LANGUAGES.find((l) => l.code === lang)?.nativeLabel ?? lang;
 
   // LanguagePicker changes the app language locally; also save it server-side.
   const firstLang = useRef(true);
@@ -126,47 +116,45 @@ export function ProfileScreen() {
       <RefreshControl refreshing={profileQuery.isRefetching}
         onRefresh={() => profileQuery.refetch()} tintColor={colors.azure} />
     }>
-      {/* Hero: turning-ring avatar, name, phone, KYC tier (template head). */}
+      {/* ONE summary card: Vital Arcs adapted — user icon, name/phone,
+          KYC tier as the arc + disc. No stat tiles, no language data. */}
       {profileQuery.isLoading ? (
         <EntriesSkeleton rows={2} />
       ) : (
-        <View style={styles.hero}>
-          <RingAvatar initials={avatarInitials(fullName, msisdn)} />
-          {fullName ? (
-            <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>{fullName}</Text>
-          ) : null}
-          <Text
-            style={[fullName ? styles.phone : styles.name, { color: fullName ? colors.textMuted : colors.text }]}
-            numberOfLines={1}
-          >
-            {msisdn || "—"}
-          </Text>
-          <StatusPill
-            label={tier != null
-              ? `${t("profile.kyc")} · ${t("profile.kycTier", { tier })}`
-              : t("profile.kycUnknown")}
-            tone={tier != null ? "success" : "neutral"}
-          />
-        </View>
+        <VitalArcs
+          title={fullName || msisdn || "—"}
+          score={tier ?? 0}
+          scoreLabel={t("profile.kyc")}
+          rings={[{
+            value: tier != null ? Math.min(100, (tier / 3) * 100) : 0,
+            color: colors.azure,
+            label: t("profile.kyc"),
+          }]}
+          metrics={[
+            {
+              icon: (
+                <View style={[styles.initialsDisc, { backgroundColor: colors.azureSoft }]}>
+                  <HugeiconsIcon icon={UserIcon} size={16} color={colors.azure} strokeWidth={1.8} />
+                </View>
+              ),
+              value: msisdn || "—",
+              label: t("money.yourPhone"),
+            },
+            {
+              value: tier != null ? t("profile.kycTier", { tier }) : t("profile.kycUnknown"),
+              label: t("profile.kyc"),
+            },
+            ...(profile?.status
+              ? [{ value: profile.status, label: t("profile.status") }]
+              : []),
+          ]}
+        />
       )}
       {profileQuery.isError ? (
         <View style={{ marginTop: 12 }}>
           <NoticeBar tone="neutral" messages={[{ text: t("profile.loadError") }]} />
         </View>
       ) : null}
-
-      {/* Real stat tiles: tier, language, appearance. Nothing invented. */}
-      <View style={styles.tiles}>
-        <StatTile
-          label={t("profile.kyc")}
-          value={tier != null ? t("profile.kycTier", { tier }) : "—"}
-        />
-        <StatTile label={t("settings.language")} value={langLabel} />
-        <StatTile
-          label={t("settings.darkMode")}
-          value={scheme === "dark" ? t("profile.themeDark") : t("profile.themeLight")}
-        />
-      </View>
 
       <GroupTitle>{t("profile.security")}</GroupTitle>
       <Group>
@@ -223,7 +211,6 @@ export function ProfileScreen() {
         <Divider />
         <View style={styles.groupPad}>
           <LanguagePicker />
-          <Text style={[styles.hint, { color: colors.textMuted }]}>{t("profile.languageSub")}</Text>
         </View>
         <Divider />
         <View style={styles.groupPad}>
@@ -270,52 +257,6 @@ export function ProfileScreen() {
         </Text>
       </View>
     </Screen>
-  );
-}
-
-/** Avatar inside a slowly turning blue/gold ring (Kinetik Profile head). */
-function RingAvatar({ initials }: { initials: string }) {
-  const { colors } = useKinetikTheme();
-  const reduced = useReduceMotion();
-  const turn = useSharedValue(0);
-  useEffect(() => {
-    if (reduced) return;
-    turn.set(withRepeat(withTiming(360, { duration: 14000, easing: Easing.linear }), -1, false));
-  }, [reduced, turn]);
-  const ring = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get()}deg` }] }));
-  return (
-    <View style={styles.avatarWrap}>
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.ring,
-          {
-            borderTopColor: colors.azure,
-            borderRightColor: colors.ice,
-            borderBottomColor: colors.azureSoft,
-            borderLeftColor: colors.iceSoft,
-          },
-          ring,
-        ]}
-      />
-      <View style={[styles.avatar, { backgroundColor: colors.azureSoft, borderColor: colors.border }]}>
-        <Text style={[styles.initials, { color: colors.azure }]}>{initials}</Text>
-      </View>
-    </View>
-  );
-}
-
-function StatTile({ label, value }: { label: string; value: string }) {
-  const { colors } = useKinetikTheme();
-  return (
-    <View style={[styles.tile, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <Text style={[styles.tileValue, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
-        {value}
-      </Text>
-      <Text style={[styles.tileLabel, { color: colors.textMuted }]} numberOfLines={1}>
-        {label}
-      </Text>
-    </View>
   );
 }
 
@@ -778,6 +719,10 @@ function DobPickerSheet({
 }
 
 const styles = StyleSheet.create({
+  initialsDisc: {
+    width: 30, height: 30, borderRadius: 15,
+    alignItems: "center", justifyContent: "center",
+  },
   hero: { alignItems: "center", gap: 8, paddingTop: 10, paddingBottom: 6 },
   avatarWrap: { width: 112, height: 112, alignItems: "center", justifyContent: "center" },
   ring: {
@@ -829,12 +774,12 @@ const styles = StyleSheet.create({
   idCardBrand: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 },
   idCardBrandText: { color: "#FFFFFF", fontSize: 13.5, fontWeight: "800", flexShrink: 1 },
   idTier: {
-    backgroundColor: "rgba(255,255,255,0.18)", borderRadius: 999,
+    backgroundColor: "rgba(0,0,0,0.22)", borderRadius: 999,
     paddingHorizontal: 10, paddingVertical: 4,
   },
   idTierText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800" },
   idFanLabel: {
-    color: "rgba(255,255,255,0.72)", fontSize: 10.5, fontWeight: "800",
+    color: "rgba(255,255,255,0.94)", fontSize: 10.5, fontWeight: "800",
     letterSpacing: 1, marginTop: 16,
   },
   idFan: {
@@ -843,7 +788,7 @@ const styles = StyleSheet.create({
   },
   idCardBottom: { flexDirection: "row", gap: 18, marginTop: 16 },
   idFieldLabel: {
-    color: "rgba(255,255,255,0.72)", fontSize: 10.5, fontWeight: "800", letterSpacing: 1,
+    color: "rgba(255,255,255,0.94)", fontSize: 10.5, fontWeight: "800", letterSpacing: 1,
   },
   idFieldValue: { color: "#FFFFFF", fontSize: 15, fontWeight: "700", marginTop: 3 },
   fieldLabel: { fontSize: 13, fontWeight: "700", marginBottom: 8 },

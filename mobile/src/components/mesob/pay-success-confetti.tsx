@@ -18,9 +18,10 @@
  * the initial value never fires on mount. Reduced-motion is honoured by
  * the underlying Kinetik ConfettiBurst (haptic only).
  */
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
-import { ConfettiBurst } from "../kinetik/confetti-burst";
+import { ConfettiBurst, type ConfettiHandle } from "../kinetik/confetti-burst";
 
 export function usePaySuccessConfetti() {
   const [trigger, setTrigger] = useState(0);
@@ -36,8 +37,25 @@ export function PaySuccessConfetti({
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
+  // Do not mount the Skia canvas until the first real success: an
+  // always-mounted full-screen Atlas canvas is a native surface every
+  // pay screen paid for on entry (Pay Bills crashed on open).
+  const initial = useRef(trigger);
+  const [armed, setArmed] = useState(false);
+  const burstRef = useRef<ConfettiHandle>(null);
+  useEffect(() => {
+    if (trigger === initial.current) return;
+    if (!armed) { setArmed(true); return; }
+    burstRef.current?.burst();
+  }, [trigger, armed]);
+  useEffect(() => {
+    if (!armed) return;
+    const id = setTimeout(() => burstRef.current?.burst(), 60);
+    return () => clearTimeout(id);
+  }, [armed]);
+  if (!armed) return <View style={style}>{children}</View>;
   return (
-    <ConfettiBurst trigger={trigger} style={style}>
+    <ConfettiBurst ref={burstRef} style={style}>
       {children}
     </ConfettiBurst>
   );

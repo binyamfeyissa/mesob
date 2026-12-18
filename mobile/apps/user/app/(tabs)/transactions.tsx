@@ -12,7 +12,7 @@ import {
 import { useFocusEffect, useRouter } from "expo-router";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
 import {
-  ArrowDownLeft01Icon, ArrowLeft01Icon, ArrowUpRight01Icon, Calendar01Icon,
+  ArrowDownLeft01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon, Calendar01Icon,
   Cancel01Icon, Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { useKinetikTheme } from "../../../../src/lib/kinetik/tokens/theme";
@@ -21,7 +21,7 @@ import { MonthCalendar } from "../../../../src/components/kinetik/month-calendar
 import { SearchMorph } from "../../../../src/components/kinetik/search-morph";
 import { Card, IconButton, Screen, formatETB } from "../../../../src/components/mesob";
 import {
-  EntriesSkeleton, entryDateLabel, entryTitleKey, useLedgerEntries, type Entry,
+  EntriesSkeleton, entryDateLabel, entryTitleKey, transactionParams, useLedgerEntries, type Entry,
 } from "../../../../src/features/wallet/TransactionList";
 import { useT } from "../../../../src/i18n";
 
@@ -248,7 +248,8 @@ export default function AllTransactionsScreen() {
               <Text style={[styles.groupLabel, { color: colors.textMuted }]}>{group.label}</Text>
               <View style={[styles.rows, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                 {group.rows.map((e, i) => (
-                  <ActivityRow key={e.id} entry={e} first={i === 0} />
+                  <ActivityRow key={e.id} entry={e} first={i === 0}
+                    onPress={() => router.push({ pathname: "/transaction", params: transactionParams(e) } as any)} />
                 ))}
               </View>
             </View>
@@ -290,7 +291,7 @@ function TotalStat({
 }
 
 /** One clean timeline row: direction disc, title + time, signed amount. */
-function ActivityRow({ entry, first }: { entry: Entry; first: boolean }) {
+function ActivityRow({ entry, first, onPress }: { entry: Entry; first: boolean; onPress: () => void }) {
   const t = useT();
   const { colors } = useKinetikTheme();
   const credit = entry.direction === "C";
@@ -301,10 +302,13 @@ function ActivityRow({ entry, first }: { entry: Entry; first: boolean }) {
     ? ""
     : parsed.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   return (
-    <View
-      style={[
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [
         styles.row,
         !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+        pressed && { opacity: 0.7 },
       ]}
       accessibilityLabel={`${title}, ${credit ? "+" : "−"}ETB ${formatETB(entry.amount_minor)}, ${when}`}
     >
@@ -335,7 +339,8 @@ function ActivityRow({ entry, first }: { entry: Entry; first: boolean }) {
       >
         {credit ? "+" : "−"}ETB {formatETB(entry.amount_minor)}
       </Text>
-    </View>
+      <HugeiconsIcon icon={ArrowRight01Icon} size={16} color={colors.textMuted} strokeWidth={2} />
+    </Pressable>
   );
 }
 

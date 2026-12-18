@@ -20,6 +20,10 @@ export type RippleFieldProps = {
   strength?: number;
   /** Colour of the wave fronts. Defaults to the theme ice. */
   accentColor?: string;
+  /** Shader base colour. Defaults to theme background; pass the card colour for dark cards on light ground. */
+  baseColor?: string;
+  /** Dot colour. Defaults to theme textSubtle. */
+  dotColor?: string;
   /** A light tap on each touch. Defaults to false. */
   haptics?: boolean;
   /** Static grid with no ripples. Reduced-motion users always get this. */
@@ -42,6 +46,8 @@ export function RippleField({
   spacing = 18,
   strength = 0.8,
   accentColor,
+  baseColor,
+  dotColor,
   haptics = false,
   reduceEffects = false,
   style,
@@ -83,8 +89,8 @@ export function RippleField({
       scheduleOnRN(wake);
     });
 
-  const base = colorUniform(theme.colors.background);
-  const dot = colorUniform(theme.colors.textSubtle);
+  const base = colorUniform(baseColor ?? theme.colors.background);
+  const dot = colorUniform(dotColor ?? theme.colors.textSubtle);
   const accent = colorUniform(accentColor ?? theme.colors.ice);
   const k = Math.max(0, Math.min(1, strength));
 

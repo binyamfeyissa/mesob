@@ -16,7 +16,7 @@ import { LineChart } from "../../../src/components/kinetik/line-chart";
 import { MonthCalendar } from "../../../src/components/kinetik/month-calendar";
 import { Card, Header, Screen, SectionTitle, formatETB } from "../../../src/components/mesob";
 import {
-  EntriesSkeleton, EntryRow, useLedgerEntries, type Entry,
+  EntriesSkeleton, EntryRow, transactionParams, useLedgerEntries, type Entry,
 } from "../../../src/features/wallet/TransactionList";
 import { useT } from "../../../src/i18n";
 
@@ -169,7 +169,10 @@ export default function StatementsRoute() {
                     </View>
                   </View>
                 </Card>
-                {g.entries.map((e) => <EntryRow key={e.id} entry={e} />)}
+                {g.entries.map((e) => (
+                  <EntryRow key={e.id} entry={e}
+                    onPress={() => router.push({ pathname: "/transaction", params: transactionParams(e) } as any)} />
+                ))}
               </View>
             );
           })}

@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -22,6 +22,8 @@ export type TimelineEvent = {
   state?: 'done' | 'current' | 'upcoming';
   /** Extra content under the description, e.g. a thumbnail or a button. */
   children?: ReactNode;
+  /** When set, the whole event row is a button (e.g. open a detail page). */
+  onPress?: () => void;
 };
 
 export type TimelineProps = {
@@ -138,10 +140,13 @@ function Row({ event, index, last, reduced, playKey }: RowProps) {
       </View>
       <Animated.View style={[styles.body, { paddingBottom: last ? 0 : space[5] }, body]}>
         {/* The text is one element; children stay outside it so their own controls stay reachable. */}
-        <View
+        <Pressable
+          disabled={!event.onPress}
+          onPress={event.onPress}
           accessible
+          accessibilityRole={event.onPress ? 'button' : undefined}
           accessibilityLabel={`${event.time}, ${event.title}${event.description ? `. ${event.description}` : ''}${status}`}
-          style={{ gap: 2 }}
+          style={({ pressed }) => [{ gap: 2 }, pressed && event.onPress ? { opacity: 0.7 } : null]}
         >
           <View style={styles.head}>
             <Text
@@ -154,6 +159,9 @@ function Row({ event, index, last, reduced, playKey }: RowProps) {
             >
               {event.title}
             </Text>
+            {event.onPress ? (
+              <Text style={{ color: colors.textSubtle, fontSize: font.size.md, fontWeight: font.weight.semibold }}>›</Text>
+            ) : null}
             <Text
               style={{
                 color: state === 'current' ? colors.azure : colors.textSubtle,
@@ -170,7 +178,7 @@ function Row({ event, index, last, reduced, playKey }: RowProps) {
               {event.description}
             </Text>
           ) : null}
-        </View>
+        </Pressable>
         {event.children ? <View style={{ marginTop: space[2] }}>{event.children}</View> : null}
       </Animated.View>
     </View>

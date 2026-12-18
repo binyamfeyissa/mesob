@@ -1,14 +1,11 @@
 /**
- * Iddir group card — Agenda-style (see AgendaGroupCard, adapted from
- * Kinetik UI Agenda Card, MIT). Date panel = next premium date when the
- * API sends one, else the benefit payout (never an invented date);
- * amount = premium; members = real names only, else the real count.
+ * Iddir group card — exact Kinetik Agenda Card, yellow gradient (see
+ * AgendaGroupCard). Panel amount = pool payout: the benefit/coverage
+ * payout the API sends (benefit_minor), never an invented figure.
  */
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Shield01Icon } from "@hugeicons/core-free-icons";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { AgendaGroupCard } from "../groups/AgendaGroupCard";
-import { formatETB } from "../../components/mesob";
 import { useT } from "../../i18n";
 
 interface IddirGroupCardProps {
@@ -44,16 +41,6 @@ export function IddirGroupCard({ item, index = 0, isLeader, onPress, onPayPremiu
     : "neutral";
   const memberCount = Number(item?.total_members ?? item?.member_count ?? item?.members_count ?? 0) || 0;
 
-  // Avatar Stack only when the API actually sends member names.
-  const people = Array.isArray(item?.members)
-    ? item.members
-        .filter((m: any) => m && (m.name || m.full_name))
-        .map((m: any, i: number) => ({
-          id: String(m.user_id ?? m.id ?? i),
-          name: String(m.name ?? m.full_name),
-        }))
-    : [];
-
   // Next premium date only if the API sends one — never invented.
   const rawNext = item?.next_premium_at ?? item?.next_due_at ?? item?.next_due_date;
   const nextDate = rawNext ? new Date(rawNext) : null;
@@ -85,25 +72,23 @@ export function IddirGroupCard({ item, index = 0, isLeader, onPress, onPayPremiu
     </View>
   ) : undefined;
 
+  const nextSubtitle = nextValid
+    ? nextValid.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+    : t("groups.waitingStart");
+
   return (
     <AgendaGroupCard
       name={item?.name || t("groups.iddir")}
       kindLabel={t("activity.iddir")}
-      kindIcon={Shield01Icon}
-      accent={colors.warning}
-      accentSoft="rgba(255, 200, 87, 0.16)"
+      variant="yellow"
       statusLabel={statusLabel}
       statusTone={tone as "success" | "warning" | "danger" | "neutral"}
-      dateLabel={nextValid ? t("groups.nextDue") : t("groups.benefitPayout")}
-      date={nextValid}
-      dateFallback={benefitMinor > 0 ? `ETB ${formatETB(benefitMinor, 0)}` : frequency}
-      amountMinor={Number(item?.premium_minor) || 0}
-      amountLabel={t("groups.premium")}
-      meta={`${memberCount > 0 ? `${memberCount} ${t("groups.members")} · ` : ""}${frequency}${isLeader ? ` · ${t("groups.leader")}` : ""}`}
-      people={people}
-      extraText={nextValid && benefitMinor > 0
-        ? `${t("groups.benefitPayout")} · ETB ${formatETB(benefitMinor, 0)}`
-        : undefined}
+      amountMinor={benefitMinor > 0 ? benefitMinor : null}
+      amountLabel={t("groups.poolPayout")}
+      metaTitle={memberCount > 0 ? `${memberCount} ${memberCount === 1 ? t("groups.member") : t("groups.members")}` : frequency}
+      metaSubtitle={`${frequency} ${t("groups.cycle")}${isLeader ? ` · ${t("groups.leader")}` : ""}`}
+      nextTitle={t("groups.nextCollection")}
+      nextSubtitle={nextSubtitle}
       footer={footer}
       index={index}
       onPress={onPress}

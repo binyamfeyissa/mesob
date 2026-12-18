@@ -1,11 +1,9 @@
 /**
- * Iqub group card — Agenda-style (see AgendaGroupCard, adapted from
- * Kinetik UI Agenda Card, MIT). Date panel = next collection; amount =
- * your contribution; members = real names only, else the real count.
+ * Iqub group card — exact Kinetik Agenda Card (see AgendaGroupCard).
+ * Panel amount = pool payout: contribution x seats (member limit, else
+ * current members) minus the 1% platform cut, same rule as create.
  */
 import { useMemo } from "react";
-import { UserGroupIcon } from "@hugeicons/core-free-icons";
-import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { AgendaGroupCard } from "../groups/AgendaGroupCard";
 import { useT } from "../../i18n";
 
@@ -30,7 +28,6 @@ function getContribution(item: any): number | null {
 
 export function IqubGroupCard({ item, index = 0, isLeader, onPress }: IqubGroupCardProps) {
   const t = useT();
-  const { colors } = useKinetikTheme();
   const groupName = item?.name || t("groups.iqub");
   const memberLimit = Number(item?.member_limit) || 0;
   const memberCount =
@@ -52,40 +49,28 @@ export function IqubGroupCard({ item, index = 0, isLeader, onPress }: IqubGroupC
   const isActive = status === "active" || status === "running" || status === "ongoing";
   const statusLabel = isActive ? t("groups.active") : status.charAt(0).toUpperCase() + status.slice(1);
 
-  // Avatar Stack only when the API actually sends member names.
-  const people = Array.isArray(item?.members)
-    ? item.members
-        .filter((m: any) => m && (m.name || m.full_name))
-        .map((m: any, i: number) => ({
-          id: String(m.user_id ?? m.id ?? i),
-          name: String(m.name ?? m.full_name),
-        }))
-    : [];
-
-  const paid = Number(item?.cycle?.paid);
-  const total = Number(item?.cycle?.total);
-  const extraText =
-    Number.isFinite(paid) && Number.isFinite(total) && total > 0
-      ? t("money.homePaidOf", { paid, total })
-      : undefined;
+  // Pool payout the winner receives: contribution x seats, minus the
+  // 1% platform cut — identical maths to the create-group TipBubble.
+  const seats = memberLimit > 0 ? memberLimit : memberCount;
+  const poolMinor = contribution != null && seats > 0 ? contribution * seats : null;
+  const payoutMinor = poolMinor != null ? poolMinor - Math.round(poolMinor * 0.01) : null;
+  const nextSubtitle = dueValid
+    ? dueValid.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+    : t("groups.waitingStart");
 
   return (
     <AgendaGroupCard
       name={groupName}
       kindLabel={t("activity.iqub")}
-      kindIcon={UserGroupIcon}
-      accent={colors.azure}
-      accentSoft={colors.azureSoft}
+      variant="blue"
       statusLabel={statusLabel}
       statusTone={isActive ? "success" : "neutral"}
-      dateLabel={t("groups.nextCollection")}
-      date={dueValid}
-      dateFallback={t("groups.waitingStart")}
-      amountMinor={contribution}
-      amountLabel={t("groups.yourContribution")}
-      meta={`${memberCount} ${memberCount === 1 ? t("groups.member") : t("groups.members")} · ${frequency}${isLeader ? ` · ${t("groups.leader")}` : ""}`}
-      people={people}
-      extraText={extraText}
+      amountMinor={payoutMinor}
+      amountLabel={t("groups.poolPayout")}
+      metaTitle={`${memberCount} ${memberCount === 1 ? t("groups.member") : t("groups.members")}`}
+      metaSubtitle={`${freqKey === "MINUTE" ? frequency : `${frequency} ${t("groups.cycle")}`}${isLeader ? ` · ${t("groups.leader")}` : ""}`}
+      nextTitle={t("groups.nextCollection")}
+      nextSubtitle={nextSubtitle}
       index={index}
       onPress={onPress}
     />

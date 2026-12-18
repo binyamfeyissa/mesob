@@ -70,7 +70,7 @@ export function AgentHomeScreen() {
   ];
 
   const face = (back: boolean) => (
-    <RippleField accentColor={colors.ice} style={[styles.card, { backgroundColor: colors.ember }]}>
+    <RippleField accentColor={colors.ice} baseColor={colors.ember} style={[styles.card, { backgroundColor: colors.ember }]}>
       <View style={styles.cardInner}>
         {!back ? (
           <>

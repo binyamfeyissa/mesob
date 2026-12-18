@@ -379,7 +379,7 @@ function Option({ label, on, onPress }: { label: string; on: boolean; onPress: (
       <View style={[styles.radio, { borderColor: colors.text }]}>
         <Animated.View style={[styles.radioDot, { backgroundColor: colors.text }, inner]} />
       </View>
-      <Text style={{ color: colors.text, fontSize: font.size.md + 1 }}>{label}</Text>
+      <Text style={{ color: colors.text, fontSize: font.size.md + 1, flex: 1, flexShrink: 1, flexWrap: 'wrap' }}>{label}</Text>
     </Pressable>
   );
 }
@@ -414,7 +414,7 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '45deg' }],
   },
   crossBack: { transform: [{ rotate: '-45deg' }] },
-  option: { flexDirection: 'row', alignItems: 'center', minHeight: minTouchTarget },
+  option: { flexDirection: 'row', alignItems: 'center', minHeight: minTouchTarget, maxWidth: '100%' },
   radio: {
     width: 18,
     height: 18,

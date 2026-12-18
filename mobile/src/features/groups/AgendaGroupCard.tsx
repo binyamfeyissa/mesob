@@ -1,15 +1,15 @@
 /**
- * Agenda-style group card — shared by Home "My Groups", the Iqub list and
- * the Iddir list so a group looks the same everywhere.
- *
- * Adapted from Kinetik UI "Agenda Card" (MIT, https://kinetik-ui.dev):
- * a dark date panel lit from below by a blue glow, the date set big with
- * the weekday under it, and the detail rows sliding in beside it. Mesob
- * changes: the panel carries the group's next collection / due date (or
- * an honest fallback when the API sends no date), the rows carry name,
- * status, amount and members. No progress bar, no invented dates, no
- * invented member names — the Avatar Stack only renders real names the
- * API sent; otherwise the real member count is shown as text.
+ * Group card — 100% Kinetik UI "Agenda Card" (MIT, https://kinetik-ui.dev,
+ * registry r/agenda-card.json), Mesob content in its exact slots:
+ * night panel (46%, minHeight 200, radius 24, padding 16) lit from below
+ * by the exact blue gradient (yellow variant for Iddir), big figure on
+ * top, label at the bottom; beside it the uppercase heading, then rows
+ * with 3pt colour bars sliding in; 48pt glowing circle bottom-right
+ * (chevron instead of the original plus). Dark mode is exact Kinetik
+ * night; light mode adapts the card surface/text (light surface, dark
+ * text) while the gradient panel + layout stay exact. All text auto-shrinks to fit — long names and 1,000,000+
+ * amounts never wrap, crop or overflow, even on small phones with
+ * large system fonts.
  */
 import { useEffect, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -20,203 +20,303 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
+import { HugeiconsIcon } from "@hugeicons/react-native";
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
+import { gradient } from "../../lib/kinetik/tokens/gradient";
+import { glow, palettes, withAlpha } from "../../lib/kinetik/tokens/tokens";
 import { useReduceMotion } from "../../lib/kinetik/hooks/use-reduce-motion";
 import { spring } from "../../lib/kinetik/motion/motion";
-import { AvatarStack, type Person } from "../../components/kinetik/avatar-stack";
-import { StatusPill, formatETB } from "../../components/mesob";
+import { formatETB } from "../../components/mesob";
+
+// Kinetik Agenda Card event-bar tones, in order.
+const TONES = ["hsl(224, 90%, 62%)", "hsl(272, 72%, 62%)", "hsl(188, 80%, 50%)"];
+// Exact registry gradient for Iqub; the same stops in yellow for Iddir.
+const GRADIENTS = {
+  blue: "linear-gradient(180deg, hsl(226, 32%, 6%) 0%, hsl(226, 34%, 8%) 42%, hsl(222, 78%, 42%) 82%, hsl(214, 95%, 72%) 100%)",
+  yellow:
+    "linear-gradient(180deg, hsl(42, 32%, 6%) 0%, hsl(42, 34%, 8%) 42%, hsl(38, 85%, 40%) 82%, hsl(45, 95%, 60%) 100%)",
+} as const;
+const PANEL_BG = { blue: "hsl(226, 32%, 6%)", yellow: "hsl(42, 32%, 6%)" } as const;
+const FAB_BORDER = { blue: "#7AB2FF", yellow: "#FFC857" } as const;
 
 export interface AgendaGroupCardProps {
   name: string;
-  /** Small kind label over the name, e.g. "Iqub" / "Iddir". */
+  /** Kind label in the heading, e.g. "Iqub" / "Iddir" (uppercased). */
   kindLabel: string;
-  kindIcon: IconSvgElement;
-  /** Accent for the kind icon and the agenda colour bar. */
-  accent: string;
-  accentSoft: string;
+  /** Iqub = exact Kinetik blue gradient; Iddir = yellow. */
+  variant: "blue" | "yellow";
   statusLabel: string;
   statusTone: "success" | "warning" | "danger" | "neutral";
-  /** Label over the date panel, e.g. "Next collection". */
-  dateLabel: string;
-  /** Real next date from the API; null shows `dateFallback` instead. */
-  date: Date | null;
-  /** Honest text for the panel when there is no date, e.g. "Waiting to start". */
-  dateFallback: string;
-  /** Amount in minor units; null renders "—". */
+  /** Pool payout in minor units; null renders "—". */
   amountMinor: number | null;
+  /** Bottom panel label, e.g. "Pool payout". */
   amountLabel: string;
-  /** One honest meta line: members · frequency · leader. */
-  meta: string;
-  /** Real member names from the API only; empty hides the stack. */
-  people?: readonly Person[];
-  /** Extra honest line under the amount, e.g. "3 of 10 paid" / benefit. */
-  extraText?: string;
-  /** Optional action row (Iddir pay premium / file claim). */
+  /** First bar row, e.g. "20 Members" / "Weekly cycle". */
+  metaTitle: string;
+  metaSubtitle: string;
+  /** Second bar row, e.g. "Next Collection" / "Waiting to start" or date. */
+  nextTitle: string;
+  nextSubtitle: string;
+  /** Optional action row under the card body (Iddir pay / claim). */
   footer?: ReactNode;
   index?: number;
   onPress: () => void;
 }
 
 export function AgendaGroupCard({
-  name, kindLabel, kindIcon, accent, accentSoft, statusLabel, statusTone,
-  dateLabel, date, dateFallback, amountMinor, amountLabel, meta,
-  people = [], extraText, footer, index = 0, onPress,
+  name, kindLabel, variant, statusLabel, statusTone,
+  amountMinor, amountLabel, metaTitle, metaSubtitle,
+  nextTitle, nextSubtitle, footer, index = 0, onPress,
 }: AgendaGroupCardProps) {
-  const { colors } = useKinetikTheme();
+  const theme = useKinetikTheme();
+  const { radius, space, font } = theme;
+  const dark = theme.scheme === "dark";
+  // Dark: exact Kinetik night palette. Light: Mesob light surface/text.
+  const colors = dark ? palettes.dark : theme.colors;
+  const panelColors = palettes.dark; // gradient panel text stays light
   const reduced = useReduceMotion();
 
-  // Agenda rows slide in one after another; the panel glow lights up.
-  const enter = useSharedValue(reduced ? 1 : 0);
   const light = useSharedValue(reduced ? 1 : 0);
   useEffect(() => {
-    if (reduced) return;
-    enter.set(withDelay(Math.min(index, 6) * 90, withSpring(1, spring("smooth"))));
-    light.set(withTiming(1, { duration: 900 }));
-  }, [enter, light, index, reduced]);
-  const enterStyle = useAnimatedStyle(() => ({
+    if (!reduced) light.set(withTiming(1, { duration: 900 }));
+  }, [reduced, light]);
+  const glowStyle = useAnimatedStyle(() => ({
+    opacity: light.get(),
+    transform: [{ translateY: (1 - light.get()) * 30 }],
+  }));
+
+  const dotColor =
+    statusTone === "success" ? colors.success
+    : statusTone === "warning" ? colors.warning
+    : statusTone === "danger" ? colors.danger
+    : colors.textSubtle;
+
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, ${statusLabel}, ${amountLabel} ${
+        amountMinor != null ? `ETB ${formatETB(amountMinor, 0)}` : "—"
+      }, ${nextTitle} ${nextSubtitle}`}
+      style={({ pressed }) => [
+        styles.card,
+        {
+          backgroundColor: dark ? "hsl(224, 20%, 14%)" : colors.surface,
+          borderColor: dark ? withAlpha(colors.highlight, 0.08) : colors.border,
+          borderRadius: radius.xl + 4,
+          padding: space[3],
+        },
+        pressed && styles.pressed,
+      ]}
+    >
+      <View style={[styles.body, { gap: space[4] }]}>
+        {/* Agenda panel: ETB + big pool payout, label at the bottom. */}
+        <View
+          accessible
+          accessibilityLabel={`${amountLabel}: ${
+            amountMinor != null ? `ETB ${formatETB(amountMinor, 0)}` : "—"
+          }`}
+          style={[
+            styles.panel,
+            { borderRadius: radius.xl - 4, padding: space[4], backgroundColor: PANEL_BG[variant] },
+          ]}
+        >
+          <Animated.View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, gradient(GRADIENTS[variant]), glowStyle]}
+          />
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
+            style={{
+              color: withAlpha(panelColors.highlight, 0.62),
+              fontSize: font.size.lg,
+              fontWeight: font.weight.semibold,
+              letterSpacing: 0.6,
+            }}
+          >
+            ETB
+          </Text>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.4}
+            style={{
+              color: panelColors.highlight,
+              fontSize: font.size["3xl"],
+              fontWeight: font.weight.semibold,
+              letterSpacing: font.tracking.tight,
+            }}
+          >
+            {amountMinor != null ? formatETB(amountMinor, 0) : "—"}
+          </Text>
+          <View style={styles.push} />
+          <Text
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.65}
+            style={{
+              color: panelColors.highlight,
+              fontSize: font.size.lg,
+              fontWeight: font.weight.semibold,
+              textShadowColor: "rgba(0,0,0,0.45)",
+              textShadowOffset: { width: 0, height: 1 },
+              textShadowRadius: 6,
+            }}
+          >
+            {amountLabel}
+          </Text>
+        </View>
+
+        {/* Heading + name + colour-bar rows beside the panel. */}
+        <View style={[styles.list, { gap: space[2], paddingTop: space[2] }]}>
+          <View style={styles.headingRow}>
+            <View style={[styles.dot, { backgroundColor: dotColor }]} />
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.6}
+              style={{
+                flexShrink: 1,
+                color: colors.textMuted,
+                fontSize: font.size.sm,
+                letterSpacing: 0.6,
+              }}
+            >
+              {`${statusLabel}  •  ${kindLabel}`.toUpperCase()}
+            </Text>
+          </View>
+          <Text
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.55}
+            style={{
+              color: colors.text,
+              fontSize: font.size["2xl"],
+              fontWeight: font.weight.bold,
+              letterSpacing: font.tracking.tight,
+            }}
+          >
+            {name}
+          </Text>
+          <BarRow
+            tone={TONES[0]!}
+            title={metaTitle}
+            subtitle={metaSubtitle}
+            delay={reduced ? 0 : Math.min(index, 6) * 90 + 160}
+            textColor={colors.text}
+            subColor={colors.textSubtle}
+          />
+          <BarRow
+            tone={TONES[1]!}
+            title={nextTitle}
+            subtitle={nextSubtitle}
+            delay={reduced ? 0 : Math.min(index, 6) * 90 + 270}
+            reserveFab
+            textColor={colors.text}
+            subColor={colors.textSubtle}
+          />
+        </View>
+      </View>
+
+      {footer ? <View style={styles.footer}>{footer}</View> : null}
+
+      {/* Kinetik round button, chevron instead of plus. */}
+      <View
+        pointerEvents="none"
+        style={[
+          styles.fab,
+          footer ? { bottom: 70 } : null,
+          {
+            backgroundColor: colors.surface,
+            borderColor: withAlpha(FAB_BORDER[variant], 0.55),
+            boxShadow: glow(FAB_BORDER[variant]),
+          },
+        ]}
+      >
+        <HugeiconsIcon icon={ArrowRight01Icon} size={22} color={dark ? colors.highlight : colors.text} strokeWidth={2.2} />
+      </View>
+    </Pressable>
+  );
+}
+
+function BarRow({
+  tone, title, subtitle, delay, reserveFab = false, textColor, subColor,
+}: {
+  tone: string;
+  title: string;
+  subtitle: string;
+  delay: number;
+  /** Keep text clear of the glowing chevron circle. */
+  reserveFab?: boolean;
+  textColor: string;
+  subColor: string;
+}) {
+  const { font } = useKinetikTheme();
+  const reduced = useReduceMotion();
+  const enter = useSharedValue(reduced ? 1 : 0);
+  useEffect(() => {
+    if (!reduced) enter.set(withDelay(delay, withSpring(1, spring("smooth"))));
+  }, [delay, reduced, enter]);
+  const style = useAnimatedStyle(() => ({
     opacity: enter.get(),
     transform: [{ translateX: (1 - enter.get()) * 16 }],
   }));
-  const glowStyle = useAnimatedStyle(() => ({
-    opacity: light.get(),
-    transform: [{ translateY: (1 - light.get()) * 22 }],
-  }));
-
-  const dateBig = date
-    ? date.toLocaleDateString("en-US", { month: "short", day: "numeric" })
-    : null;
-  const weekday = date
-    ? date.toLocaleDateString("en-US", { weekday: "long" })
-    : null;
-  const year = date ? String(date.getFullYear()) : null;
 
   return (
-    <Animated.View style={enterStyle}>
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={`${name}, ${dateLabel} ${dateBig ?? dateFallback}`}
-        style={({ pressed }) => [
-          styles.card,
-          { backgroundColor: colors.surface, borderColor: colors.border },
-          pressed && styles.pressed,
-        ]}
-      >
-        <View style={styles.row}>
-          {/* Agenda date panel: dark slab, blue glow rising from below. */}
-          <View style={styles.panel} accessible accessibilityLabel={`${dateLabel}: ${dateBig ?? dateFallback}`}>
-            <Animated.View pointerEvents="none" style={[styles.glow, glowStyle]} />
-            <Text style={styles.panelLabel} numberOfLines={2}>
-              {dateLabel.toUpperCase()}
-            </Text>
-            <View style={{ flex: 1 }} />
-            {dateBig ? (
-              <>
-                <Text style={styles.panelDate} numberOfLines={1} adjustsFontSizeToFit>
-                  {dateBig}
-                </Text>
-                <Text style={styles.panelWeekday} numberOfLines={1}>{weekday}</Text>
-                <Text style={styles.panelYear}>{year}</Text>
-              </>
-            ) : (
-              <Text style={styles.panelFallback} numberOfLines={3}>{dateFallback}</Text>
-            )}
-          </View>
-
-          {/* Detail rows beside the panel. */}
-          <View style={styles.body}>
-            <View style={styles.topRow}>
-              <View style={[styles.kindIcon, { backgroundColor: accentSoft }]}>
-                <HugeiconsIcon icon={kindIcon} size={17} color={accent} strokeWidth={1.9} />
-              </View>
-              <Text style={[styles.kindLabel, { color: colors.textMuted }]} numberOfLines={1}>
-                {kindLabel}
-              </Text>
-              <View style={{ flex: 1 }} />
-              <StatusPill label={statusLabel} tone={statusTone} />
-            </View>
-
-            <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
-              {name}
-            </Text>
-            <Text style={[styles.meta, { color: colors.textMuted }]} numberOfLines={1}>
-              {meta}
-            </Text>
-
-            <View style={styles.amountRow}>
-              {/* Agenda colour bar — static accent, never a progress fill. */}
-              <View style={[styles.bar, { backgroundColor: accent }]} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.amountLabel, { color: colors.textMuted }]} numberOfLines={1}>
-                  {amountLabel}
-                </Text>
-                <Text style={[styles.amount, { color: colors.text }]} numberOfLines={1}>
-                  {amountMinor != null ? `ETB ${formatETB(amountMinor, 0)}` : "—"}
-                </Text>
-                {extraText ? (
-                  <Text style={[styles.extra, { color: colors.textMuted }]} numberOfLines={1}>
-                    {extraText}
-                  </Text>
-                ) : null}
-              </View>
-              <HugeiconsIcon icon={ArrowRight01Icon} size={17} color={colors.textSubtle} strokeWidth={2} />
-            </View>
-
-            {people.length > 0 ? (
-              <View style={styles.peopleRow}>
-                <AvatarStack people={people} max={4} size={28} ringColor={colors.surface} />
-              </View>
-            ) : null}
-          </View>
-        </View>
-
-        {footer ? <View style={styles.footer}>{footer}</View> : null}
-      </Pressable>
+    <Animated.View style={[styles.row, reserveFab && styles.rowFab, style]}>
+      <View style={[styles.bar, { backgroundColor: tone }]} />
+      <View style={styles.grow}>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.6}
+          style={{ color: textColor, fontSize: font.size.md + 1 }}
+        >
+          {title}
+        </Text>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.6}
+          style={{
+            color: subColor,
+            fontSize: font.size.sm,
+            fontVariant: ["tabular-nums"],
+          }}
+        >
+          {subtitle}
+        </Text>
+      </View>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 24, borderWidth: 1, padding: 12 },
-  pressed: { opacity: 0.92, transform: [{ scale: 0.99 }] },
-  row: { flexDirection: "row", gap: 12 },
-  // 390px screen: 20+20 page padding, 12+12 card padding -> 326 inner;
-  // panel 92 + gap 12 leaves 222 for the body. Nothing overflows.
-  panel: {
-    width: 92,
-    minHeight: 132,
-    borderRadius: 18,
-    overflow: "hidden",
-    backgroundColor: "#101216",
-    padding: 12,
-  },
-  glow: {
-    position: "absolute",
-    left: -24,
-    right: -24,
-    bottom: -46,
-    height: 92,
-    borderRadius: 46,
-    backgroundColor: "rgba(43, 107, 239, 0.55)",
-  },
-  panelLabel: { fontSize: 9.5, fontWeight: "800", letterSpacing: 1.1, color: "rgba(255,255,255,0.62)", lineHeight: 13 },
-  panelDate: { fontSize: 24, fontWeight: "800", letterSpacing: -0.6, color: "#FFFFFF" },
-  panelWeekday: { fontSize: 12.5, fontWeight: "700", color: "rgba(255,255,255,0.85)", marginTop: 2 },
-  panelYear: { fontSize: 11.5, fontWeight: "600", color: "rgba(255,255,255,0.55)", marginTop: 1 },
-  panelFallback: { fontSize: 14.5, fontWeight: "800", lineHeight: 19, color: "#FFFFFF" },
-  body: { flex: 1, minWidth: 0, paddingVertical: 2 },
-  topRow: { flexDirection: "row", alignItems: "center", gap: 7 },
-  kindIcon: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" },
-  kindLabel: { fontSize: 12, fontWeight: "700", flexShrink: 1 },
-  name: { fontSize: 16.5, fontWeight: "800", letterSpacing: -0.3, marginTop: 8 },
-  meta: { fontSize: 12.5, marginTop: 2 },
-  amountRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12 },
-  bar: { width: 4, alignSelf: "stretch", borderRadius: 2, minHeight: 38 },
-  amountLabel: { fontSize: 11.5, fontWeight: "700" },
-  amount: { fontSize: 17, fontWeight: "800", letterSpacing: -0.3, marginTop: 1 },
-  extra: { fontSize: 12, marginTop: 2 },
-  peopleRow: { marginTop: 10 },
+  card: { borderWidth: 1 },
+  pressed: { opacity: 0.94, transform: [{ scale: 0.99 }] },
+  body: { flexDirection: "row" },
+  panel: { width: "46%", minHeight: 200, overflow: "hidden" },
+  push: { flex: 1 },
+  list: { flex: 1, minWidth: 0 },
+  headingRow: { flexDirection: "row", alignItems: "center", gap: 7 },
+  dot: { width: 9, height: 9, borderRadius: 5, flexShrink: 0 },
+  row: { flexDirection: "row", gap: 12, minHeight: 44, alignItems: "stretch" },
+  rowFab: { paddingRight: 54 },
+  bar: { width: 3, borderRadius: 2, overflow: "hidden", flexShrink: 0 },
+  grow: { flex: 1, minWidth: 0, justifyContent: "center" },
   footer: { marginTop: 12 },
+  fab: {
+    position: "absolute",
+    right: 14,
+    bottom: 14,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

@@ -7,6 +7,7 @@
  */
 import React from "react";
 import { RefreshControl } from "react-native";
+import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@mesob/api/client";
 import { HugeiconsIcon } from "@hugeicons/react-native";
@@ -18,6 +19,7 @@ import { NoticeBar } from "../../../../../src/components/kinetik/notice-bar";
 import { Card, Header, Screen } from "../../../../../src/components/mesob";
 import { useT } from "../../../../../src/i18n";
 import { LoanSkeleton, etb, fmtDate } from "./shared";
+import { transactionParams } from "../../../../../src/features/wallet/TransactionList";
 
 interface RawTransaction {
   id?: string;
@@ -37,6 +39,7 @@ export function TransactionHistory({
   onBack: () => void;
 }) {
   const t = useT();
+  const router = useRouter();
   const { colors } = useKinetikTheme();
 
   const txQuery = useQuery({
@@ -85,6 +88,16 @@ export function TransactionHistory({
                 title: `${disbursement ? t("loans.disbursement") : t("loans.repayment")}  ·  ${etb(amount)}`,
                 time: fmtDate(at),
                 state: "done" as const,
+                onPress: () => router.push({
+                  pathname: "/transaction",
+                  params: transactionParams({
+                    id: tx.id ?? tx.TransactionID ?? "",
+                    direction: disbursement ? "C" : "D",
+                    amount_minor: amount,
+                    type: disbursement ? "LOAN_DISBURSEMENT" : "LOAN_REPAYMENT",
+                    created_at: at ?? "",
+                  }),
+                } as any),
               };
             })}
           />

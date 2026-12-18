@@ -5,26 +5,24 @@
  * 4-button row (Cash In / Cash Out / Iqub / Iddir), next-due countdown
  * from real group dates, My Groups as Agenda-style cards (the same
  * IqubGroupCard as the Groups page), recent activity Timeline.
- * Cash In/Out open the honest agent-cash sheet: the agent does the
- * deposit/withdrawal, the user shows their QR / phone number. There is
- * no in-app deposit/withdraw API for users and no fake success.
+ * Cash In/Out open distinct deck flows (Telebirr/CBE/Agent channels,
+ * typed amount, PIN; QR is Agent Cash Out only). No fake success.
  * No person-to-person payment entry.
  * Queries preserved: /identity/me (shared "profile" cache),
  * /ledger/accounts/:id/balance, /iqub/groups,
  * /ledger/accounts/:id/entries, unread notifications. No fake data.
  */
 import React, { useCallback, useMemo, useState } from "react";
-import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BlurView } from "expo-blur";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
 import {
-  ArrowDownLeft01Icon, ArrowUpRight01Icon, Cancel01Icon, HelpCircleIcon,
-  Invoice01Icon, Notification01Icon, Shield01Icon, UserGroupIcon,
+  ArrowDownLeft01Icon, ArrowUpRight01Icon, HelpCircleIcon,
+  Invoice01Icon, Notification01Icon, Shield01Icon, UserGroupIcon, UserIcon,
 } from "@hugeicons/core-free-icons";
-import QRCode from "react-native-qrcode-svg";
 import { apiFetch } from "../../../../src/api/client";
 import { useUnreadNotificationsCount } from "../../../../src/api/notification";
 import { useAuthStore } from "../../../../src/lib/authStore";
@@ -37,10 +35,11 @@ import { Timeline } from "../../../../src/components/kinetik/timeline";
 import { HomeBalanceCard } from "../../../../src/features/wallet/HomeBalanceCard";
 import { IconButton, MesobRow, SectionTitle, formatETB } from "../../../../src/components/mesob";
 import { IqubGroupCard } from "../../../../src/features/iqub/IqubGroupCard";
+import { transactionParams } from "../../../../src/features/wallet/TransactionList";
 import { useMesobScheme } from "../../../../src/theme/mesob";
 import { useT } from "../../../../src/i18n";
 
-const GOLD = "#C9A24B";
+const GOLD = "#A97B14";
 
 interface BalanceResponse { data: { account_id: string; balance_minor: number; currency: string; as_of: string } }
 interface ProfileResponse { data: { full_name?: string; msisdn?: string } }
@@ -70,14 +69,6 @@ function entryDate(iso: string, todayLabel: string): string {
     ? `${todayLabel}, ${time}`
     : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time}`;
 }
-function initialsOf(name: string, msisdn: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length > 0) {
-    return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
-  }
-  const digits = msisdn.replace(/\D/g, "");
-  return digits ? digits.slice(-2) : "M";
-}
 
 export function WalletScreen() {
   const t = useT();
@@ -89,7 +80,6 @@ export function WalletScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
-  const [cashSheet, setCashSheet] = useState<"in" | "out" | null>(null);
 
   const { data: unreadData } = useUnreadNotificationsCount();
   const unreadCount = unreadData?.data?.count || 0;
@@ -168,12 +158,12 @@ export function WalletScreen() {
     {
       label: t("cashIn"), icon: ArrowDownLeft01Icon,
       tint: colors.azure, tintBg: colors.azureSoft,
-      onPress: () => setCashSheet("in"),
+      onPress: () => pushSubScreen("cash-in"),
     },
     {
       label: t("cashOut"), icon: ArrowUpRight01Icon,
       tint: GOLD, tintBg: "rgba(201,162,75,0.14)",
-      onPress: () => setCashSheet("out"),
+      onPress: () => pushSubScreen("cash-out"),
     },
     {
       label: t("activity.iqub"), icon: UserGroupIcon,
@@ -307,62 +297,11 @@ export function WalletScreen() {
               time: entryDate(e.created_at, t("common.today")),
               description: e.direction === "C" ? t("common.received") : t("common.sent"),
               state: "done" as const,
+              onPress: () => router.push({ pathname: "/transaction", params: transactionParams(e) } as any),
             }))}
           />
         </View>
       )}
-      {/* Agent cash sheet: honest flow, the agent does the cash part. */}
-      <Modal
-        visible={cashSheet !== null}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setCashSheet(null)}
-      >
-        <Pressable style={styles.sheetBackdrop} onPress={() => setCashSheet(null)}>
-          <Pressable
-            style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.border }]}
-            onPress={() => {}}
-            accessibilityViewIsModal
-          >
-            <View style={styles.sheetHead}>
-              <Text style={[styles.sheetTitle, { color: colors.text }]}>
-                {cashSheet === "out" ? t("cashOut") : t("cashIn")}
-              </Text>
-              <Pressable
-                onPress={() => setCashSheet(null)}
-                accessibilityRole="button"
-                accessibilityLabel={t("money.close")}
-                hitSlop={10}
-                style={[styles.sheetClose, { backgroundColor: colors.surfaceSunken }]}
-              >
-                <HugeiconsIcon icon={Cancel01Icon} size={17} color={colors.text} strokeWidth={2} />
-              </Pressable>
-            </View>
-            <Text style={[styles.sheetSub, { color: colors.textMuted }]}>
-              {cashSheet === "out" ? t("money.cashOutAgentText") : t("money.cashInAgentText")}
-            </Text>
-            {accountId ? (
-              <View style={styles.qrWrap}>
-                <QRCode value={accountId} size={176} backgroundColor="#FFFFFF" color="#0A0A0A" />
-              </View>
-            ) : null}
-            <Text style={[styles.sheetPhoneLabel, { color: colors.textMuted }]}>
-              {t("money.yourPhone")}
-            </Text>
-            <Text style={[styles.sheetPhone, { color: colors.text }]} selectable>
-              {msisdn ? `+${msisdn.replace(/^\+/, "")}` : "—"}
-            </Text>
-            <Pressable
-              onPress={() => setCashSheet(null)}
-              accessibilityRole="button"
-              accessibilityLabel={t("money.done")}
-              style={[styles.sheetDone, { backgroundColor: colors.azure }]}
-            >
-              <Text style={[styles.sheetDoneText, { color: colors.onAzure }]}>{t("money.done")}</Text>
-            </Pressable>
-          </Pressable>
-        </Pressable>
-      </Modal>
       </ScrollView>
 
       {/* Sticky top bar: content scrolls under the blur. */}
@@ -382,11 +321,9 @@ export function WalletScreen() {
             onPress={() => router.push("/(tabs)/profile" as any)}
             accessibilityRole="button"
             accessibilityLabel={displayName}
-            style={[styles.avatar, { backgroundColor: colors.azureSoft, borderColor: colors.border }]}
+            style={[styles.avatar, { backgroundColor: colors.azureSoft }]}
           >
-            <Text style={[styles.avatarText, { color: colors.azure }]}>
-              {initialsOf(fullName, msisdn)}
-            </Text>
+            <HugeiconsIcon icon={UserIcon} size={23} color={colors.azure} strokeWidth={1.8} />
           </Pressable>
           <View style={{ flex: 1 }}>
             <Text style={[styles.topName, { color: colors.text }]} numberOfLines={1}>{displayName}</Text>
@@ -426,10 +363,9 @@ const styles = StyleSheet.create({
     height: 62, paddingHorizontal: 20,
   },
   avatar: {
-    width: 44, height: 44, borderRadius: 22, borderWidth: 1,
+    width: 44, height: 44, borderRadius: 22,
     alignItems: "center", justifyContent: "center",
   },
-  avatarText: { fontSize: 16, fontWeight: "800", letterSpacing: 0.4 },
   topName: { fontSize: 16, fontWeight: "800", letterSpacing: -0.3 },
   topSub: { fontSize: 12.5, marginTop: 1 },
   badge: {
@@ -455,25 +391,4 @@ const styles = StyleSheet.create({
   dueLabel: { fontSize: 12.5, fontWeight: "700" },
   dueAmount: { fontSize: 22, fontWeight: "800", marginTop: 4 },
   timelineCard: { borderRadius: 24, borderWidth: 1, padding: 18 },
-  sheetBackdrop: {
-    flex: 1, backgroundColor: "rgba(0,0,0,0.55)", justifyContent: "flex-end",
-  },
-  sheet: {
-    borderTopLeftRadius: 28, borderTopRightRadius: 28, borderWidth: 1,
-    paddingHorizontal: 24, paddingTop: 22, paddingBottom: 34, alignItems: "center",
-  },
-  sheetHead: { flexDirection: "row", alignItems: "center", alignSelf: "stretch" },
-  sheetTitle: { flex: 1, fontSize: 20, fontWeight: "800", letterSpacing: -0.4 },
-  sheetClose: {
-    width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center",
-  },
-  sheetSub: { fontSize: 13.5, lineHeight: 19, marginTop: 8, alignSelf: "stretch" },
-  qrWrap: { backgroundColor: "#FFFFFF", borderRadius: 20, padding: 14, marginTop: 20 },
-  sheetPhoneLabel: { fontSize: 11.5, fontWeight: "700", letterSpacing: 0.8, marginTop: 18 },
-  sheetPhone: { fontSize: 18, fontWeight: "800", marginTop: 3 },
-  sheetDone: {
-    alignSelf: "stretch", minHeight: 50, borderRadius: 16, marginTop: 22,
-    alignItems: "center", justifyContent: "center",
-  },
-  sheetDoneText: { fontSize: 15, fontWeight: "800" },
 });

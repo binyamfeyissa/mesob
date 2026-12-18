@@ -8,7 +8,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
 import {
-  ArrowDownRight01Icon, ArrowUpRight01Icon, Briefcase02Icon, Coins01Icon,
+  ArrowDownRight01Icon, ArrowRight01Icon, ArrowUpRight01Icon, Briefcase02Icon, Coins01Icon,
   Invoice01Icon, Shield01Icon, Store01Icon, Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
@@ -49,6 +49,19 @@ const TYPE_KEY: Record<string, string> = {
   MERCHANT_PAYMENT: "activity.typeMerchant",
   BILL_PAYMENT: "activity.typeBill",
 };
+
+/** Route params for /transaction — the exact entry the user tapped. */
+export function transactionParams(e: Entry): Record<string, string> {
+  return {
+    id: e.id ?? "",
+    direction: e.direction,
+    amountMinor: String(e.amount_minor),
+    currency: e.currency ?? "",
+    type: e.type ?? "",
+    counterparty: e.counterparty ?? "",
+    createdAt: e.created_at ?? "",
+  };
+}
 
 export function entryTitleKey(e: Entry): string {
   return TYPE_KEY[e.type ?? ""] ?? (e.direction === "C" ? "activity.typeReceived" : "activity.typeSent");
@@ -114,12 +127,16 @@ export function EntryRow({ entry, onPress }: { entry: Entry; onPress?: (e: Entry
       <Text style={[styles.amount, { color: credit ? colors.success : colors.text }]}>
         {credit ? "+" : "−"}ETB {formatETB(entry.amount_minor)}
       </Text>
+      {onPress ? (
+        <HugeiconsIcon icon={ArrowRight01Icon} size={16} color={colors.textMuted} strokeWidth={2} />
+      ) : null}
     </>
   );
   const style = [styles.row, { backgroundColor: colors.surface, borderColor: colors.border }];
   return onPress ? (
     <Pressable onPress={() => onPress(entry)} accessibilityRole="button"
-      accessibilityLabel={`${title}, ${credit ? "+" : "-"}ETB ${formatETB(entry.amount_minor)}`} style={style}>
+      accessibilityLabel={`${title}, ${credit ? "+" : "-"}ETB ${formatETB(entry.amount_minor)}`}
+      style={({ pressed }) => [...style, pressed && { opacity: 0.75 }]}>
       {body}
     </Pressable>
   ) : (

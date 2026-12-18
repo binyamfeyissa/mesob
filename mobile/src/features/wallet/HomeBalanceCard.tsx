@@ -76,7 +76,7 @@ export function HomeBalanceCard({
   );
 
   return (
-    <RippleField accentColor={BLUE} style={styles.card}>
+    <RippleField accentColor={BLUE} baseColor="#0A0A0A" dotColor="rgba(255,255,255,0.35)" style={styles.card}>
       <View style={styles.inner}>
         {/* Month ledger label + hide/show */}
         <View style={styles.topRow}>

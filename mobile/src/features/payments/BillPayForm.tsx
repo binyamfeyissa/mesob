@@ -110,7 +110,7 @@ export function BillPayForm() {
         onOpenChange={(open) => { if (status !== "loading") setSheetOpen(open); }}
         snapPoints={[0.78, 0.94]}
         accessibilityLabel={t("money.confirmTitle")}
-        sheet={
+        sheet={sheetOpen ? (
           <ConfirmPinSheet
             title={t("money.confirmTitle")}
             rows={[
@@ -126,7 +126,7 @@ export function BillPayForm() {
             onConfirm={pay}
             onBack={() => setSheetOpen(false)}
           />
-        }
+        ) : null}
       >
         <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 140 }}>
           <View style={{ gap: 18 }}>

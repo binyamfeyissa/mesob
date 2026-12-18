@@ -71,19 +71,19 @@ function palette(variant: MesobVariant, scheme: "light" | "dark"): Partial<Palet
   const ground: Partial<Palette> = dark
     ? {
         background: "#0A0A0A", surface: "#141414", surfaceRaised: "#1C1C1C",
-        surfaceSunken: "#050505", border: "rgba(255,255,255,0.08)",
-        borderStrong: "rgba(255,255,255,0.16)", text: "#EDEDED",
-        textMuted: "#A1A1A1", textSubtle: "#707070",
-        track: "rgba(255,255,255,0.12)", skeleton: "#141414",
-        skeletonHighlight: "#1C1C1C", scrim: "rgba(0,0,0,0.62)",
+        surfaceSunken: "#050505", border: "rgba(255,255,255,0.12)",
+        borderStrong: "rgba(255,255,255,0.28)", text: "#EDEDED",
+        textMuted: "#A1A1A1", textSubtle: "#828282",
+        track: "rgba(255,255,255,0.20)", skeleton: "#1C1C1C",
+        skeletonHighlight: "#2C2C2C", scrim: "rgba(0,0,0,0.62)",
       }
     : {
         background: "#F5F8FD", surface: "#FFFFFF", surfaceRaised: "#FFFFFF",
-        surfaceSunken: "#EAF1FB", border: "rgba(10,45,110,0.10)",
-        borderStrong: "rgba(10,45,110,0.22)", text: "#0B1738",
-        textMuted: "#5B6B8C", textSubtle: "#8A97B5",
-        track: "rgba(10,45,110,0.08)", skeleton: "#E4ECF8",
-        skeletonHighlight: "#F4F8FE", scrim: "rgba(6,18,48,0.40)",
+        surfaceSunken: "#EAF1FB", border: "rgba(10,45,110,0.16)",
+        borderStrong: "rgba(10,45,110,0.38)", text: "#0B1738",
+        textMuted: "#4E5F82", textSubtle: "#5F6F8C",
+        track: "rgba(10,45,110,0.20)", skeleton: "#D7E3F4",
+        skeletonHighlight: "#EFF5FD", scrim: "rgba(6,18,48,0.40)",
       };
   const blue = dark ? BLUE_DARK : BLUE;
   const gold = dark ? GOLD_DARK : GOLD;
@@ -96,18 +96,20 @@ function palette(variant: MesobVariant, scheme: "light" | "dark"): Partial<Palet
       onIce: "#FFFFFF",
       azure: blue, azureSoft: dark ? "rgba(77,141,255,0.16)" : "rgba(18,103,232,0.10)",
       onAzure: "#FFFFFF", sky: dark ? "#8FBBFF" : "#4D8DFF",
-      warning: gold,
+      warning: dark ? gold : "#8A5A00",
+      success: dark ? "#5BE49B" : "#0E7A45",
     };
   }
   return {
     ...ground,
     ember: blue, emberSoft: dark ? "rgba(77,141,255,0.16)" : "rgba(18,103,232,0.10)",
     onEmber: "#FFFFFF",
-    ice: gold, iceSoft: dark ? "rgba(242,190,74,0.16)" : "rgba(224,167,33,0.16)",
+    ice: dark ? gold : "#B57F0E", iceSoft: dark ? "rgba(242,190,74,0.16)" : "rgba(224,167,33,0.16)",
     onIce: "#2A1D00",
     azure: blue, azureSoft: dark ? "rgba(77,141,255,0.16)" : "rgba(18,103,232,0.10)",
     onAzure: "#FFFFFF", sky: dark ? "#8FBBFF" : "#4D8DFF",
-    warning: dark ? GOLD_DARK : "#B97A00",
+    warning: dark ? GOLD_DARK : "#8A5A00",
+    success: dark ? "#5BE49B" : "#0E7A45",
   };
 }
 

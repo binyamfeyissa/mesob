@@ -278,7 +278,7 @@ func (h *Handler) AgentAddMember(w http.ResponseWriter, r *http.Request) {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid group id", meta(r))
 		return
 	}
-	callerID, role := authFromBearer(r)
+	callerID, _ := authFromBearer(r)
 	// Allowed for both AGENT and USER roles, as long as they are the leader (checked below)
 	var req struct {
 		UserID string `json:"user_id"`
@@ -339,7 +339,7 @@ func (h *Handler) AgentRemoveMember(w http.ResponseWriter, r *http.Request) {
 		kitresp.Err(w, http.StatusBadRequest, "INVALID_ID", "invalid group id", meta(r))
 		return
 	}
-	callerID, role := authFromBearer(r)
+	callerID, _ := authFromBearer(r)
 	// Allowed for both AGENT and USER roles, as long as they are the leader (checked below)
 	var req struct {
 		UserID string `json:"user_id"`

@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
-import { ArrowLeft01Icon, ArrowRight01Icon, GlobeIcon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon, GlobeIcon, UserIcon } from "@hugeicons/core-free-icons";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { ThemeSwitch } from "../kinetik/theme-switch";
 import { useMesobScheme } from "../../theme/mesob";
@@ -203,15 +203,19 @@ export function SectionTitle({
   );
 }
 
-export function Avatar({ name, size = 44 }: { name: string; size?: number }) {
+/** User avatar: Hugeicons user icon — never initials or phone digits. */
+export function Avatar({ name, size = 44 }: { name?: string; size?: number }) {
   const { colors } = useKinetikTheme();
-  const initials = name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase() || "M";
   return (
-    <View style={{
-      width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center",
-      backgroundColor: colors.azureSoft, borderWidth: 1, borderColor: colors.border,
-    }}>
-      <Text style={{ color: colors.azure, fontWeight: "800", fontSize: size * 0.36 }}>{initials}</Text>
+    <View
+      accessible
+      accessibilityLabel={name}
+      style={{
+        width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center",
+        backgroundColor: colors.azureSoft, borderWidth: 1, borderColor: colors.border,
+      }}
+    >
+      <HugeiconsIcon icon={UserIcon} size={size * 0.52} color={colors.azure} strokeWidth={1.8} />
     </View>
   );
 }

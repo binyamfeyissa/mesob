@@ -82,7 +82,7 @@ function AuthGuard() {
     }
 
     const PUBLIC = new Set(["login", "onboarding"]);
-    const AUTHED_EXTRA = new Set(["help", "notifications", "statements"]);
+    const AUTHED_EXTRA = new Set(["help", "notifications", "statements", "transaction", "agent-chat"]);
     if (!isAuthenticated && !PUBLIC.has(segments[0] ?? "")) {
       router.replace("/login");
     } else if (isAuthenticated && !inTabsGroup && !AUTHED_EXTRA.has(segments[0] ?? "") && segments[0] !== undefined) {

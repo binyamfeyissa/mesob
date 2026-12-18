@@ -173,7 +173,9 @@ export function MorphSheet({
     const m = morph(y.get());
     const inset = INSET * (1 - m);
     return {
-      top: y.get(),
+      // Clamp: closed y starts far below the host; a top beyond the
+      // host height gives the sheet a negative height on Fabric.
+      top: height === 0 ? y.get() : Math.min(y.get(), height),
       left: inset,
       right: inset,
       bottom: inset,
