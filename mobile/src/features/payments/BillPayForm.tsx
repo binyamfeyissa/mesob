@@ -10,9 +10,8 @@ import { apiFetch } from "../../api/client";
 import { generateCaptureKey } from "../../sync/idempotency";
 import { verifyPin } from "../../utils/pin";
 import { MorphSheet } from "../../components/kinetik/morph-sheet";
-import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
 import type { ButtonStatus } from "../../components/kinetik/status-button";
-import { StatusPill, formatETB, useToast } from "../../components/mesob";
+import { PaySuccessConfetti, StatusPill, formatETB, usePaySuccessConfetti, useToast } from "../../components/mesob";
 import { useWalletBalance } from "../wallet/BalanceCard";
 import { AmountStep, ConfirmPinSheet, TextField } from "./PaymentFlow";
 import { useT } from "../../i18n";
@@ -30,7 +29,7 @@ export function BillPayForm() {
   const [pinError, setPinError] = useState<string | undefined>();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [status, setStatus] = useState<ButtonStatus>("idle");
-  const [confetti, setConfetti] = useState(0);
+  const confetti = usePaySuccessConfetti();
   const idemRef = useRef<string | null>(null);
 
   const amountError =
@@ -74,7 +73,7 @@ export function BillPayForm() {
       queryClient.invalidateQueries({ queryKey: ["entries"] });
       const completed = res?.data?.status === "COMPLETED";
       setStatus("success");
-      if (completed) setConfetti((c) => c + 1);
+      if (completed) confetti.fire();
       toast.show({
         title: completed ? t("money.statusCompleted") : t("money.billSubmitted"),
         description: completed
@@ -105,7 +104,7 @@ export function BillPayForm() {
   };
 
   return (
-    <ConfettiBurst trigger={confetti} style={{ flex: 1 }}>
+    <PaySuccessConfetti trigger={confetti.trigger} style={{ flex: 1 }}>
       <MorphSheet
         open={sheetOpen}
         onOpenChange={(open) => { if (status !== "loading") setSheetOpen(open); }}
@@ -162,6 +161,6 @@ export function BillPayForm() {
           </View>
         </ScrollView>
       </MorphSheet>
-    </ConfettiBurst>
+    </PaySuccessConfetti>
   );
 }

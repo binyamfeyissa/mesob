@@ -25,7 +25,9 @@ export type CreditScoreProps = {
   /** Icon before the title. */
   icon?: ReactNode;
   /** A button in the header, e.g. Apply. */
-  action?: { label: string; icon?: ReactNode; onPress: () => void };
+  action?: { label: string; icon?: ReactNode; onPress: () => void; disabled?: boolean };
+  /** Mesob adaptation: quiet line under the meter, e.g. max amount + tier. */
+  footer?: ReactNode;
   /** Shown under the score while there is none. */
   emptyHint?: string;
   /** Screen-reader sentence; defaults to English. */
@@ -63,6 +65,7 @@ export function CreditScore({
   title = 'Credit Score',
   icon,
   action,
+  footer,
   emptyHint = 'Feel free to build your credit history to see your score.',
   bars = 32,
   accessibilityLabel,
@@ -105,6 +108,8 @@ export function CreditScore({
         {action ? (
           <Pressable
             accessibilityRole="button"
+            accessibilityState={{ disabled: !!action.disabled }}
+            disabled={action.disabled}
             onPress={action.onPress}
             style={({ pressed }) => [
               styles.button,
@@ -112,12 +117,18 @@ export function CreditScore({
                 borderColor: colors.borderStrong,
                 borderRadius: radius.md,
                 gap: 6,
+                opacity: action.disabled ? 0.45 : 1,
                 backgroundColor: pressed ? colors.surfaceSunken : 'transparent',
               },
             ]}
           >
             {action.icon}
-            <Text style={{ color: colors.text, fontSize: font.size.md }}>{action.label}</Text>
+            <Text
+              numberOfLines={1}
+              style={{ color: colors.text, fontSize: font.size.md, flexShrink: 1 }}
+            >
+              {action.label}
+            </Text>
           </Pressable>
         ) : null}
       </View>
@@ -165,6 +176,9 @@ export function CreditScore({
           ))}
         </View>
       </View>
+      {footer ? (
+        <View style={{ paddingHorizontal: space[5], paddingBottom: space[5] }}>{footer}</View>
+      ) : null}
     </View>
   );
 }

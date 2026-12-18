@@ -5,7 +5,7 @@
  * NOTE: evidence attach is the pre-existing placeholder (sets
  * "uploaded_file_ref"); there is no upload endpoint wired here.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { Camera01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
@@ -34,6 +34,10 @@ export function FileClaimForm({ groupId, onFiled }: FileClaimFormProps) {
   const [isUploaded, setIsUploaded] = useState(false);
   const [status, setStatus] = useState<ButtonStatus>("idle");
   const [burst, setBurst] = useState(0);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+  }, []);
 
   const handleUploadDummy = () => {
     setIsUploaded(true);
@@ -41,6 +45,7 @@ export function FileClaimForm({ groupId, onFiled }: FileClaimFormProps) {
   };
 
   const handleFile = async () => {
+    if (loading || status === "success") return;
     if (!type || !description.trim()) {
       toast.show({
         title: t("groups.validation"),
@@ -61,7 +66,9 @@ export function FileClaimForm({ groupId, onFiled }: FileClaimFormProps) {
       );
       setStatus("success");
       setBurst((b) => b + 1);
-      onFiled(res.data.claim_id);
+      // Hold the sheet open briefly so the confetti + success state are
+      // actually seen before the detail screen takes over.
+      closeTimer.current = setTimeout(() => onFiled(res.data.claim_id), 1100);
     } catch (e: any) {
       setStatus("error");
       toast.show({

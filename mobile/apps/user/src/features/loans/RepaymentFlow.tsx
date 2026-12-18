@@ -1,30 +1,31 @@
 /**
  * Repay a loan — Kinetik MorphSheet flow, typed MoneyField only (no
- * slider), Donut review, PIN + StatusButton, Confetti on success.
+ * slider), Steps Bar + Tip Bubble review, PIN + StatusButton, confetti
+ * on success.
  * Same logic as before:
  * amount (<= outstanding) -> review -> 6-digit PIN (verifyPin) ->
  * POST /loans/:id/repay { amount_minor } with Idempotency-Key.
  * Errors shown as toasts; PIN entry uses PinPad/PinDots.
  */
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@mesob/api/client";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft01Icon, CheckmarkCircle02Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
+import { CheckmarkCircle02Icon, Wallet01Icon } from "@hugeicons/core-free-icons";
 import { verifyPin } from "../../../../../src/utils/pin";
 import { generateCaptureKey } from "../../../../../src/sync/idempotency";
 import { useKinetikTheme } from "../../../../../src/lib/kinetik/tokens/theme";
 import { MorphSheet } from "../../../../../src/components/kinetik/morph-sheet";
 import { MoneyField } from "../../../../../src/components/kinetik/money-field";
-import { DonutChart } from "../../../../../src/components/kinetik/donut-chart";
-import { ConfettiBurst } from "../../../../../src/components/kinetik/confetti-burst";
+import { TipBubble } from "../../../../../src/components/kinetik/tip-bubble";
+import { compactCount } from "../../../../../src/components/kinetik/steps-bar";
 import { StatusButton, type ButtonStatus } from "../../../../../src/components/kinetik/status-button";
 import {
-  Card, MesobRow, PinDots, PinPad, Screen, useToast,
+  Card, PageHeader, PaySuccessConfetti, PinDots, PinPad, Screen, useToast,
 } from "../../../../../src/components/mesob";
 import { useT } from "../../../../../src/i18n";
-import { Gap, PrimaryButton, etb } from "./shared";
+import { Gap, LoanStepsBar, PrimaryButton, etb } from "./shared";
 
 export function RepaymentFlow({
   loanId, outstandingMinor, onCancel, onComplete,
@@ -45,6 +46,15 @@ export function RepaymentFlow({
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState(false);
   const [btnStatus, setBtnStatus] = useState<ButtonStatus>("idle");
+  const [payTipOpen, setPayTipOpen] = useState(true);
+  // ConfettiBurst ignores its first trigger value, so arm it after the
+  // success step mounts instead of mounting with the trigger already set.
+  const [confetti, setConfetti] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (step !== 4) return;
+    const id = setTimeout(() => setConfetti("repaid"), 80);
+    return () => clearTimeout(id);
+  }, [step]);
 
   const repayMutation = useMutation({
     mutationFn: () =>
@@ -103,18 +113,7 @@ export function RepaymentFlow({
   };
 
   const sheetHeader = (title: string) => (
-    <View style={styles.sheetHeader}>
-      <Pressable
-        onPress={back}
-        accessibilityRole="button"
-        accessibilityLabel={t("loans.back")}
-        style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-      >
-        <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
-      </Pressable>
-      <Text style={[styles.sheetTitle, { color: colors.text }]}>{title}</Text>
-      <View style={{ width: 44 }} />
-    </View>
+    <PageHeader title={title} onBack={back} backLabel={t("loans.back")} style={styles.sheetHeader} />
   );
 
   const quick = [0.25, 0.5, 1].map((f) => Math.round(outstandingMinor * f));
@@ -151,21 +150,37 @@ export function RepaymentFlow({
             />
           </Card>
           <Gap h={16} />
+          {/* Three equal-width quick amounts; the picked one fills azure.
+              k-format labels so every button fits its third of the row. */}
           <View style={styles.quickRow}>
-            {quick.map((val, i) =>
-              val > 0 ? (
+            {quick.map((val, i) => {
+              if (val <= 0) return null;
+              const selected = amountMinor === val;
+              return (
                 <Pressable
                   key={i}
                   onPress={() => setAmountMinor(val)}
                   accessibilityRole="button"
-                  style={[styles.quickBtn, { backgroundColor: colors.azureSoft, borderColor: colors.border }]}
+                  accessibilityState={{ selected }}
+                  style={[
+                    styles.quickBtn,
+                    {
+                      backgroundColor: selected ? colors.azure : colors.azureSoft,
+                      borderColor: selected ? colors.azure : colors.border,
+                    },
+                  ]}
                 >
-                  <Text style={[styles.quickText, { color: colors.azure }]}>
-                    {i === 2 ? t("loans.full") : etb(val)}
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.7}
+                    style={[styles.quickText, { color: selected ? colors.onAzure : colors.azure }]}
+                  >
+                    {i === 2 ? t("loans.full") : `ETB ${compactCount(val / 100)}`}
                   </Text>
                 </Pressable>
-              ) : null,
-            )}
+              );
+            })}
           </View>
           <Gap h={24} />
           <PrimaryButton
@@ -177,35 +192,44 @@ export function RepaymentFlow({
       ) : step === 2 ? (
         <>
           {sheetHeader(t("loans.reviewRepayment"))}
-          <DonutChart
-            data={[
-              { label: t("loans.paymentAmount"), value: amountMinor, color: colors.success },
-              {
-                label: t("loans.remainingBalance"),
-                value: Math.max(outstandingMinor - amountMinor, 0),
-                color: colors.azure,
-              },
-            ]}
-            centerLabel={t("loans.outstanding")}
-            formatValue={(v) => etb(v)}
+          <LoanStepsBar
+            t={t}
+            paidMinor={amountMinor}
+            remainingMinor={Math.max(outstandingMinor - amountMinor, 0)}
+            totalMinor={outstandingMinor}
             accessibilityLabel={t("loans.reviewRepayment")}
-            style={{ alignSelf: "center", marginBottom: 16 }}
           />
-          <View style={{ gap: 10 }}>
-            <MesobRow
-              title={t("loans.paymentAmount")}
-              trailing={<Text style={[styles.value, { color: colors.azure }]}>{etb(amountMinor, 2)}</Text>}
-            />
-            <MesobRow
-              title={t("loans.remainingBalance")}
-              trailing={<Text style={[styles.value, { color: colors.text }]}>{etb(outstandingMinor - amountMinor, 2)}</Text>}
-            />
-            <MesobRow
-              title={t("loans.paymentMethod")}
-              trailing={<Text style={[styles.value, { color: colors.text }]}>{t("loans.walletBalance")}</Text>}
-            />
+          <Gap h={20} />
+          {/* What-to-pay as one Tip Bubble. No payment-method text, no
+              summary cards. Open by default; wrapper reserves its height. */}
+          <View style={{ minHeight: payTipOpen ? 142 : 44 }}>
+            <TipBubble
+              placement="bottom"
+              align="start"
+              width={300}
+              duration={0}
+              open={payTipOpen}
+              onOpenChange={setPayTipOpen}
+              accessibilityLabel={t("loans.paymentAmount")}
+              content={t("loans.payTip", {
+                amount: etb(amountMinor, 2).replace("ETB ", ""),
+                remaining: etb(Math.max(outstandingMinor - amountMinor, 0), 2).replace("ETB ", ""),
+              })}
+            >
+              <View style={styles.tipAnchor}>
+                <HugeiconsIcon
+                  icon={CheckmarkCircle02Icon}
+                  size={20}
+                  color={colors.azure}
+                  strokeWidth={1.8}
+                />
+                <Text style={[styles.tipAnchorText, { color: colors.text }]}>
+                  {t("loans.paymentAmount")}: {etb(amountMinor, 2)}
+                </Text>
+              </View>
+            </TipBubble>
           </View>
-          <Gap h={24} />
+          <Gap h={12} />
           <PrimaryButton label={t("loans.confirmRepayment")} onPress={() => setStep(3)} />
         </>
       ) : step === 3 ? (
@@ -235,7 +259,7 @@ export function RepaymentFlow({
           </StatusButton>
         </>
       ) : (
-        <ConfettiBurst trigger="repaid">
+        <PaySuccessConfetti trigger={confetti ?? ""}>
         <View style={styles.successWrap}>
           <HugeiconsIcon icon={CheckmarkCircle02Icon} size={80} color={colors.success} strokeWidth={1.4} />
           <Text style={[styles.successTitle, { color: colors.text }]}>{t("loans.paymentSuccessful")}</Text>
@@ -247,7 +271,7 @@ export function RepaymentFlow({
             <PrimaryButton label={t("loans.backToLoans")} onPress={onComplete} />
           </View>
         </View>
-        </ConfettiBurst>
+        </PaySuccessConfetti>
       )}
     </ScrollView>
   );
@@ -261,6 +285,8 @@ export function RepaymentFlow({
       }}
       snapPoints={[0.92]}
       accessibilityLabel={t("loans.repayTitle")}
+      // No white glow around the sheet: drop the shared shadow + hairline.
+      sheetStyle={{ boxShadow: "none", borderColor: "transparent" }}
       sheet={sheetBody}
     >
       <Screen scroll={false}>
@@ -279,20 +305,16 @@ export function RepaymentFlow({
 const styles = StyleSheet.create({
   behind: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },
   behindAmount: { fontSize: 30, fontWeight: "800", letterSpacing: -0.5 },
-  sheetHeader: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingVertical: 14,
-  },
-  sheetTitle: { fontSize: 18, fontWeight: "800" },
-  iconBtn: {
-    width: 44, height: 44, borderRadius: 22, alignItems: "center",
-    justifyContent: "center", borderWidth: 1,
-  },
+  sheetHeader: { paddingVertical: 14, marginBottom: 0 },
   question: { fontSize: 24, fontWeight: "800", letterSpacing: -0.4 },
   sub: { fontSize: 14, lineHeight: 20, marginTop: 6 },
-  value: { fontSize: 15, fontWeight: "700" },
-  quickRow: { flexDirection: "row", gap: 10, flexWrap: "wrap" },
-  quickBtn: { paddingVertical: 9, paddingHorizontal: 16, borderRadius: 999, borderWidth: 1 },
+  tipAnchor: { flexDirection: "row", alignItems: "center", gap: 8 },
+  tipAnchorText: { fontSize: 16, fontWeight: "800", letterSpacing: -0.3 },
+  quickRow: { flexDirection: "row", gap: 10 },
+  quickBtn: {
+    flex: 1, minHeight: 44, paddingVertical: 9, paddingHorizontal: 6,
+    borderRadius: 999, borderWidth: 1, alignItems: "center", justifyContent: "center",
+  },
   quickText: { fontSize: 14, fontWeight: "700" },
   successWrap: { alignItems: "center", paddingTop: 48, paddingHorizontal: 12, gap: 14 },
   successTitle: { fontSize: 28, fontWeight: "800", textAlign: "center" },

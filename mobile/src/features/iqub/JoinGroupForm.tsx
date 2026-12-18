@@ -9,13 +9,12 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import { useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
 import { WordCascade } from "../../components/kinetik/word-cascade";
-import { useToast } from "../../components/mesob";
+import { PageHeader, useToast } from "../../components/mesob";
 import { useT } from "../../i18n";
 
 interface JoinGroupFormProps {
@@ -101,14 +100,7 @@ export function JoinGroupForm({ groupId: initialGroupId = "", onJoined, onBack }
       >
         {onBack && (
           <View style={styles.backRow}>
-            <Pressable
-              onPress={onBack}
-              accessibilityRole="button"
-              accessibilityLabel={t("groups.back")}
-              style={[styles.backBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-            >
-              <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
-            </Pressable>
+            <PageHeader onBack={onBack} backLabel={t("groups.back")} style={styles.pageHeader} />
           </View>
         )}
         <ScrollView
@@ -188,7 +180,7 @@ export function JoinGroupForm({ groupId: initialGroupId = "", onJoined, onBack }
 const styles = StyleSheet.create({
   root: { flex: 1 },
   backRow: { paddingHorizontal: 20, paddingBottom: 8 },
-  backBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  pageHeader: { marginBottom: 0 },
   content: { paddingHorizontal: 20, paddingBottom: 128, gap: 12 },
   title: { fontSize: 26, fontWeight: "800", letterSpacing: -0.5 },
   hint: { fontSize: 13.5, lineHeight: 19 },

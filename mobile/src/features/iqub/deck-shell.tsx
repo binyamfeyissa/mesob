@@ -7,7 +7,7 @@
  * including seats, amount, choices and review — lives inside the deck.
  * No close (X) button: the wizard owns a single back button.
  */
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { WordCascade } from "../../components/kinetik/word-cascade";
@@ -19,13 +19,34 @@ interface DeckShellProps {
   eyebrow: string;
   title: string;
   hint?: string;
+  /**
+   * Keyboard is up: shrink the card head (no hint, smaller title, tighter
+   * padding) so the input, quick-amount chips and info below them stay
+   * visible above the keyboard instead of hiding behind it.
+   */
+  compact?: boolean;
   children: ReactNode;
 }
 
-export function DeckShell({ step, total, eyebrow, title, hint, children }: DeckShellProps) {
+export function DeckShell({ step, total, eyebrow, title, hint, compact = false, children }: DeckShellProps) {
+  const scrollRef = useRef<ScrollView>(null);
+  // New question starts at the top; when the keyboard opens, keep the
+  // whole question reachable by scrolling the tail (chips / info) into
+  // view above the keyboard.
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [step]);
+  useEffect(() => {
+    if (!compact) return;
+    const id = setTimeout(
+      () => scrollRef.current?.scrollToEnd({ animated: true }),
+      80
+    );
+    return () => clearTimeout(id);
+  }, [compact, step]);
   const { colors } = useKinetikTheme();
   return (
-    <View style={styles.stage}>
+    <View style={[styles.stage, compact && styles.stageCompact]}>
       <View
         pointerEvents="none"
         style={[
@@ -45,10 +66,11 @@ export function DeckShell({ step, total, eyebrow, title, hint, children }: DeckS
       <View
         style={[
           styles.card,
+          compact && styles.cardCompact,
           { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
         ]}
       >
-        <View style={styles.dashes}>
+        <View style={[styles.dashes, compact && styles.dashesCompact]}>
           {Array.from({ length: total }).map((_, i) => (
             <View
               key={i}
@@ -65,14 +87,19 @@ export function DeckShell({ step, total, eyebrow, title, hint, children }: DeckS
         <WordCascade
           key={title}
           text={title}
-          style={[styles.title, { color: colors.text }]}
+          style={[styles.title, compact && styles.titleCompact, { color: colors.text }]}
         />
-        {hint ? (
+        {hint && !compact ? (
           <Text style={[styles.hint, { color: colors.textMuted }]}>{hint}</Text>
         ) : null}
         <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
+          ref={scrollRef}
+          style={[styles.scroll, compact && styles.scrollCompact]}
+          contentContainerStyle={[
+            styles.scrollContent,
+            compact && styles.scrollContentCompact,
+          ]}
+          automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
@@ -96,6 +123,7 @@ export function DeckReviewRow({ label, value }: { label: string; value: string }
 
 const styles = StyleSheet.create({
   stage: { flex: 1, marginHorizontal: 20, marginTop: 6, marginBottom: 14 },
+  stageCompact: { marginTop: 2, marginBottom: 8 },
   backCard: {
     position: "absolute",
     top: 10,
@@ -116,12 +144,18 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
   },
   dashes: { flexDirection: "row", gap: 6, marginBottom: 14 },
+  dashesCompact: { marginBottom: 8 },
+  cardCompact: { paddingTop: 12, paddingBottom: 10 },
   dash: { flex: 1, height: 4, borderRadius: 2 },
   eyebrow: { fontSize: 11, fontWeight: "800", letterSpacing: 1.6 },
   title: { fontSize: 25, fontWeight: "800", letterSpacing: -0.5, marginTop: 6 },
+  titleCompact: { fontSize: 20, marginTop: 3 },
   hint: { fontSize: 13.5, lineHeight: 19, marginTop: 5 },
   scroll: { flex: 1, marginTop: 16 },
+  scrollCompact: { marginTop: 10 },
   scrollContent: { gap: 14, paddingBottom: 18 },
+  // Extra tail room so chips/buttons can scroll clear of the keyboard.
+  scrollContentCompact: { gap: 10, paddingBottom: 28 },
   reviewRow: {
     flexDirection: "row",
     justifyContent: "space-between",

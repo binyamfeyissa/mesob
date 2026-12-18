@@ -1,7 +1,7 @@
 /**
  * Shared money-flow pieces (Kinetik): text field, honest unavailable
  * notice, and the confirm + PIN sheet body used by merchant/bill pay.
- * Pattern: MoneyField -> recipient -> confirm -> PinPad -> StatusButton.
+ * Pattern: MoneyField -> recipient -> confirm -> PinPad -> full-width pay.
  */
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -10,8 +10,8 @@ import { InformationCircleIcon } from "@hugeicons/core-free-icons";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { MoneyField } from "../../components/kinetik/money-field";
 import { NoticeBar } from "../../components/kinetik/notice-bar";
-import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
-import { PinDots, PinPad, formatETB } from "../../components/mesob";
+import { type ButtonStatus } from "../../components/kinetik/status-button";
+import { PinDots, PinPad, PrimaryActionButton, formatETB } from "../../components/mesob";
 import { useT } from "../../i18n";
 
 export function TextField({
@@ -119,7 +119,7 @@ export function AmountStep({
   );
 }
 
-/** Step 2 (sheet): confirm rows + PIN pad + StatusButton. */
+/** Step 2 (sheet): confirm rows + PIN dots/pad + full-width confirm. */
 export function ConfirmPinSheet({
   title, rows, pin, onPinChange, pinError, status, confirmLabel, onConfirm, onBack,
 }: {
@@ -151,32 +151,31 @@ export function ConfirmPinSheet({
       <Text style={[styles.hint, { color: colors.textMuted }]}>{t("money.feeNote")}</Text>
 
       <Text style={[styles.pinTitle, { color: colors.text }]}>{t("money.enterPin")}</Text>
-      <Text style={[styles.hint, { color: colors.textMuted, textAlign: "center" }]}>{t("money.pinHint")}</Text>
-      <PinDots length={6} filled={pin.length} error={!!pinError} />
-      {pinError ? (
-        <Text style={[styles.error, { color: colors.danger, textAlign: "center" }]}>{pinError}</Text>
-      ) : null}
+      <Text style={[styles.pinHint, { color: colors.textMuted }]}>{t("money.pinHint")}</Text>
+      <PinDots length={6} filled={pin.length} error={!!pinError} shakeKey={pinError} />
+      <Text
+        style={[styles.pinError, { color: colors.danger }]}
+        accessibilityLiveRegion="polite"
+      >
+        {pinError ?? " "}
+      </Text>
       <PinPad
         disabled={busy || status === "success"}
         deleteLabel={t("money.deleteDigit")}
         onDigit={(d) => onPinChange(pin.length < 6 ? pin + d : pin)}
         onDelete={() => onPinChange(pin.slice(0, -1))}
       />
-      <View style={{ alignItems: "center", marginTop: 18, gap: 10 }}>
-        <StatusButton
-          status={status}
-          onPress={onConfirm}
-          disabled={pin.length < 4 || busy}
-          successLabel={t("money.done")}
-          errorLabel={t("common.retry")}
-        >
-          {confirmLabel}
-        </StatusButton>
-        <Pressable onPress={onBack} disabled={busy} accessibilityRole="button"
-          accessibilityLabel={t("money.back")} hitSlop={8} style={{ paddingVertical: 8 }}>
-          <Text style={[styles.backText, { color: colors.azure }]}>{t("money.back")}</Text>
-        </Pressable>
-      </View>
+      <PrimaryActionButton
+        label={status === "success" ? t("money.done") : confirmLabel}
+        onPress={onConfirm}
+        disabled={pin.length < 4 || status === "success"}
+        loading={busy}
+        style={{ marginTop: 20 }}
+      />
+      <Pressable onPress={onBack} disabled={busy} accessibilityRole="button"
+        accessibilityLabel={t("money.back")} hitSlop={8} style={styles.backBtn}>
+        <Text style={[styles.backText, { color: colors.azure }]}>{t("money.back")}</Text>
+      </Pressable>
     </ScrollView>
   );
 }
@@ -198,6 +197,12 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 16, paddingVertical: 13 },
   rowLabel: { fontSize: 13.5, fontWeight: "600" },
   rowValue: { fontSize: 15, fontWeight: "800", flexShrink: 1, textAlign: "right" },
-  pinTitle: { fontSize: 16, fontWeight: "800", textAlign: "center", marginTop: 14 },
+  pinTitle: { fontSize: 17, fontWeight: "800", textAlign: "center", marginTop: 16 },
+  pinHint: { fontSize: 12.5, textAlign: "center", marginTop: 4, marginBottom: 18 },
+  pinError: {
+    fontSize: 13, fontWeight: "600", textAlign: "center",
+    minHeight: 18, marginTop: 12, marginBottom: 16,
+  },
+  backBtn: { alignSelf: "center", paddingVertical: 12, paddingHorizontal: 20 },
   backText: { fontSize: 14.5, fontWeight: "700" },
 });

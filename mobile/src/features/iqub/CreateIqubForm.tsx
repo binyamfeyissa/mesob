@@ -9,13 +9,13 @@
  * payout_order, will_contribute}. The API has no start-date field, so no
  * calendar question is faked here.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
+import { InformationCircleIcon } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
@@ -23,10 +23,10 @@ import { ChoiceCards } from "../../components/kinetik/choice-cards";
 import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
 import { CopyChip } from "../../components/kinetik/copy-chip";
 import { MoneyField } from "../../components/kinetik/money-field";
-import { NoticeBar } from "../../components/kinetik/notice-bar";
 import { SeatPicker } from "../../components/kinetik/seat-picker";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
-import { StatusPill, TAB_BAR_CLEARANCE, formatETB, useToast } from "../../components/mesob";
+import { TipBubble } from "../../components/kinetik/tip-bubble";
+import { PageHeader, StatusPill, TAB_BAR_CLEARANCE, formatETB, useToast } from "../../components/mesob";
 import { useT } from "../../i18n";
 import { DeckReviewRow, DeckShell } from "./deck-shell";
 
@@ -72,23 +72,63 @@ export function CreateIqubForm({ onDone }: Props) {
   const [createdId, setCreatedId] = useState("");
   const [burst, setBurst] = useState(0);
   const [kbVisible, setKbVisible] = useState(false);
+  const [poolTipOpen, setPoolTipOpen] = useState(true);
   useEffect(() => {
-    const show = Keyboard.addListener("keyboardDidShow", () => setKbVisible(true));
-    const hide = Keyboard.addListener("keyboardDidHide", () => setKbVisible(false));
+    const show = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
+      () => setKbVisible(true)
+    );
+    const hide = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
+      () => setKbVisible(false)
+    );
     return () => { show.remove(); hide.remove(); };
   }, []);
+  const navTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const navigated = useRef(false);
+  useEffect(() => () => {
+    if (navTimer.current) clearTimeout(navTimer.current);
+  }, []);
+  const goCreated = (groupId: string) => {
+    if (navigated.current) return;
+    navigated.current = true;
+    if (navTimer.current) clearTimeout(navTimer.current);
+    onDone(groupId || undefined);
+  };
 
   const queryClient = useQueryClient();
 
   const { mutate, isPending } = useMutation({
     mutationFn: createIqubGroup,
-    onSuccess: (res: any) => {
+    onSuccess: async (res: any) => {
       queryClient.invalidateQueries({ queryKey: ["iqub-groups"] });
-      const groupId = res?.data?.group_id || res?.group_id || "";
+      let groupId =
+        res?.data?.group_id || res?.group_id || res?.data?.id || res?.id || "";
+      if (!groupId) {
+        // Honest fallback: the create response carried no id, so find the
+        // group we just made in the refreshed list (same name/amount/seats,
+        // last match wins). No match -> Done falls back to the list.
+        try {
+          const list = await apiFetch<{ data: any[] }>("/iqub/groups");
+          const matches = (list?.data ?? []).filter(
+            (g) =>
+              g?.name === name.trim() &&
+              Number(g?.cycle_minor) === amountMinor &&
+              Number(g?.member_limit) === memberLimit
+          );
+          groupId = matches[matches.length - 1]?.group_id || "";
+        } catch {
+          groupId = "";
+        }
+      }
       setCreatedId(groupId);
       setStatus("success");
       setBurst((b) => b + 1);
       toast.show({ title: t("groups.success"), description: t("groups.createdIqub", { name }), tone: "success" });
+      // Confetti first, then straight to the new group's detail screen.
+      if (groupId) {
+        navTimer.current = setTimeout(() => goCreated(groupId), 1300);
+      }
     },
     onError: (e: any) => {
       setStatus("error");
@@ -125,12 +165,22 @@ export function CreateIqubForm({ onDone }: Props) {
       toast.show({ title: t("groups.required"), description: t("groups.amountRequired"), tone: "warning" });
       return;
     }
-    if (step < TOTAL) setStep(step + 1);
-    else if (status === "success") onDone(createdId || undefined);
-    else submit();
+    if (step < TOTAL) {
+      const next = step + 1;
+      // Choice/review cards need no keyboard: drop it so chips and the
+      // footer button are never covered. Input steps (1 name, 3 amount)
+      // keep it and the deck compacts instead.
+      if (next !== 1 && next !== 3) Keyboard.dismiss();
+      setStep(next);
+    } else if (status === "success") goCreated(createdId);
+    else {
+      Keyboard.dismiss();
+      submit();
+    }
   };
 
   const handleBack = () => {
+    if (navTimer.current) clearTimeout(navTimer.current);
     if (step > 1) setStep(step - 1);
     else onDone();
   };
@@ -165,19 +215,13 @@ export function CreateIqubForm({ onDone }: Props) {
         ]}
       >
         <View style={styles.backRow}>
-          <Pressable
-            onPress={handleBack}
-            accessibilityRole="button"
-            accessibilityLabel={t("groups.back")}
-            style={[styles.backBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-          >
-            <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
-          </Pressable>
+          <PageHeader onBack={handleBack} backLabel={t("groups.back")} style={styles.pageHeader} />
         </View>
 
         <KeyboardAvoidingView
           style={{ flex: 1 }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          keyboardVerticalOffset={0}
         >
         <DeckShell
           step={step}
@@ -185,6 +229,7 @@ export function CreateIqubForm({ onDone }: Props) {
           eyebrow={t("common.question")}
           title={deck.title}
           hint={deck.hint}
+          compact={kbVisible}
         >
           {step === 1 && (
             <>
@@ -226,15 +271,47 @@ export function CreateIqubForm({ onDone }: Props) {
                 quickAmounts={[100_00, 500_00, 1_000_00, 5_000_00]}
                 textStyle={styles.moneyText}
               />
-              {amountMinor > 0 && (
-                <NoticeBar
-                  messages={[
-                    {
-                      text: `${t("groups.totalPool")}: ETB ${formatETB(amountMinor * memberLimit, 0)} · ${t("groups.feeNote")}`,
-                    },
-                  ]}
-                />
-              )}
+              {amountMinor > 0 && (() => {
+                // Honest pool maths from the entered amount x seats:
+                // 1% platform cut off the pool, payout receives the rest.
+                const poolMinor = amountMinor * memberLimit;
+                const feeMinor = Math.round(poolMinor * 0.01);
+                const payoutMinor = poolMinor - feeMinor;
+                return (
+                  // Tip Bubble replaces the old blue NoticeBar, whose
+                  // one-line text truncated the fee note. Open by
+                  // default; wrapper reserves the bubble height.
+                  <View style={{ minHeight: poolTipOpen ? 150 : 44 }}>
+                    <TipBubble
+                      placement="bottom"
+                      align="start"
+                      width={300}
+                      duration={0}
+                      open={poolTipOpen}
+                      onOpenChange={setPoolTipOpen}
+                      accessibilityLabel={t("groups.totalPool")}
+                      hintLabel={t("common.showTip")}
+                      content={t("groups.poolFeeTip", {
+                        pool: formatETB(poolMinor),
+                        fee: formatETB(feeMinor),
+                        payout: formatETB(payoutMinor),
+                      })}
+                    >
+                      <View style={styles.poolAnchor}>
+                        <HugeiconsIcon
+                          icon={InformationCircleIcon}
+                          size={20}
+                          color={colors.azure}
+                          strokeWidth={1.8}
+                        />
+                        <Text style={[styles.poolAnchorText, { color: colors.text }]}>
+                          {t("groups.totalPool")}: ETB {formatETB(poolMinor, 0)}
+                        </Text>
+                      </View>
+                    </TipBubble>
+                  </View>
+                );
+              })()}
             </>
           )}
 
@@ -316,14 +393,16 @@ export function CreateIqubForm({ onDone }: Props) {
           <StatusButton
             status={step === reviewStep ? status : "idle"}
             disabled={isPending}
-            successLabel={t("common.done")}
+            successLabel={createdId ? t("groups.viewGroup") : t("common.done")}
             errorLabel={t("groups.retry")}
             onPress={handleNext}
             style={styles.cta}
           >
             {step === reviewStep
               ? status === "success"
-                ? t("common.done")
+                ? createdId
+                  ? t("groups.viewGroup")
+                  : t("common.done")
                 : t("groups.createIqub")
               : t("groups.continue")}
           </StatusButton>
@@ -337,10 +416,12 @@ export function CreateIqubForm({ onDone }: Props) {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   backRow: { paddingHorizontal: 20, paddingBottom: 4 },
-  backBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  pageHeader: { marginBottom: 0 },
   label: { fontSize: 13, fontWeight: "700" },
   input: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 16, minHeight: 56, fontSize: 16 },
   moneyText: { fontSize: 32 },
+  poolAnchor: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 },
+  poolAnchorText: { fontSize: 15, fontWeight: "700", flexShrink: 1 },
   reviewHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   reviewName: { flex: 1, fontSize: 18, fontWeight: "800" },
   copyWrap: { gap: 8 },

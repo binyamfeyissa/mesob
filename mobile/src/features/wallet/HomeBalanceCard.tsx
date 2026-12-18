@@ -1,23 +1,28 @@
 /**
- * Home balance card — clean and static (no flip, no account section).
- * Balance with hide/show and this month's money in/out when real entries
- * exist. No QR, no copy button, no account number: agent cash lives
- * behind the Cash In / Cash Out buttons under the card. Ripple Field
- * background on a deep #0A0A0A ground, blue accent, gold secondary.
+ * Home balance card — Kinetik Flip Ledger FRONT face only: small-caps
+ * month ledger label, Balance, big rolling amount (Odometer), and a
+ * bottom In / Out / Saved row from real this-month entries.
+ * It does NOT flip: no back face, no tap-to-flip, no account/QR/copy.
+ * Ripple Field background kept (no photo). Hide/show crossfades the
+ * amount to bullets; showing it rolls the digits back in.
+ * Saved % is derived only from the real in/out shown (net ÷ in);
+ * when that is not meaningful the third stat is the honest Net amount.
  */
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { HugeiconsIcon } from "@hugeicons/react-native";
+import Animated, { FadeInDown, FadeOutUp } from "react-native-reanimated";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
 import {
-  ArrowDownLeft01Icon, ArrowUpRight01Icon, EyeIcon, EyeOffIcon,
+  ArrowDownLeft01Icon, ArrowUpRight01Icon, EyeIcon, EyeOffIcon, PiggyBankIcon,
 } from "@hugeicons/core-free-icons";
+import { Odometer } from "../../components/kinetik/odometer";
 import { RippleField } from "../../components/kinetik/ripple-field";
 import { Skeleton, SkeletonGroup } from "../../components/kinetik/skeleton-sweep";
 import { formatETB } from "../../components/mesob";
 import { useT } from "../../i18n";
 
-const GOLD = "#C9A24B";
 const BLUE = "#3B82F6";
+const GREEN = "#5BE49B";
 const INK = "#FFFFFF";
 const INK_MUTED = "rgba(255,255,255,0.62)";
 
@@ -36,19 +41,51 @@ export function HomeBalanceCard({
   const [visible, setVisible] = useState(true);
   const hasMonth = monthInMinor != null && monthOutMinor != null;
 
+  const monthName = t("activity.monthNames").split(",")[new Date().getMonth()] ?? "";
+  const ledgerLabel = t("home.ledger", { month: monthName }).toUpperCase();
+
+  // Responsive amount size: longer balances step down instead of clipping.
+  const amountText = formatETB(balanceMinor);
+  const amountSize = amountText.length <= 10 ? 40 : amountText.length <= 13 ? 33 : 27;
+
+  const netMinor = hasMonth ? monthInMinor - monthOutMinor : 0;
+  const savedPct = hasMonth && monthInMinor > 0 && netMinor >= 0
+    ? Math.round((netMinor / monthInMinor) * 100)
+    : null;
+
+  const stat = (
+    label: string,
+    value: string,
+    icon: IconSvgElement,
+    tint: string,
+  ) => (
+    <View style={styles.stat}>
+      <View style={styles.statLabelRow}>
+        <HugeiconsIcon icon={icon} size={12} color={tint} strokeWidth={2.2} />
+        <Text style={styles.statLabel} numberOfLines={1}>{label.toUpperCase()}</Text>
+      </View>
+      <Text
+        style={styles.statValue}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.65}
+      >
+        {visible ? value : "••••"}
+      </Text>
+    </View>
+  );
+
   return (
     <RippleField accentColor={BLUE} style={styles.card}>
       <View style={styles.inner}>
-        {/* Label + hide/show */}
+        {/* Month ledger label + hide/show */}
         <View style={styles.topRow}>
-          <View style={styles.labelRow}>
-            <View style={styles.goldDot} />
-            <Text style={styles.label}>{t("totalBalance").toUpperCase()}</Text>
-          </View>
+          <Text style={styles.ledgerLabel} numberOfLines={1}>{ledgerLabel}</Text>
           <Pressable
             onPress={() => setVisible((v) => !v)}
             accessibilityRole="button"
             accessibilityLabel={visible ? t("home.hideBalance") : t("home.showBalance")}
+            accessibilityState={{ expanded: visible }}
             hitSlop={12}
             style={styles.eyeBtn}
           >
@@ -56,40 +93,71 @@ export function HomeBalanceCard({
           </Pressable>
         </View>
 
-        {/* Balance */}
-        {loading ? (
-          <SkeletonGroup accessibilityLabel={t("common.loading")} style={styles.balanceSkeleton}>
-            <Skeleton width="58%" height={42} radius={12} />
-          </SkeletonGroup>
-        ) : (
-          <Text style={styles.balance} numberOfLines={1} adjustsFontSizeToFit>
-            {visible ? `ETB ${formatETB(balanceMinor)}` : "ETB ••••••"}
-          </Text>
-        )}
+        <Text style={styles.balanceLabel}>{t("balance")}</Text>
 
-        {/* Month in / out — real entries only */}
+        {/* Big amount: Odometer rolls on change and on show. */}
+        <View style={styles.amountSlot}>
+          {loading ? (
+            <SkeletonGroup accessibilityLabel={t("common.loading")}>
+              <Skeleton width="58%" height={42} radius={12} />
+            </SkeletonGroup>
+          ) : visible ? (
+            <Animated.View
+              key="shown"
+              entering={FadeInDown.duration(260)}
+              exiting={FadeOutUp.duration(160)}
+            >
+              <Odometer
+                value={balanceMinor / 100}
+                decimals={2}
+                locale="en-US"
+                prefix="ETB "
+                style={[styles.amount, { fontSize: amountSize }]}
+              />
+            </Animated.View>
+          ) : (
+            <Animated.View
+              key="hidden"
+              entering={FadeInDown.duration(260)}
+              exiting={FadeOutUp.duration(160)}
+            >
+              <Text
+                style={[styles.amount, { fontSize: amountSize }]}
+                accessibilityLabel={t("home.hideBalance")}
+              >
+                ETB ••••••
+              </Text>
+            </Animated.View>
+          )}
+        </View>
+
+        {/* Bottom In / Out / Saved — real this-month entries only */}
         {hasMonth ? (
           <>
             <View style={styles.divider} />
-            <View style={styles.monthRow}>
-              <View style={styles.monthStat}>
-                <View style={styles.monthLabelRow}>
-                  <HugeiconsIcon icon={ArrowDownLeft01Icon} size={13} color={GOLD} strokeWidth={2.2} />
-                  <Text style={styles.monthLabel}>{t("home.moneyIn")} · {t("home.thisMonth")}</Text>
-                </View>
-                <Text style={styles.monthValue}>
-                  {visible ? `ETB ${formatETB(monthInMinor, 0)}` : "ETB ••••"}
-                </Text>
-              </View>
-              <View style={styles.monthStat}>
-                <View style={styles.monthLabelRow}>
-                  <HugeiconsIcon icon={ArrowUpRight01Icon} size={13} color={BLUE} strokeWidth={2.2} />
-                  <Text style={styles.monthLabel}>{t("home.moneyOut")} · {t("home.thisMonth")}</Text>
-                </View>
-                <Text style={styles.monthValue}>
-                  {visible ? `ETB ${formatETB(monthOutMinor, 0)}` : "ETB ••••"}
-                </Text>
-              </View>
+            <View style={styles.statRow}>
+              {stat(
+                t("activity.monthIn"),
+                `ETB ${formatETB(monthInMinor, 0)}`,
+                ArrowDownLeft01Icon,
+                GREEN,
+              )}
+              <View style={styles.statSep} />
+              {stat(
+                t("activity.monthOut"),
+                `ETB ${formatETB(monthOutMinor, 0)}`,
+                ArrowUpRight01Icon,
+                BLUE,
+              )}
+              <View style={styles.statSep} />
+              {savedPct != null
+                ? stat(t("home.saved"), `${savedPct}%`, PiggyBankIcon, GREEN)
+                : stat(
+                    t("activity.net"),
+                    `${netMinor < 0 ? "−" : ""}ETB ${formatETB(Math.abs(netMinor), 0)}`,
+                    PiggyBankIcon,
+                    BLUE,
+                  )}
             </View>
           </>
         ) : null}
@@ -106,21 +174,28 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.10)",
   },
-  inner: { padding: 24 },
-  topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  labelRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  goldDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: GOLD },
-  label: { fontSize: 11.5, fontWeight: "800", letterSpacing: 1.2, color: INK_MUTED },
+  inner: { padding: 22 },
+  topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  ledgerLabel: {
+    fontSize: 11.5, fontWeight: "800", letterSpacing: 1.6, color: INK_MUTED, flexShrink: 1,
+  },
   eyeBtn: {
     width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center",
     backgroundColor: "rgba(255,255,255,0.10)",
   },
-  balance: { fontSize: 42, fontWeight: "800", letterSpacing: -1, color: INK, marginTop: 12 },
-  balanceSkeleton: { marginTop: 12 },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: "rgba(255,255,255,0.14)", marginTop: 20, marginBottom: 16 },
-  monthRow: { flexDirection: "row", gap: 28 },
-  monthStat: { gap: 4 },
-  monthLabelRow: { flexDirection: "row", alignItems: "center", gap: 5 },
-  monthLabel: { fontSize: 11.5, fontWeight: "700", color: INK_MUTED },
-  monthValue: { fontSize: 16, fontWeight: "800", color: INK },
+  balanceLabel: { fontSize: 14, fontWeight: "600", color: INK_MUTED, marginTop: 14 },
+  amountSlot: { minHeight: 52, justifyContent: "center", marginTop: 2 },
+  amount: { fontWeight: "800", letterSpacing: -0.8, color: INK, fontVariant: ["tabular-nums"] },
+  divider: {
+    height: StyleSheet.hairlineWidth, backgroundColor: "rgba(255,255,255,0.14)",
+    marginTop: 18, marginBottom: 14,
+  },
+  statRow: { flexDirection: "row", alignItems: "stretch", gap: 14 },
+  stat: { flex: 1, minWidth: 0, gap: 3 },
+  statSep: { width: StyleSheet.hairlineWidth, backgroundColor: "rgba(255,255,255,0.14)" },
+  statLabelRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  statLabel: {
+    fontSize: 10.5, fontWeight: "800", letterSpacing: 1.1, color: INK_MUTED, flexShrink: 1,
+  },
+  statValue: { fontSize: 15, fontWeight: "800", color: INK },
 });

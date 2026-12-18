@@ -4,12 +4,11 @@ import { apiFetch } from "../../api/client";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { useLanguageStore, useT } from "../../i18n";
 import {
-  IconButton, LanguagePicker, PhoneField, Screen, ServerUrlLink, ThemeRow,
+  LanguagePicker, PageHeader, PhoneField, Screen, ServerUrlLink, ThemeRow,
   isValidEthiopianMobile, toMsisdn, useToast,
 } from "../../components/mesob";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
 import { WordCascade } from "../../components/kinetik/word-cascade";
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 
 interface RegisterScreenProps {
   onSuccess: (registrationId: string, msisdn: string, regionId: string, lang: string) => void;
@@ -73,9 +72,7 @@ export function RegisterScreen({ onSuccess, onBack, onLogin }: RegisterScreenPro
     <Screen>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
         {onBack ? (
-          <View style={styles.top}>
-            <IconButton icon={ArrowLeft01Icon} onPress={onBack} label={t("auth.back")} />
-          </View>
+          <PageHeader onBack={onBack} backLabel={t("auth.back")} style={styles.top} />
         ) : null}
         <Image
           source={require("../../assets/images/mesob logo ver.png")}
@@ -128,7 +125,7 @@ export function RegisterScreen({ onSuccess, onBack, onLogin }: RegisterScreenPro
 }
 
 const styles = StyleSheet.create({
-  top: { flexDirection: "row", marginBottom: 12 },
+  top: { marginBottom: 12 },
   logo: { width: 72, height: 72, resizeMode: "contain", marginBottom: 20 },
   title: { fontSize: 32, lineHeight: 38, fontWeight: "800", letterSpacing: -0.8 },
   subtitle: { fontSize: 15, lineHeight: 22, marginTop: 8, marginBottom: 28 },

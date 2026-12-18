@@ -1,12 +1,14 @@
 /**
- * Iqub group detail — reimagination.
- * Single back row, ParallaxHeader over a dark hero (no blue band), Donut of
- * pool collected vs still to collect, Countdown to next collection,
- * MonthCalendar schedule, Timeline cycle, AvatarStack + payout-order
- * members, invite CopyChip, MorphSheet contribute (MoneyField summary ->
- * PIN -> StatusButton -> Confetti). No balance/goal card, no progress bar,
- * no duplicate titles. All queries/mutations/payloads preserved exactly.
- * Contribution amount is fixed by the group (payload has no amount field).
+ * Iqub group detail.
+ * Standard PageHeader (back/title/right pill, no parallax hero), hero art
+ * banner, Agenda-style next-collection card with Countdown + TipBubble
+ * due amount, StepsBar pool data card (collected vs still to collect,
+ * k-format, coin knob — no donut), MonthCalendar schedule, Timeline
+ * cycle, members card (avatar stack + avatar-add, quiet invite), invite
+ * CopyChip, MorphSheet contribute (MoneyField summary -> PIN ->
+ * StatusButton -> Confetti on success). All queries/mutations/payloads
+ * preserved exactly. Contribution amount is fixed by the group (payload
+ * has no amount field).
  */
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
@@ -16,25 +18,20 @@ import * as Clipboard from "expo-clipboard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
-  Add01Icon, ArrowLeft01Icon, Calendar03Icon, Delete01Icon, SentIcon,
-  Share01Icon, UserGroupIcon, Wallet02Icon,
+  Delete01Icon, SentIcon, Share01Icon, UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
 import { generateCaptureKey } from "../../sync/idempotency";
 import { verifyPin } from "../../utils/pin";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
-import { AvatarStack } from "../../components/kinetik/avatar-stack";
 import { ConfettiBurst } from "../../components/kinetik/confetti-burst";
 import { CopyChip } from "../../components/kinetik/copy-chip";
-import { Countdown } from "../../components/kinetik/countdown";
-import { DonutChart } from "../../components/kinetik/donut-chart";
 import { EmptyState } from "../../components/kinetik/empty-state";
 import { MoneyField } from "../../components/kinetik/money-field";
 import { MonthCalendar } from "../../components/kinetik/month-calendar";
 import { MorphSheet } from "../../components/kinetik/morph-sheet";
 import { NoticeBar } from "../../components/kinetik/notice-bar";
-import { ParallaxHeader } from "../../components/kinetik/parallax-header";
 import { PopDialog } from "../../components/kinetik/pop-dialog";
 import { Skeleton, SkeletonGroup } from "../../components/kinetik/skeleton-sweep";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
@@ -42,9 +39,12 @@ import { SwipeRow } from "../../components/kinetik/swipe-row";
 import { Timeline } from "../../components/kinetik/timeline";
 import { TwoStepButton } from "../../components/kinetik/two-step-button";
 import {
-  Avatar, Card, PhoneField, PinDots, PinPad, SectionTitle,
+  Avatar, Card, PageHeader, PhoneField, PinDots, PinPad,
   StatusPill, formatETB, isValidEthiopianMobile, toMsisdn, useToast,
 } from "../../components/mesob";
+import {
+  MembersCard, NextCollectionCard, PoolStepsCard, kETB,
+} from "../groups/GroupDetailCards";
 import { useT } from "../../i18n";
 import { WinModal } from "./WinModal";
 
@@ -86,15 +86,6 @@ interface Props {
 
 function isPaidState(state: string): boolean {
   return state === "PAID" || state === "RECEIVED";
-}
-
-/** Short centre figure for the donut (full amount sits outside the ring). */
-function compactETB(minor: number): string {
-  const major = Math.abs(Number(minor || 0)) / 100;
-  const trim = (v: number) => (v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10));
-  if (major >= 1_000_000) return `ETB ${trim(major / 1_000_000)}M`;
-  if (major >= 10_000) return `ETB ${trim(major / 1_000)}K`;
-  return `ETB ${formatETB(minor, 0)}`;
 }
 
 export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: Props) {
@@ -143,9 +134,6 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
   const people = sortedMembers
     .filter((m) => m.name)
     .map((m, i) => ({ id: String(m.user_id ?? i), name: String(m.name) }));
-  // Honest empty seats: real capacity minus real members, never fake names.
-  const emptySeats = Math.max(0, group.member_limit - Math.max(members.length, people.length));
-  const inviteSlots = Math.min(emptySeats, people.length > 0 ? 4 : 5);
 
   const cycle = group.cycle;
   const hasCycle = Boolean(cycle?.id);
@@ -474,38 +462,32 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
       snapPoints={[0.62, 0.94]}
       accessibilityLabel={t("groups.contributeNow")}
     >
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
-        <View style={[styles.backRow, { paddingTop: insets.top + 10 }]}>
-          <Pressable
-            onPress={onBack}
-            accessibilityRole="button"
-            accessibilityLabel={t("groups.back")}
-            style={[styles.backBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-          >
-            <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
-          </Pressable>
-          <StatusPill label={freqLabel} tone="neutral" />
+      <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top + 12 }}>
+        <View style={{ paddingHorizontal: 20 }}>
+          <PageHeader
+            title={group.name}
+            subtitle={`${group.member_limit} ${t("groups.members")} · ${freqLabel}${isLeader ? ` · ${t("groups.leader")}` : ""}`}
+            onBack={onBack}
+            backLabel={t("groups.back")}
+            right={<StatusPill label={freqLabel} tone="neutral" />}
+          />
         </View>
-
-        <ParallaxHeader
-          title={group.name}
-          subtitle={`${group.member_limit} ${t("groups.members")} · ${freqLabel}${isLeader ? ` · ${t("groups.leader")}` : ""}`}
-          headerHeight={196}
-          topInset={0}
-          header={
-            <View style={[styles.heroArt, { backgroundColor: colors.surface }]}>
-              <View style={[styles.heroGlow, { backgroundColor: colors.azureSoft }]} />
-              <View style={[styles.heroRing, { borderColor: colors.warning, backgroundColor: colors.background }]}>
-                <HugeiconsIcon icon={UserGroupIcon} size={26} color={colors.azure} strokeWidth={1.5} />
-              </View>
-            </View>
-          }
+        <ScrollView
+          showsVerticalScrollIndicator={false}
           contentContainerStyle={[
             styles.content,
-            // 140 clearance above floating tabs + room for the floating CTA.
-            { paddingBottom: isMember ? 288 : 140 },
+            {
+              // 140 clearance above floating tabs + room for the floating CTA.
+              paddingBottom: isMember ? 288 : 140,
+            },
           ]}
         >
+          <View style={[styles.heroArt, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={[styles.heroGlow, { backgroundColor: colors.azureSoft }]} />
+            <View style={[styles.heroRing, { borderColor: colors.warning, backgroundColor: colors.background }]}>
+              <HugeiconsIcon icon={UserGroupIcon} size={26} color={colors.azure} strokeWidth={1.5} />
+            </View>
+          </View>
           {group.status === "CANCELLED" && (
             <NoticeBar messages={[{ text: `${t("groups.groupDisbanded")} — ${t("groups.disbandedText")}` }]} />
           )}
@@ -520,160 +502,83 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
           )}
 
           {/* Agenda: next collection first, like a calendar entry. */}
-          <Card>
-            <View style={styles.agendaRow}>
-              <View style={[styles.dateTile, { backgroundColor: colors.azureSoft }]}>
-                {dueValid ? (
-                  <>
-                    <Text style={[styles.dateDay, { color: colors.azure }]}>{dueDate!.getDate()}</Text>
-                    <Text style={[styles.dateMonth, { color: colors.azure }]}>
-                      {dueDate!.toLocaleDateString("en-US", { month: "short" }).toUpperCase()}
-                    </Text>
-                  </>
-                ) : (
-                  <HugeiconsIcon icon={Calendar03Icon} size={26} color={colors.azure} strokeWidth={1.6} />
-                )}
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.heroLabel, { color: colors.warning }]}>
-                  {t("groups.nextCollection").toUpperCase()}
-                </Text>
-                <Text style={[styles.dueDate, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
-                  {dueValid
-                    ? dueDate!.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })
-                    : t("groups.waitingStart")}
-                </Text>
-                <Text style={[styles.note, { color: colors.textMuted }]}>
-                  {hasCycle ? t("groups.cycleN", { n: cycle!.number }) : freqLabel}
-                  {" · "}
-                  {t("groups.paidOf", { paid: paidMembers, total: group.member_limit })}
-                </Text>
-              </View>
-              <HugeiconsIcon icon={Wallet02Icon} size={22} color={colors.warning} strokeWidth={1.6} />
-            </View>
-            {dueValid && dueDate!.getTime() > Date.now() && (
-              <View style={styles.countdownWrap}>
-                <Countdown
-                  to={dueDate!}
-                  labels={{
-                    days: t("countdown.days"),
-                    hours: t("countdown.hours"),
-                    minutes: t("countdown.minutes"),
-                    seconds: t("countdown.seconds"),
-                  }}
-                  liveLabel={t("countdown.dueNow")}
+          <NextCollectionCard
+            label={t("groups.nextCollection")}
+            date={dueValid ? dueDate : null}
+            dateFallback={t("groups.waitingStart")}
+            title={
+              dueValid
+                ? dueDate!.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })
+                : t("groups.waitingStart")
+            }
+            meta={`${hasCycle ? t("groups.cycleN", { n: cycle!.number }) : freqLabel} · ${t("groups.paidOf", { paid: paidMembers, total: group.member_limit })}`}
+            amountLabel={
+              isMember && hasCycle && !hasPaidCurrentCycle
+                ? t("groups.dueToPay")
+                : t("groups.yourContribution")
+            }
+            amountText={`ETB ${formatETB(payAmountMinor)}`}
+            tip={
+              isMember && hasCycle && !hasPaidCurrentCycle
+                ? t("groups.dueTipIqub", { amount: `ETB ${formatETB(payAmountMinor)}` })
+                : undefined
+            }
+            tipLabel={t("groups.dueToPay")}
+            countdown={{
+              labels: {
+                days: t("countdown.days"),
+                hours: t("countdown.hours"),
+                minutes: t("countdown.minutes"),
+                seconds: t("countdown.seconds"),
+              },
+              liveLabel: t("countdown.dueNow"),
+            }}
+          >
+            {dueValid ? (
+              <View style={styles.calendarWrap}>
+                <MonthCalendar
+                  value={selectedDate ?? dueDate}
+                  onChange={setSelectedDate}
+                  initialMonth={dueDate!}
+                  marked={[dueDate!]}
                 />
               </View>
-            )}
-            {dueValid && (
-              <MonthCalendar
-                value={selectedDate ?? dueDate}
-                onChange={setSelectedDate}
-                initialMonth={dueDate!}
-                marked={[dueDate!]}
-              />
-            )}
-          </Card>
+            ) : null}
+          </NextCollectionCard>
 
-          {/* Pool donut: small ring, full amount outside, clean legend rows. */}
-          <Card>
-            <View style={styles.donutRow}>
-              <DonutChart
-                accessibilityLabel={t("groups.totalPool")}
-                centerLabel={t("groups.totalPool")}
-                size={128}
-                thickness={14}
-                legend={false}
-                formatValue={compactETB}
-                data={[
-                  { label: t("groups.collected"), value: collectedMinor, color: colors.azure },
-                  { label: t("groups.remaining"), value: remainingMinor, color: colors.warning },
-                ]}
-              />
-              <View style={styles.donutSide}>
-                <Text style={[styles.heroLabel, { color: colors.textMuted }]}>
-                  {t("groups.totalPool").toUpperCase()}
-                </Text>
-                <Text
-                  style={[styles.poolAmount, { color: colors.text }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.6}
-                >
-                  ETB {formatETB(collectedMinor + remainingMinor, 0)}
-                </Text>
-                <StatusPill
-                  label={`${t("groups.paidOf", { paid: paidMembers, total: group.member_limit })} · ${Math.round(progressPercent)}%`}
-                  tone={progressPercent === 100 ? "success" : "warning"}
-                />
-                <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.feeNote")}</Text>
-              </View>
-            </View>
-            <View style={[styles.legend, { borderTopColor: colors.border }]}>
-              {[
-                { label: t("groups.collected"), value: collectedMinor, color: colors.azure },
-                { label: t("groups.remaining"), value: remainingMinor, color: colors.warning },
-              ].map((row) => (
-                <View key={row.label} style={styles.legendRow}>
-                  <View style={[styles.legendDot, { backgroundColor: row.color }]} />
-                  <Text style={[styles.legendLabel, { color: colors.text }]} numberOfLines={1}>{row.label}</Text>
-                  <Text style={[styles.legendValue, { color: colors.text }]} numberOfLines={1}>
-                    ETB {formatETB(row.value, 0)}
-                  </Text>
-                </View>
-              ))}
-            </View>
+          {/* Pool: StepsBar data card — collected towards the pool goal. */}
+          <PoolStepsCard
+            headerLabel={t("groups.totalPool")}
+            headerAmount={`ETB ${formatETB(collectedMinor + remainingMinor, 0)}`}
+            pillLabel={`${t("groups.paidOf", { paid: paidMembers, total: group.member_limit })} · ${Math.round(progressPercent)}%`}
+            pillTone={progressPercent === 100 ? "success" : "warning"}
+            stepsLabel={t("groups.collected")}
+            stepsMajor={collectedMinor / 100}
+            goalMajor={(collectedMinor + remainingMinor) / 100}
+            sideTop={`${kETB(remainingMinor / 100)} ${t("groups.remaining")}`}
+            sideBottom={`${kETB((collectedMinor + remainingMinor) / 100)} ${t("groups.totalPool")}`}
+            legend={[
+              { label: t("groups.collected"), valueMinor: collectedMinor, color: colors.azure },
+              { label: t("groups.remaining"), valueMinor: remainingMinor, color: colors.warning },
+            ]}
+          >
+            <Text style={[styles.note, styles.cardFoot, { color: colors.textMuted }]}>
+              {t("groups.feeNote")}
+            </Text>
             {hasCycle && progressPercent < 100 && dueValid && dueDate!.getTime() < Date.now() + 86400000 && (
               <Text style={[styles.deficit, { color: colors.danger }]}>{t("groups.deficit")}</Text>
             )}
-          </Card>
+          </PoolStepsCard>
 
-          {/* Members + invite: real faces, honest empty seats, strong CTA. */}
-          <Card>
-            <View style={styles.membersHead}>
-              <Text style={[styles.cardTitle, { color: colors.text }]}>{t("groups.members")}</Text>
-              <StatusPill
-                label={`${members.length || people.length} / ${group.member_limit}`}
-                tone="neutral"
-              />
-            </View>
-            <View style={styles.stackRow}>
-              {people.length > 0 && <AvatarStack people={people} max={5} size={44} />}
-              {Array.from({ length: inviteSlots }).map((_, i) => (
-                <Pressable
-                  key={`slot-${i}`}
-                  onPress={handleAddInvitePress}
-                  accessibilityRole="button"
-                  accessibilityLabel={t("groups.addInvite")}
-                  style={[styles.inviteSlot, { borderColor: colors.border }]}
-                >
-                  <HugeiconsIcon icon={Add01Icon} size={18} color={colors.textMuted} strokeWidth={1.8} />
-                </Pressable>
-              ))}
-              {emptySeats > inviteSlots && (
-                <Text style={[styles.note, { color: colors.textMuted }]}>+{emptySeats - inviteSlots}</Text>
-              )}
-            </View>
-            {people.length === 0 && (
-              <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.noMembersText")}</Text>
-            )}
-            <Pressable
-              onPress={handleAddInvitePress}
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.inviteCta,
-                { backgroundColor: colors.azure, opacity: pressed ? 0.88 : 1 },
-              ]}
-            >
-              <View style={[styles.inviteCtaIcon, { backgroundColor: colors.azureSoft }]}>
-                <HugeiconsIcon icon={Add01Icon} size={19} color={colors.onAzure} strokeWidth={2} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.inviteTitle, { color: colors.onAzure }]}>{t("groups.addInvite")}</Text>
-                <Text style={[styles.inviteSub, { color: colors.onAzure }]}>{t("groups.manageGroup")}</Text>
-              </View>
-              <HugeiconsIcon icon={Share01Icon} size={18} color={colors.onAzure} strokeWidth={1.8} />
-            </Pressable>
+          {/* Members + invite: real faces, one avatar-add, quiet invite. */}
+          <MembersCard
+            title={t("groups.members")}
+            countLabel={`${members.length || people.length} / ${group.member_limit}`}
+            people={people}
+            emptyText={t("groups.noMembersText")}
+            onAdd={handleAddInvitePress}
+            addLabel={t("groups.addInvite")}
+          >
             {group.join_code ? (
               <View style={styles.copyWrap}>
                 <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.inviteCode")}</Text>
@@ -687,9 +592,9 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
                 />
               </View>
             ) : null}
-          </Card>
+          </MembersCard>
 
-          <SectionTitle title={t("groups.cycleTimeline")} />
+          <Text style={[styles.sectionHead, { color: colors.text }]}>{t("groups.cycleTimeline")}</Text>
           <Card>
             <Timeline
               events={[
@@ -715,7 +620,7 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
             />
           </Card>
 
-          <SectionTitle title={t("groups.payoutOrderTitle")} />
+          <Text style={[styles.sectionHead, { color: colors.text }]}>{t("groups.payoutOrderTitle")}</Text>
           <Text style={[styles.note, { color: colors.textMuted }]}>{t("groups.payoutOrderWho")}</Text>
           {membersLoading ? (
             <SkeletonGroup accessibilityLabel={t("common.loading")}>
@@ -799,7 +704,7 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
           >
             <Text style={[styles.refreshText, { color: colors.azure }]}>{t("groups.retry")}</Text>
           </Pressable>
-        </ParallaxHeader>
+        </ScrollView>
 
         {isMember && (
           <View
@@ -971,66 +876,29 @@ export function IqubGroupDetail({ group: initialGroup, currentUserId, onBack }: 
 }
 
 const styles = StyleSheet.create({
-  backRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingBottom: 4,
+  // Hero art banner under the PageHeader; ring pinned top-right.
+  heroArt: {
+    height: 96, borderRadius: 24, borderWidth: 1, overflow: "hidden",
+    alignItems: "flex-end", justifyContent: "flex-start", paddingRight: 20, paddingTop: 14,
   },
-  backBtn: {
-    width: 44, height: 44, borderRadius: 22,
-    borderWidth: 1, alignItems: "center", justifyContent: "center",
-  },
-  // Ring pinned top-right: title block owns the bottom-left, never overlaps.
-  heroArt: { flex: 1, alignItems: "flex-end", justifyContent: "flex-start", paddingRight: 20, paddingTop: 14 },
   heroGlow: { position: "absolute", top: -46, right: -30, width: 150, height: 150, borderRadius: 75 },
   heroRing: {
     width: 54, height: 54, borderRadius: 27, borderWidth: 2,
     alignItems: "center", justifyContent: "center",
   },
   content: { paddingHorizontal: 20, gap: 12 },
-  agendaRow: { flexDirection: "row", alignItems: "center", gap: 14 },
-  dateTile: {
-    width: 58, height: 58, borderRadius: 16,
-    alignItems: "center", justifyContent: "center",
-  },
-  dateDay: { fontSize: 24, fontWeight: "800", lineHeight: 26 },
-  dateMonth: { fontSize: 11, fontWeight: "800", letterSpacing: 1.2 },
-  donutRow: { flexDirection: "row", alignItems: "center", gap: 14 },
-  donutSide: { flex: 1, gap: 7, alignItems: "flex-start" },
-  poolAmount: { fontSize: 21, fontWeight: "800", letterSpacing: -0.4 },
-  legend: { borderTopWidth: 1, marginTop: 14, paddingTop: 6 },
-  legendRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7 },
-  legendDot: { width: 10, height: 10, borderRadius: 5 },
-  legendLabel: { flex: 1, fontSize: 13.5, fontWeight: "600" },
-  legendValue: { fontSize: 13.5, fontWeight: "800" },
-  membersHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  cardTitle: { fontSize: 16, fontWeight: "800" },
-  stackRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 12 },
-  inviteSlot: {
-    width: 44, height: 44, borderRadius: 22, borderWidth: 1.5,
-    borderStyle: "dashed", alignItems: "center", justifyContent: "center",
-  },
-  inviteCta: {
-    flexDirection: "row", alignItems: "center", gap: 12,
-    borderRadius: 18, padding: 14, marginTop: 14, minHeight: 64,
-  },
-  inviteCtaIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  inviteSub: { fontSize: 12.5, opacity: 0.85, marginTop: 1 },
-  heroLabel: { fontSize: 11, fontWeight: "800", letterSpacing: 1.6 },
-  dueDate: { fontSize: 20, fontWeight: "800", letterSpacing: -0.4, marginTop: 4 },
-  countdownWrap: { marginTop: 12, marginBottom: 6 },
+  sectionHead: { fontSize: 17, fontWeight: "800", letterSpacing: -0.3, marginTop: 10 },
+  calendarWrap: { marginTop: 14 },
+  cardFoot: { marginTop: 10 },
   label: { fontSize: 12, fontWeight: "700" },
   note: { fontSize: 12.5, lineHeight: 17 },
   center: { textAlign: "center" },
   deficit: { fontSize: 12.5, fontWeight: "700", marginTop: 10, lineHeight: 17 },
-  inviteTitle: { fontSize: 15, fontWeight: "800" },
-  copyWrap: { gap: 8, marginTop: 14 },
+  copyWrap: { gap: 8, marginTop: 12 },
   skeletons: { gap: 10 },
   memberRow: {
     flexDirection: "row", alignItems: "center", gap: 12,
-    borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 10,
+    borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12,
   },
   position: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
   positionText: { fontSize: 13, fontWeight: "800" },

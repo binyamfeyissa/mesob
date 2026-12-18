@@ -15,14 +15,21 @@ import { ToastProvider, useToast } from "../../../src/components/mesob";
 import { DotLoader } from "../../../src/components/kinetik/dot-loader";
 import { translate, useLanguageStore as useLangStore } from "../../../src/i18n";
 import { useKinetikTheme } from "../../../src/lib/kinetik/tokens/theme";
+import { useFonts } from "expo-font";
+import { applyDefaultFont, mesobFontMap } from "../../../src/theme/fonts";
 
 export default function RootLayout() {
+  // Same Geist + Ethiopic fallback as the user app (src/theme/fonts.ts).
+  const [fontsLoaded] = useFonts(mesobFontMap);
+  const lang = useLanguageStore((s) => s.lang);
+  useEffect(() => { applyDefaultFont(lang); }, [lang]);
   useEffect(() => {
     operationQueue.hydrate();
     useThemeStore.getState().hydrate();
     useLanguageStore.getState().hydrate();
   }, []);
 
+  if (!fontsLoaded) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <MesobThemeProvider variant="agent">

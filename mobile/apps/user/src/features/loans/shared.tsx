@@ -5,10 +5,15 @@
  */
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { HugeiconsIcon } from "@hugeicons/react-native";
+import {
+  Book01Icon, Briefcase02Icon, HeartCheckIcon, Home01Icon,
+} from "@hugeicons/core-free-icons";
 import { useKinetikTheme } from "../../../../../src/lib/kinetik/tokens/theme";
 import { Skeleton, SkeletonGroup } from "../../../../../src/components/kinetik/skeleton-sweep";
+import { StepsBar, compactCount } from "../../../../../src/components/kinetik/steps-bar";
 import type { TimelineEvent } from "../../../../../src/components/kinetik/timeline";
-import { formatETB } from "../../../../../src/components/mesob";
+import { StatusPill, formatETB } from "../../../../../src/components/mesob";
 import type { useT } from "../../../../../src/i18n";
 
 export type T = ReturnType<typeof useT>;
@@ -167,6 +172,128 @@ export function Gap({ h = 14 }: { h?: number }) {
   return <View style={{ height: h }} />;
 }
 
+/**
+ * The one loan graph everywhere (dashboard / detail / review): Kinetik
+ * Steps Bar, label "Loan", total loan under it, paid + remaining on the
+ * right, "$" knob instead of the stick walker, k-format scale below.
+ * Amounts enter in minor units; the bar works in whole birr so the scale
+ * reads 0 / 6.3k / 12.5k, not minor-unit thousands.
+ */
+export function LoanStepsBar({
+  t, paidMinor: paid, remainingMinor, totalMinor: total, accessibilityLabel,
+}: {
+  t: T;
+  paidMinor: number;
+  remainingMinor: number;
+  totalMinor: number;
+  accessibilityLabel?: string;
+}) {
+  return (
+    <StepsBar
+      card={false}
+      label={t("loans.loan")}
+      valueLabel={etb(total)}
+      steps={Math.max(paid, 0) / 100}
+      goal={Math.max(total, 0) / 100}
+      sideLines={[
+        `${t("loans.paid")} ${etb(Math.max(paid, 0))}`,
+        `${t("loans.remaining")} ${etb(Math.max(remainingMinor, 0))}`,
+      ]}
+      knobGlyph="$"
+      accessibilityLabel={
+        accessibilityLabel ??
+        `${t("loans.loan")} ${etb(total)}, ${t("loans.paid")} ${etb(Math.max(paid, 0))}, ` +
+          `${t("loans.remaining")} ${etb(Math.max(remainingMinor, 0))}`
+      }
+      style={{ marginTop: 12 }}
+    />
+  );
+}
+
+function purposeIcon(purpose?: string) {
+  switch ((purpose ?? "").toLowerCase()) {
+    case "education": return Book01Icon;
+    case "emergency": return HeartCheckIcon;
+    case "personal": return Home01Icon;
+    default: return Briefcase02Icon;
+  }
+}
+
+/**
+ * Loan-history card (new): purpose medallion, principal, status, due date,
+ * and a paid-share track with k-format paid / remaining under it. Every
+ * number is the real loan row; declined loans simply show an empty track.
+ */
+export function LoanHistoryCard({
+  t, loan, onPress,
+}: {
+  t: T;
+  loan: Loan;
+  onPress: () => void;
+}) {
+  const { colors } = useKinetikTheme();
+  const total = totalMinor(loan);
+  const paid = paidMinor(loan);
+  const share = total > 0 ? Math.min(1, paid / total) : 0;
+  const overdue = loan.status?.toUpperCase() === "OVERDUE";
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${purposeLabel(t, loan.purpose)} ${etb(loan.principal_minor)}, ${statusLabel(t, loan.status)}`}
+      style={({ pressed }) => [
+        styles.historyCard,
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+          opacity: pressed ? 0.85 : 1,
+        },
+      ]}
+    >
+      <View style={styles.historyHead}>
+        <View style={[styles.medallion, { backgroundColor: colors.azureSoft }]}>
+          <HugeiconsIcon icon={purposeIcon(loan.purpose)} size={22} color={colors.azure} strokeWidth={1.7} />
+        </View>
+        <View style={styles.historyMain}>
+          <Text style={[styles.historyTitle, { color: colors.text }]} numberOfLines={1}>
+            {purposeLabel(t, loan.purpose)}
+          </Text>
+          <Text style={[styles.historySub, { color: overdue ? colors.danger : colors.textMuted }]} numberOfLines={1}>
+            {overdue
+              ? t("loans.wasDueOn", { date: fmtDate(loan.due_date) })
+              : t("loans.dueOn", { date: fmtDate(loan.due_date) })}
+          </Text>
+        </View>
+        <View style={styles.historySide}>
+          <Text style={[styles.historyAmount, { color: colors.text }]} numberOfLines={1}>
+            {etb(loan.principal_minor)}
+          </Text>
+          <StatusPill label={statusLabel(t, loan.status)} tone={statusTone(loan.status)} />
+        </View>
+      </View>
+      <View style={[styles.historyTrack, { backgroundColor: colors.track }]}>
+        <View
+          style={[
+            styles.historyFill,
+            {
+              width: `${Math.round(share * 100)}%`,
+              backgroundColor: overdue ? colors.danger : colors.success,
+            },
+          ]}
+        />
+      </View>
+      <View style={styles.historyScale}>
+        <Text style={[styles.historyScaleText, { color: colors.textMuted }]}>
+          {t("loans.paid")} {compactCount(paid / 100)}
+        </Text>
+        <Text style={[styles.historyScaleText, { color: colors.textMuted }]}>
+          {t("loans.remaining")} {compactCount(Math.max(loan.outstanding_minor, 0) / 100)}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   primary: {
     minHeight: 54, borderRadius: 18, alignItems: "center", justifyContent: "center",
@@ -174,4 +301,18 @@ const styles = StyleSheet.create({
   },
   primaryText: { fontSize: 16, fontWeight: "700" },
   section: { fontSize: 17, fontWeight: "800", letterSpacing: -0.3, marginTop: 24, marginBottom: 12 },
+  historyCard: { borderWidth: 1, borderRadius: 20, padding: 16, gap: 12 },
+  historyHead: { flexDirection: "row", alignItems: "center", gap: 12 },
+  medallion: {
+    width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center",
+  },
+  historyMain: { flex: 1, gap: 3 },
+  historyTitle: { fontSize: 16, fontWeight: "800" },
+  historySub: { fontSize: 12.5, fontWeight: "600" },
+  historySide: { alignItems: "flex-end", gap: 5 },
+  historyAmount: { fontSize: 16, fontWeight: "800" },
+  historyTrack: { height: 8, borderRadius: 4, overflow: "hidden" },
+  historyFill: { height: "100%", borderRadius: 4, minWidth: 0 },
+  historyScale: { flexDirection: "row", justifyContent: "space-between" },
+  historyScaleText: { fontSize: 12, fontWeight: "700" },
 });

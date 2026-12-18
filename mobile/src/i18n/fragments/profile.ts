@@ -48,6 +48,13 @@ export const en: Record<string, string> = {
   "profile.themeLight": "Light",
   "profile.logoutConfirm": "Confirm log out",
   "profile.account": "Account",
+  "profile.fanHint": "The number printed on your Fayda card.",
+  "profile.fanAbout": "About the Fayda number",
+  "profile.dobPick": "Choose your date of birth",
+  "profile.dobSelect": "Select date",
+  "profile.dobYear": "Year",
+  "profile.nameAsOnId": "As written on your Fayda ID",
+  "profile.currentTier": "Current tier",
 };
 export const am: Record<string, string> = {
   "profile.title": "መገለጫ",
@@ -98,6 +105,13 @@ export const am: Record<string, string> = {
   "profile.themeLight": "ብርሃን",
   "profile.logoutConfirm": "መውጣት አረጋግጥ",
   "profile.account": "ሂሳብ",
+  "profile.fanHint": "በፋይዳ ካርድህ ላይ የታተመው ቁጥር።",
+  "profile.fanAbout": "ስለ ፋይዳ ቁጥሩ",
+  "profile.dobPick": "የልደት ቀንህን ምረጥ",
+  "profile.dobSelect": "ቀን ምረጥ",
+  "profile.dobYear": "ዓመት",
+  "profile.nameAsOnId": "በፋይዳ መታወቂያህ ላይ እንደተጻፈው",
+  "profile.currentTier": "የአሁኑ ደረጃ",
 };
 export const om: Record<string, string> = {
   "profile.title": "Profaayilii",
@@ -148,6 +162,13 @@ export const om: Record<string, string> = {
   "profile.themeLight": "Ifa",
   "profile.logoutConfirm": "Ba'uu mirkaneessi",
   "profile.account": "Herrega",
+  "profile.fanHint": "Lakkoofsa kaardii Fayda kee irratti maxxanfame.",
+  "profile.fanAbout": "Waa'ee lakkoofsa Fayda",
+  "profile.dobPick": "Guyyaa dhaloota kee filadhu",
+  "profile.dobSelect": "Guyyaa filadhu",
+  "profile.dobYear": "Waggaa",
+  "profile.nameAsOnId": "Akkuma waraqaa Fayda kee irratti barreeffametti",
+  "profile.currentTier": "Sadarkaa ammaa",
 };
 export const ti: Record<string, string> = {
   "profile.title": "መገለጺ",
@@ -198,4 +219,11 @@ export const ti: Record<string, string> = {
   "profile.themeLight": "ብርሃን",
   "profile.logoutConfirm": "ምውጻእ ኣረጋግጽ",
   "profile.account": "ሕሳብ",
+  "profile.fanHint": "ኣብ ካርድ Fayda ዝተሓትመ ቁጽሪ።",
+  "profile.fanAbout": "ብዛዕባ ቁጽሪ Fayda",
+  "profile.dobPick": "ዕለት ልደትካ ምረጽ",
+  "profile.dobSelect": "ዕለት ምረጽ",
+  "profile.dobYear": "ዓመት",
+  "profile.nameAsOnId": "ኣብ መንነት Fayda ከም ዝተጻሕፈ",
+  "profile.currentTier": "ደረጃ ሕጂ",
 };

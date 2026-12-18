@@ -129,6 +129,8 @@ export const en: Record<string, string> = {
   "loans.weekdays": "Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday",
   "loans.durationQuestion": "How long do you need it for?",
   "loans.amountHint": "Enter an amount within your limit.",
+  "loans.payTip": "You pay ETB {amount} now. ETB {remaining} will remain after this payment.",
+  "loans.applyShort": "Apply",
 };
 export const am: Record<string, string> = {
   "loans.scoreSentence": "የብድር ነጥብዎ",
@@ -260,6 +262,8 @@ export const am: Record<string, string> = {
   "loans.weekdays": "እሑድ,ሰኞ,ማክሰኞ,ረቡዕ,ሐሙስ,ዓርብ,ቅዳሜ",
   "loans.durationQuestion": "ለምን ያህል ጊዜ ይፈልጋሉ?",
   "loans.amountHint": "በገደብዎ ውስጥ ያለ መጠን ያስገቡ።",
+  "loans.payTip": "አሁን ETB {amount} ይከፍላሉ። ከዚህ ክፍያ በኋላ ETB {remaining} ይቀራል።",
+  "loans.applyShort": "ይጠይቁ",
 };
 export const om: Record<string, string> = {
   "loans.scoreSentence": "Qabxiin liqii kee",
@@ -391,6 +395,8 @@ export const om: Record<string, string> = {
   "loans.weekdays": "Dilbata,Wiixata,Kibxata,Roobii,Kamisa,Jimaata,Sanbata",
   "loans.durationQuestion": "Yeroo hammamiif barbaadda?",
   "loans.amountHint": "Hanga daangaa kee keessa jiru galchi.",
+  "loans.payTip": "Amma ETB {amount} kaffalta. Kaffaltii kana booda ETB {remaining} ni hafa.",
+  "loans.applyShort": "Gaafadhu",
 };
 export const ti: Record<string, string> = {
   "loans.scoreSentence": "ነጥቢ ልቓሕካ",
@@ -522,4 +528,6 @@ export const ti: Record<string, string> = {
   "loans.weekdays": "ሰንበት,ሰኑይ,ሰሉስ,ረቡዕ,ሓሙስ,ዓርቢ,ቀዳም",
   "loans.durationQuestion": "ንኽንደይ ግዜ የድልየካ?",
   "loans.amountHint": "ኣብ ውሽጢ ደረትካ ዘሎ መጠን ኣእቱ።",
+  "loans.payTip": "ሕጂ ETB {amount} ትከፍል። ድሕሪ እዚ ክፍሊት ETB {remaining} ክተርፍ እዩ።",
+  "loans.applyShort": "ሕተት",
 };

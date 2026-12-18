@@ -9,7 +9,9 @@
  * decision shows success/confetti. No PIN step existed here.
  */
 import React, { useEffect, useMemo, useState } from "react";
-import { Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View,
+} from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@mesob/api/client";
 import { HugeiconsIcon } from "@hugeicons/react-native";
@@ -57,12 +59,31 @@ export function ApplyLoanFlow({
   const [result, setResult] = useState<ApplyResult["data"]>(undefined);
   const [done, setDone] = useState(false);
   const [btnStatus, setBtnStatus] = useState<ButtonStatus>("idle");
-  const [kbVisible, setKbVisible] = useState(false);
+  // Keyboard-aware deck: track the real keyboard height and shrink the
+  // deck by exactly that much, so the amount chips and the Next button
+  // always sit above the keyboard instead of under it. iOS gets manual
+  // padding (KeyboardAvoidingView padding under-shrinks inside the
+  // non-scrolling Screen); Android resizes via KAV "height" below.
+  const [kbHeight, setKbHeight] = useState(0);
   useEffect(() => {
-    const show = Keyboard.addListener("keyboardDidShow", () => setKbVisible(true));
-    const hide = Keyboard.addListener("keyboardDidHide", () => setKbVisible(false));
+    const show = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
+      (e) => setKbHeight(e.endCoordinates?.height ?? 0),
+    );
+    const hide = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
+      () => setKbHeight(0),
+    );
     return () => { show.remove(); hide.remove(); };
   }, []);
+  const kbVisible = kbHeight > 0;
+  // ConfettiBurst ignores its first trigger value; arm it after mount.
+  const [confetti, setConfetti] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!done || result?.decision !== "APPROVED") return;
+    const id = setTimeout(() => setConfetti("approved"), 80);
+    return () => clearTimeout(id);
+  }, [done, result]);
 
   const eligibility = useQuery({
     queryKey: ["loan-eligibility"],
@@ -119,7 +140,7 @@ export function ApplyLoanFlow({
     const approved = result?.decision === "APPROVED";
     return (
       <Screen scroll={false}>
-        <ConfettiBurst trigger={approved ? "approved" : undefined} style={{ flex: 1 }}>
+        <ConfettiBurst trigger={confetti} style={{ flex: 1 }}>
           <View style={styles.successWrap}>
             <HugeiconsIcon
               icon={approved ? CheckmarkCircle02Icon : Alert01Icon}
@@ -179,18 +200,19 @@ export function ApplyLoanFlow({
       ) : null}
 
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={{ flex: 1, paddingBottom: Platform.OS === "ios" ? kbHeight : 0 }}
+        behavior={Platform.OS === "android" ? "height" : undefined}
       >
       <QuestionDeck
         fill
-        bottomClearance={kbVisible ? 12 : TAB_BAR_CLEARANCE}
+        bottomClearance={kbVisible ? 8 : TAB_BAR_CLEARANCE}
         questionLabel={t("common.question")}
         accent={colors.azure}
         nextLabel={t("loans.next")}
         finishLabel={t("loans.continue")}
         backLabel={t("loans.back")}
         onAnswersChange={(answers) => {
+          Keyboard.dismiss();
           const pickedPurpose = purposeOptions.find((p) => p.label === answers.purpose);
           if (pickedPurpose) setPurpose(pickedPurpose.id);
           const pickedTerm = termOptions.find((o) => o.label === answers.duration);
@@ -211,7 +233,14 @@ export function ApplyLoanFlow({
             title: t("loans.amountQuestion"),
             valid: amountValid,
             content: (
-              <View>
+              // Scrollable so the quick-amount chips are never trapped
+              // under the keyboard when the deck card shrinks.
+              <ScrollView
+                style={styles.deckScroll}
+                contentContainerStyle={{ paddingBottom: 8 }}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
                 <Text style={[styles.sub, { color: colors.textMuted }]}>
                   {ceilingMinor > 0
                     ? t("loans.borrowUpTo", { amount: etb(ceilingMinor).replace("ETB ", "") })
@@ -237,7 +266,7 @@ export function ApplyLoanFlow({
                 <Text style={[styles.hint, { color: colors.textSubtle }]}>
                   {t("loans.amountHint")}
                 </Text>
-              </View>
+              </ScrollView>
             ),
           },
           {
@@ -251,7 +280,12 @@ export function ApplyLoanFlow({
             title: t("loans.confirmTitle"),
             hideActions: true,
             content: ({ back }) => (
-              <View>
+              <ScrollView
+                style={styles.deckScroll}
+                contentContainerStyle={{ paddingBottom: 8 }}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
                 {reviewRow(t("loans.loanAmount"), etb(amountMinor, 2))}
                 {reviewRow(t("loans.duration"), t("loans.days", { days: duration }))}
                 {reviewRow(t("loans.purpose"), purposeLabel(t, purpose))}
@@ -286,7 +320,7 @@ export function ApplyLoanFlow({
                     {t("loans.back")}
                   </Text>
                 </Pressable>
-              </View>
+              </ScrollView>
             ),
           },
         ]}
@@ -297,6 +331,7 @@ export function ApplyLoanFlow({
 }
 
 const styles = StyleSheet.create({
+  deckScroll: { flexShrink: 1, minHeight: 0 },
   title: { fontSize: 26, fontWeight: "800", letterSpacing: -0.5 },
   sub: { fontSize: 14, lineHeight: 20 },
   hint: { fontSize: 12.5, marginTop: 10 },

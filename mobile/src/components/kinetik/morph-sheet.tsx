@@ -46,6 +46,8 @@ export type MorphSheetProps = {
   /** Accessible name of the sheet. */
   accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
+  /** Mesob adaptation: overrides for the sheet surface itself (e.g. no shadow/glow). */
+  sheetStyle?: StyleProp<ViewStyle>;
 };
 
 const INSET = 10;
@@ -68,6 +70,7 @@ export function MorphSheet({
   haptics = true,
   accessibilityLabel,
   style,
+  sheetStyle: sheetSurfaceStyle,
 }: MorphSheetProps) {
   const theme = useKinetikTheme();
   const reduced = useReduceMotion();
@@ -214,7 +217,7 @@ export function MorphSheet({
   };
 
   return (
-    <View style={[styles.host, style]} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
+    <View style={[styles.host, { backgroundColor: theme.colors.background }, style]} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
       <Animated.View
         style={[styles.fill, { overflow: 'hidden' }, behind]}
         importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}
@@ -260,8 +263,10 @@ export function MorphSheet({
             {
               backgroundColor: theme.colors.surfaceRaised,
               borderColor: theme.colors.border,
-              boxShadow: theme.shadow.lg,
+              // No boxShadow: the lg shadow read as a white glow halo
+              // around review/payment sheets at the screen edge.
             },
+            sheetSurfaceStyle,
             sheetStyle,
           ]}
         >

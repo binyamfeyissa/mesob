@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import { View, StyleSheet } from "react-native";
 import { Slot, useRouter, useSegments, useRootNavigationState } from "expo-router";
 import { useFonts } from "expo-font";
-import { Text, TextInput } from "react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useAuthStore } from "../../../src/lib/authStore";
@@ -17,25 +16,15 @@ import { ToastProvider, useToast } from "../../../src/components/mesob";
 import { DotLoader } from "../../../src/components/kinetik/dot-loader";
 import { translate, useLanguageStore as useLangStore } from "../../../src/i18n";
 import { useKinetikTheme } from "../../../src/lib/kinetik/tokens/theme";
+import { applyDefaultFont, mesobFontMap } from "../../../src/theme/fonts";
 
-// Global Font Override for React Native
-interface TextWithDefaultProps extends Text {
-  defaultProps?: { style?: any };
-}
-interface TextInputWithDefaultProps extends TextInput {
-  defaultProps?: { style?: any };
-}
-((Text as unknown) as TextWithDefaultProps).defaultProps = ((Text as unknown) as TextWithDefaultProps).defaultProps || {};
-((Text as unknown) as TextWithDefaultProps).defaultProps!.style = { fontFamily: "GlacialIndifference-Regular" };
-
-((TextInput as unknown) as TextInputWithDefaultProps).defaultProps = ((TextInput as unknown) as TextInputWithDefaultProps).defaultProps || {};
-((TextInput as unknown) as TextInputWithDefaultProps).defaultProps!.style = { fontFamily: "GlacialIndifference-Regular" };
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({
-    "GlacialIndifference-Regular": require("../assets/fonts/GlacialIndifference-Regular.ttf"),
-    "GlacialIndifference-Bold": require("../assets/fonts/GlacialIndifference-Bold.ttf"),
-  });
+  // Geist everywhere (Kinetik's face); Noto Sans Ethiopic takes over as
+  // the default family for Amharic/Tigrinya. See src/theme/fonts.ts.
+  const [fontsLoaded] = useFonts(mesobFontMap);
+  const lang = useLanguageStore((s) => s.lang);
+  useEffect(() => { applyDefaultFont(lang); }, [lang]);
 
   if (!fontsLoaded) {
     return null; // Or a splash screen

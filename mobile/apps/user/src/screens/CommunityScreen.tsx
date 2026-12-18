@@ -5,7 +5,9 @@
  * Home's Iqub / Iddir buttons land on the right segment via the
  * `segment` route param. Detail, create and join views own their
  * single back button; this screen adds no second header.
- * Internal routing preserved: list -> detail / create / join.
+ * Internal routing preserved: list -> detail / create / join. A finished
+ * create lands on the new group's detail screen (fetched by the id the
+ * create flow returns); no id / fetch failure falls back to the list.
  */
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -28,6 +30,7 @@ import { CreateIqubForm } from "../../../../src/features/iqub/CreateIqubForm";
 import { CreateIddirForm } from "../../../../src/features/iddir/CreateIddirForm";
 import { JoinGroupForm } from "../../../../src/features/iqub/JoinGroupForm";
 import { useAuthStore } from "../../../../src/lib/authStore";
+import { apiFetch } from "../../../../src/api/client";
 import { useKinetikTheme } from "../../../../src/lib/kinetik/tokens/theme";
 import { useReduceMotion } from "../../../../src/lib/kinetik/hooks/use-reduce-motion";
 import { spring } from "../../../../src/lib/kinetik/motion/motion";
@@ -77,6 +80,34 @@ export function CommunityScreen() {
 
   const goIqubList = () => setView({ tag: "iqub-list" });
   const goIddirList = () => setView({ tag: "iddir-list" });
+
+  // After create success: open the new group's detail, not the list.
+  const openCreatedIqub = async (groupId?: string) => {
+    if (!groupId) return goIqubList();
+    try {
+      const res = await apiFetch<{ data: IqubGroupData }>(`/iqub/groups/${groupId}`);
+      if (res?.data?.group_id) return setView({ tag: "iqub-detail", group: res.data });
+      const list = await apiFetch<{ data: IqubGroupData[] }>("/iqub/groups");
+      const found = (list?.data ?? []).find((g) => g.group_id === groupId);
+      if (found) return setView({ tag: "iqub-detail", group: found });
+    } catch {
+      // fall through to the list — the group exists there after refresh
+    }
+    goIqubList();
+  };
+  const openCreatedIddir = async (groupId?: string) => {
+    if (!groupId) return goIddirList();
+    try {
+      const res = await apiFetch<{ data: IddirGroupData }>(`/iddir/groups/${groupId}`);
+      if (res?.data?.group_id) return setView({ tag: "iddir-detail", group: res.data });
+      const list = await apiFetch<{ data: IddirGroupData[] }>("/iddir/groups");
+      const found = (list?.data ?? []).find((g) => g.group_id === groupId);
+      if (found) return setView({ tag: "iddir-detail", group: found });
+    } catch {
+      // fall through to the list — the group exists there after refresh
+    }
+    goIddirList();
+  };
   const isList = view.tag === "iqub-list" || view.tag === "iddir-list";
   const segment = view.tag === "iddir-list" ? "iddir" : "iqub";
 
@@ -87,8 +118,8 @@ export function CommunityScreen() {
   if (!isList) {
     return (
       <View style={[styles.root, { backgroundColor: colors.background }]}>
-        {view.tag === "create-iqub" && <CreateIqubForm onDone={goIqubList} />}
-        {view.tag === "create-iddir" && <CreateIddirForm onDone={goIddirList} />}
+        {view.tag === "create-iqub" && <CreateIqubForm onDone={openCreatedIqub} />}
+        {view.tag === "create-iddir" && <CreateIddirForm onDone={openCreatedIddir} />}
         {view.tag === "join-iqub" && (
           <JoinGroupForm groupId="" onJoined={goIqubList} onBack={goIqubList} />
         )}

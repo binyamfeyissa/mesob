@@ -4,7 +4,7 @@
  */
 import { useState, type ReactNode } from "react";
 import {
-  Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
   type RefreshControlProps, type StyleProp, type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,9 +18,11 @@ import {
   normalizeGatewayUrl, setGatewayUrl, testGatewayConnection, useGatewayUrl,
 } from "../../lib/gateway";
 import { useToast } from "../kinetik/toast-stack";
+import { fontFamilyForWeight } from "../../theme/fonts";
 
 export { ToastProvider, useToast } from "../kinetik/toast-stack";
 export { PinPad, PinDots, isWeakPin } from "./pin-pad";
+export { PaySuccessConfetti, usePaySuccessConfetti } from "./pay-success-confetti";
 
 /** Plain surface card on Kinetik tokens. */
 export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -50,7 +52,10 @@ export function Screen({
   const padTop = topInset ? insets.top + 12 : 12;
   if (!scroll) {
     return (
-      <View style={[{ flex: 1, backgroundColor: colors.background, paddingTop: padTop, paddingHorizontal: 20 }, style]}>
+      <View style={[{
+        flex: 1, backgroundColor: colors.background, paddingTop: padTop,
+        paddingHorizontal: 20, paddingBottom: insets.bottom + 16,
+      }, style]}>
         {children}
       </View>
     );
@@ -70,28 +75,99 @@ export function Screen({
   );
 }
 
-export function Header({
-  title, subtitle, onBack, right,
+/**
+ * Full-width primary action (Continue / Submit / Pay). StatusButton sizes
+ * itself to its label, so screens that need a true full-width footer
+ * action use this; loading swaps the label for a spinner in place.
+ */
+export function PrimaryActionButton({
+  label, onPress, disabled, loading, style,
 }: {
-  title: string; subtitle?: string; onBack?: () => void; right?: ReactNode;
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  loading?: boolean;
+  style?: StyleProp<ViewStyle>;
 }) {
   const { colors } = useKinetikTheme();
+  const off = !!disabled || !!loading;
   return (
-    <View style={styles.header}>
+    <Pressable
+      onPress={onPress}
+      disabled={off}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: off, busy: !!loading }}
+      style={({ pressed }) => [
+        styles.primaryAction,
+        {
+          backgroundColor: colors.ember,
+          opacity: disabled && !loading ? 0.45 : pressed ? 0.88 : 1,
+        },
+        style,
+      ]}
+    >
+      {loading ? (
+        <ActivityIndicator color={colors.onEmber} />
+      ) : (
+        <Text style={[styles.primaryActionText, { color: colors.onEmber }]} numberOfLines={1}>
+          {label}
+        </Text>
+      )}
+    </Pressable>
+  );
+}
+
+export type PageHeaderProps = {
+  /** Page title. Omit only when the page body owns a big title (auth/deck flows). */
+  title?: string;
+  subtitle?: string;
+  /** Shows the standard 44pt back button. */
+  onBack?: () => void;
+  /** Accessible back label; defaults to the translated "Back". */
+  backLabel?: string;
+  /** Optional right-hand action (icon button, pill…). Same row height. */
+  right?: ReactNode;
+  style?: StyleProp<ViewStyle>;
+};
+
+/**
+ * THE page navigation header for every user (and agent) page:
+ * [back 44] title/subtitle [right], one size and spacing everywhere.
+ * Do not hand-roll back rows — use this. `Header` is a legacy alias.
+ */
+export function PageHeader({ title, subtitle, onBack, backLabel, right, style }: PageHeaderProps) {
+  const { colors } = useKinetikTheme();
+  const t = useT();
+  const lang = useLanguageStore((s) => s.lang);
+  return (
+    <View style={[styles.header, style]}>
       {onBack ? (
-        <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back"
+        <Pressable onPress={onBack} accessibilityRole="button"
+          accessibilityLabel={backLabel ?? t("auth.back")}
           style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
         </Pressable>
       ) : null}
       <View style={{ flex: 1 }}>
-        <Text style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>{title}</Text>
+        {title ? (
+          <Text
+            accessibilityRole="header"
+            style={[styles.headerTitle, { color: colors.text, fontFamily: fontFamilyForWeight(800, lang) }]}
+            numberOfLines={1}
+          >
+            {title}
+          </Text>
+        ) : null}
         {subtitle ? <Text style={[styles.headerSub, { color: colors.textMuted }]} numberOfLines={1}>{subtitle}</Text> : null}
       </View>
       {right}
     </View>
   );
 }
+
+/** Legacy alias — same component. Prefer PageHeader in new code. */
+export const Header = PageHeader;
 
 export function IconButton({
   icon, onPress, label, badge,
@@ -419,7 +495,12 @@ export function formatETB(minor: number, decimals = 2): string {
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 16 },
+  primaryAction: {
+    alignSelf: "stretch", width: "100%", minHeight: 56, borderRadius: 18,
+    alignItems: "center", justifyContent: "center", paddingHorizontal: 20,
+  },
+  primaryActionText: { fontSize: 16, fontWeight: "800", letterSpacing: -0.2 },
+  header: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 16, minHeight: 44 },
   headerTitle: { fontSize: 22, fontWeight: "800", letterSpacing: -0.4 },
   headerSub: { fontSize: 13, marginTop: 2 },
   iconBtn: {

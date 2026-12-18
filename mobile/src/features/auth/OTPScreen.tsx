@@ -3,12 +3,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { apiFetch } from "../../api/client";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { useLanguageStore, useT } from "../../i18n";
-import { IconButton, Screen, useToast } from "../../components/mesob";
+import { PageHeader, Screen, useToast } from "../../components/mesob";
 import { CodeField, type CodeFieldStatus } from "../../components/kinetik/code-field";
 import { Countdown } from "../../components/kinetik/countdown";
 import { PageDots } from "../../components/kinetik/page-dots";
 import { WordCascade } from "../../components/kinetik/word-cascade";
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 
 interface OTPScreenProps {
   registrationId: string;
@@ -109,22 +108,19 @@ export function OTPScreen({
 
   return (
     <Screen scroll={false}>
-      <View style={styles.top}>
-        {onBack ? (
-          <IconButton icon={ArrowLeft01Icon} onPress={onBack} label={t("auth.back")} />
-        ) : (
-          <View style={styles.spacer} />
-        )}
-        {isSignupFlow ? (
+      <PageHeader
+        onBack={onBack}
+        backLabel={t("auth.back")}
+        style={styles.top}
+        right={isSignupFlow ? (
           <PageDots
             count={3}
             index={1}
             variant="expand"
             accessibilityLabel={t("auth.stepLabel", { current: 2, total: 3 })}
           />
-        ) : null}
-        <View style={styles.spacer} />
-      </View>
+        ) : undefined}
+      />
 
       <WordCascade
         text={t(isSignupFlow ? "auth.verifyTitle" : "auth.enterOtpTitle")}
@@ -187,11 +183,7 @@ export function OTPScreen({
 }
 
 const styles = StyleSheet.create({
-  top: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    marginBottom: 24,
-  },
-  spacer: { width: 44 },
+  top: { marginBottom: 24 },
   title: { fontSize: 32, lineHeight: 38, fontWeight: "800", letterSpacing: -0.8 },
   subtitle: { fontSize: 15, lineHeight: 22, marginTop: 8, marginBottom: 32 },
   code: { alignSelf: "center" },

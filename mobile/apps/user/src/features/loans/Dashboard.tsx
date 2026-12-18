@@ -9,14 +9,13 @@ import React, { useMemo, useState } from "react";
 import { RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@mesob/api/client";
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
+import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
-  Alert01Icon, CheckmarkCircle02Icon, HistoryIcon, Home01Icon,
-  Time02Icon, Wallet01Icon,
+  Alert01Icon, CheckmarkCircle02Icon, HistoryIcon, Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { useKinetikTheme } from "../../../../../src/lib/kinetik/tokens/theme";
 import { CreditScore } from "../../../../../src/components/kinetik/credit-score";
-import { DonutChart } from "../../../../../src/components/kinetik/donut-chart";
+import { TipBubble } from "../../../../../src/components/kinetik/tip-bubble";
 import { Countdown } from "../../../../../src/components/kinetik/countdown";
 import { Timeline } from "../../../../../src/components/kinetik/timeline";
 import { MonthCalendar } from "../../../../../src/components/kinetik/month-calendar";
@@ -27,9 +26,9 @@ import {
 } from "../../../../../src/components/mesob";
 import { useT } from "../../../../../src/i18n";
 import {
-  Gap, LoanSkeleton, PrimaryButton, SectionLabel, etb, fmtDate, isActiveLoan,
-  lifecycleEvents, markedDates, paidMinor, parseDate, purposeLabel, statusLabel,
-  statusTone, totalMinor, type Eligibility, type Loan, type T,
+  Gap, LoanSkeleton, LoanStepsBar, PrimaryButton, SectionLabel, etb, fmtDate,
+  isActiveLoan, lifecycleEvents, markedDates, paidMinor, parseDate, purposeLabel,
+  statusLabel, statusTone, totalMinor, type Eligibility, type Loan, type T,
 } from "./shared";
 
 interface DashboardProps {
@@ -39,14 +38,14 @@ interface DashboardProps {
   onViewLoanDetails?: (id: string) => void;
 }
 
-function factorMeta(t: T, feature: string): { label: string; icon: IconSvgElement } {
+function factorLabel(t: T, feature: string): string {
   const f = feature.toLowerCase();
-  if (f.includes("iqub") || f.includes("punctuality")) return { label: t("loans.factorIqub"), icon: Home01Icon };
-  if (f.includes("tenure") || f.includes("months_active")) return { label: t("loans.factorTenure"), icon: Time02Icon };
-  if (f.includes("saving") || f.includes("velocity") || f.includes("balance")) return { label: t("loans.factorSavings"), icon: Wallet01Icon };
-  if (f.includes("repaid")) return { label: t("loans.factorRepaid"), icon: CheckmarkCircle02Icon };
-  if (f.includes("default")) return { label: t("loans.factorDefault"), icon: Alert01Icon };
-  return { label: feature.replace(/_/g, " "), icon: CheckmarkCircle02Icon };
+  if (f.includes("iqub") || f.includes("punctuality")) return t("loans.factorIqub");
+  if (f.includes("tenure") || f.includes("months_active")) return t("loans.factorTenure");
+  if (f.includes("saving") || f.includes("velocity") || f.includes("balance")) return t("loans.factorSavings");
+  if (f.includes("repaid")) return t("loans.factorRepaid");
+  if (f.includes("default")) return t("loans.factorDefault");
+  return feature.replace(/_/g, " ");
 }
 
 export function Dashboard({ onApply, onViewHistory, onRepay, onViewLoanDetails }: DashboardProps) {
@@ -54,6 +53,7 @@ export function Dashboard({ onApply, onViewHistory, onRepay, onViewLoanDetails }
   const { colors } = useKinetikTheme();
   const [refreshing, setRefreshing] = useState(false);
   const [pickedDay, setPickedDay] = useState<Date | null>(null);
+  const [factorsOpen, setFactorsOpen] = useState(true);
 
   const eligibility = useQuery({
     queryKey: ["loan-eligibility"],
@@ -122,6 +122,9 @@ export function Dashboard({ onApply, onViewHistory, onRepay, onViewLoanDetails }
             </>
           ) : null}
 
+          {/* Apply lives in the Credit Score card header (Kinetik action);
+              max amount + tier are one quiet footer line inside the card.
+              No separate borrowing-power / tier cards, no bottom Apply. */}
           {hasScore ? (
             <CreditScore
               score={info.score}
@@ -131,6 +134,24 @@ export function Dashboard({ onApply, onViewHistory, onRepay, onViewLoanDetails }
               emptyHint={t("loans.noScoreText")}
               sentencePrefix={t("loans.scoreSentence")}
               scaleLabel={t("loans.scoreScale")}
+              action={
+                activeLoan
+                  ? undefined
+                  : {
+                      label: info.eligible ? t("loans.applyShort") : t("loans.notEligible"),
+                      disabled: !canApply,
+                      onPress: onApply,
+                    }
+              }
+              footer={
+                <Text style={[styles.creditFooter, { color: colors.textMuted }]}>
+                  {t("loans.borrowingPower")}: {etb(info.ceiling_minor ?? 0)}
+                  {"  ·  "}
+                  {t("loans.tier")}: {info.tier && info.tier !== "UNSCORED" ? info.tier : "—"}
+                  {"  ·  "}
+                  {info.eligible ? t("loans.eligible") : t("loans.notEligible")}
+                </Text>
+              }
             />
           ) : (
             <Card>
@@ -139,34 +160,31 @@ export function Dashboard({ onApply, onViewHistory, onRepay, onViewLoanDetails }
                 description={historyError ? t("loans.historyBuildingText") : t("loans.noScoreText")}
                 icon={<HugeiconsIcon icon={Wallet01Icon} size={26} color={colors.azure} strokeWidth={1.7} />}
               />
+              {info ? (
+                <Text style={[styles.creditFooter, { color: colors.textMuted, textAlign: "center" }]}>
+                  {t("loans.borrowingPower")}: {etb(info.ceiling_minor ?? 0)}
+                  {"  ·  "}
+                  {t("loans.tier")}: {info.tier && info.tier !== "UNSCORED" ? info.tier : "—"}
+                </Text>
+              ) : null}
+              {!activeLoan ? (
+                <>
+                  <Gap h={16} />
+                  <PrimaryButton
+                    label={
+                      eligibility.isError
+                        ? t("loans.buildCreditFirst")
+                        : info?.eligible
+                          ? t("loans.apply")
+                          : t("loans.notEligible")
+                    }
+                    disabled={!canApply}
+                    onPress={onApply}
+                  />
+                </>
+              ) : null}
             </Card>
           )}
-
-          <Gap />
-          {/* Borrowing power as two stat tiles, not a settings list. */}
-          <View style={styles.tiles}>
-            <View style={[styles.tile, { backgroundColor: colors.azureSoft, borderColor: colors.border }]}>
-              <Text style={[styles.tileLabel, { color: colors.textMuted }]}>
-                {t("loans.borrowingPower")}
-              </Text>
-              <Text style={[styles.tileValue, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
-                {etb(info?.ceiling_minor ?? 0)}
-              </Text>
-              <Text style={[styles.tileSub, { color: colors.textMuted }]}>
-                {t("loans.borrowingPowerText")}
-              </Text>
-            </View>
-            <View style={[styles.tile, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.tileLabel, { color: colors.textMuted }]}>{t("loans.tier")}</Text>
-              <Text style={[styles.tileValue, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
-                {info?.tier && info.tier !== "UNSCORED" ? info.tier : "—"}
-              </Text>
-              <StatusPill
-                label={info?.eligible ? t("loans.eligible") : t("loans.notEligible")}
-                tone={info?.eligible ? "success" : "warning"}
-              />
-            </View>
-          </View>
 
           {activeLoan ? (
             <>
@@ -178,24 +196,17 @@ export function Dashboard({ onApply, onViewHistory, onRepay, onViewLoanDetails }
                   </Text>
                   <StatusPill label={statusLabel(t, activeLoan.status)} tone={statusTone(activeLoan.status)} />
                 </View>
-                <DonutChart
-                  data={[
-                    { label: t("loans.paid"), value: paidMinor(activeLoan), color: colors.success },
-                    {
-                      label: t("loans.remaining"), value: activeLoan.outstanding_minor,
-                      color: overdue ? colors.danger : colors.azure,
-                    },
-                  ]}
-                  centerLabel={t("loans.outstanding")}
-                  formatValue={(v) => etb(v)}
+                <LoanStepsBar
+                  t={t}
+                  paidMinor={paidMinor(activeLoan)}
+                  remainingMinor={activeLoan.outstanding_minor}
+                  totalMinor={totalMinor(activeLoan)}
                   accessibilityLabel={t("loans.currentLoan")}
-                  style={{ alignSelf: "center", marginTop: 8 }}
                 />
                 <Text style={[styles.muted, { color: overdue ? colors.danger : colors.textMuted }]}>
                   {overdue
                     ? t("loans.wasDueOn", { date: fmtDate(activeLoan.due_date) })
                     : t("loans.dueOn", { date: fmtDate(activeLoan.due_date) })}
-                  {"  ·  "}{t("loans.totalRepayment")} {etb(totalMinor(activeLoan))}
                 </Text>
                 {due && due.getTime() > Date.now() ? (
                   <View style={{ marginTop: 14 }}>
@@ -248,57 +259,55 @@ export function Dashboard({ onApply, onViewHistory, onRepay, onViewLoanDetails }
 
           {hasScore && info.factors?.length ? (
             <>
-              <SectionLabel>{t("loans.factorsTitle")}</SectionLabel>
-              <Text style={[styles.muted, { color: colors.textMuted, marginBottom: 12, marginTop: -6 }]}>
-                {t("loans.factorsSubtitle", { score: info.score })}
-              </Text>
-              <View style={{ gap: 10 }}>
-                {info.factors.map((factor, i) => {
-                  const meta = factorMeta(t, factor.feature);
-                  const points = Math.round(factor.impact * 1000);
-                  return (
-                    <MesobRow
-                      key={`${factor.feature}-${i}`}
-                      icon={meta.icon}
-                      title={meta.label}
-                      trailing={
-                        <Text
-                          style={[
-                            styles.amount,
-                            { color: points < 0 ? colors.danger : colors.success },
-                          ]}
-                        >
-                          {points > 0 ? `+${points}` : `${points}`}
-                        </Text>
-                      }
+              <Gap h={24} />
+              {/* What-affects-score as one Tip Bubble, not a table of rows.
+                  Open by default; the wrapper reserves the bubble's height
+                  so it never covers what follows. Tap the anchor to close. */}
+              <View
+                style={{
+                  minHeight: factorsOpen ? 76 + (info.factors.length + 1) * 22 : 44,
+                }}
+              >
+                <TipBubble
+                  placement="bottom"
+                  align="start"
+                  width={300}
+                  duration={0}
+                  open={factorsOpen}
+                  onOpenChange={setFactorsOpen}
+                  accessibilityLabel={t("loans.factorsTitle")}
+                  content={[
+                    t("loans.factorsSubtitle", { score: info.score }),
+                    ...info.factors.map((factor) => {
+                      const points = Math.round(factor.impact * 1000);
+                      return `${factorLabel(t, factor.feature)}  ${points > 0 ? `+${points}` : points}`;
+                    }),
+                  ].join("\n")}
+                >
+                  <View style={styles.tipAnchor}>
+                    <HugeiconsIcon
+                      icon={CheckmarkCircle02Icon}
+                      size={20}
+                      color={colors.azure}
+                      strokeWidth={1.8}
                     />
-                  );
-                })}
+                    <Text style={[styles.tipAnchorText, { color: colors.text }]}>
+                      {t("loans.factorsTitle")}
+                    </Text>
+                  </View>
+                </TipBubble>
               </View>
             </>
           ) : null}
 
-          {!activeLoan ? (
+          {!activeLoan && loans.length === 0 && !loansQuery.isError ? (
             <>
-              <Gap h={24} />
-              <PrimaryButton
-                label={
-                  eligibility.isError
-                    ? t("loans.buildCreditFirst")
-                    : info?.eligible
-                      ? t("loans.apply")
-                      : t("loans.notEligible")
-                }
-                disabled={!canApply}
-                onPress={onApply}
+              <Gap h={16} />
+              <EmptyState
+                title={t("loans.noLoans")}
+                description={t("loans.noLoansText")}
+                icon={<HugeiconsIcon icon={Wallet01Icon} size={26} color={colors.azure} strokeWidth={1.7} />}
               />
-              {loans.length === 0 && !loansQuery.isError ? (
-                <EmptyState
-                  title={t("loans.noLoans")}
-                  description={t("loans.noLoansText")}
-                  icon={<HugeiconsIcon icon={Wallet01Icon} size={26} color={colors.azure} strokeWidth={1.7} />}
-                />
-              ) : null}
             </>
           ) : null}
 
@@ -311,12 +320,9 @@ export function Dashboard({ onApply, onViewHistory, onRepay, onViewLoanDetails }
 }
 
 const styles = StyleSheet.create({
-  tiles: { flexDirection: "row", gap: 10 },
-  tile: { flex: 1, borderWidth: 1, borderRadius: 20, padding: 16, gap: 6, alignItems: "flex-start" },
-  tileLabel: { fontSize: 12, fontWeight: "700", letterSpacing: 0.4, textTransform: "uppercase" },
-  tileValue: { fontSize: 24, fontWeight: "800", letterSpacing: -0.5 },
-  tileSub: { fontSize: 12, lineHeight: 16 },
-  amount: { fontSize: 15, fontWeight: "800" },
+  creditFooter: { fontSize: 13, lineHeight: 19, fontWeight: "600" },
+  tipAnchor: { flexDirection: "row", alignItems: "center", gap: 8 },
+  tipAnchorText: { fontSize: 16, fontWeight: "800", letterSpacing: -0.3 },
   cardTitle: { fontSize: 17, fontWeight: "800", flex: 1 },
   muted: { fontSize: 13, lineHeight: 19, textAlign: "center", marginTop: 10 },
   rowBetween: { flexDirection: "row", alignItems: "center", gap: 10 },

@@ -1,34 +1,31 @@
 /**
  * Loan detail — Kinetik redesign. Same query as before: GET /loans,
- * find by loan_id. Donut paid vs remaining replaces the old progress bar;
+ * find by loan_id. Steps Bar paid vs remaining is the loan graph;
  * timeline/calendar use the real created / due / repaid dates only.
  */
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@mesob/api/client";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import {
-  ArrowLeft01Icon, Book01Icon, Briefcase02Icon, Calendar01Icon, HeartCheckIcon,
+  Book01Icon, Briefcase02Icon, Calendar01Icon, HeartCheckIcon,
   HistoryIcon, Home01Icon, Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { useKinetikTheme } from "../../../../../src/lib/kinetik/tokens/theme";
-import { ParallaxHeader } from "../../../../../src/components/kinetik/parallax-header";
-import { DonutChart } from "../../../../../src/components/kinetik/donut-chart";
 import { Countdown } from "../../../../../src/components/kinetik/countdown";
 import { Timeline } from "../../../../../src/components/kinetik/timeline";
 import { MonthCalendar } from "../../../../../src/components/kinetik/month-calendar";
 import { EmptyState } from "../../../../../src/components/kinetik/empty-state";
 import { NoticeBar } from "../../../../../src/components/kinetik/notice-bar";
 import {
-  Card, Header, MesobRow, Screen, StatusPill, TAB_BAR_CLEARANCE,
+  Card, Header, MesobRow, PageHeader, Screen, StatusPill, TAB_BAR_CLEARANCE,
 } from "../../../../../src/components/mesob";
 import { useT } from "../../../../../src/i18n";
 import {
-  Gap, LoanSkeleton, PrimaryButton, SectionLabel, etb, fmtDate, isActiveLoan,
-  lifecycleEvents, markedDates, paidMinor, parseDate, purposeLabel, statusLabel,
-  statusTone, totalMinor, type Loan,
+  Gap, LoanSkeleton, LoanStepsBar, PrimaryButton, SectionLabel, etb, fmtDate,
+  isActiveLoan, lifecycleEvents, markedDates, paidMinor, parseDate, purposeLabel,
+  statusLabel, statusTone, totalMinor, type Loan,
 } from "./shared";
 
 export function LoanDetails({
@@ -41,7 +38,6 @@ export function LoanDetails({
 }) {
   const t = useT();
   const { colors } = useKinetikTheme();
-  const insets = useSafeAreaInsets();
   const [pickedDay, setPickedDay] = useState<Date | null>(null);
 
   const loansQuery = useQuery({
@@ -86,44 +82,36 @@ export function LoanDetails({
   const due = parseDate(loan.due_date);
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <ParallaxHeader
+    <Screen contentStyle={{ paddingBottom: TAB_BAR_CLEARANCE + 20 }}>
+      <PageHeader
         title={purposeLabel(t, loan.purpose)}
         subtitle={`${statusLabel(t, loan.status)} · ${t("loans.dueOn", { date: fmtDate(loan.due_date) })}`}
-        headerHeight={250}
-        header={
-          <View style={[styles.artwork, { backgroundColor: colors.azureSoft }]}>
-            <HugeiconsIcon
-              icon={
-                loan.purpose?.toLowerCase() === "education" ? Book01Icon
-                : loan.purpose?.toLowerCase() === "emergency" ? HeartCheckIcon
-                : loan.purpose?.toLowerCase() === "personal" ? Home01Icon
-                : Briefcase02Icon
-              }
-              size={120} color={colors.azure} strokeWidth={0.8}
-            />
-          </View>
-        }
-        contentContainerStyle={{ paddingBottom: TAB_BAR_CLEARANCE }}
-      >
-        <View style={{ paddingHorizontal: 20, paddingTop: 20 }}>
+        onBack={onBack}
+        backLabel={t("loans.back")}
+      />
+      <View style={[styles.artwork, { backgroundColor: colors.azureSoft, borderColor: colors.border }]}>
+        <HugeiconsIcon
+          icon={
+            loan.purpose?.toLowerCase() === "education" ? Book01Icon
+            : loan.purpose?.toLowerCase() === "emergency" ? HeartCheckIcon
+            : loan.purpose?.toLowerCase() === "personal" ? Home01Icon
+            : Briefcase02Icon
+          }
+          size={72} color={colors.azure} strokeWidth={0.8}
+        />
+      </View>
+      <View>
           <Card>
             <View style={styles.rowBetween}>
               <Text style={[styles.cardTitle, { color: colors.text }]}>{t("loans.outstanding")}</Text>
               <StatusPill label={statusLabel(t, loan.status)} tone={statusTone(loan.status)} />
             </View>
-            <DonutChart
-              data={[
-                { label: t("loans.paid"), value: paidMinor(loan), color: colors.success },
-                {
-                  label: t("loans.remaining"), value: loan.outstanding_minor,
-                  color: overdue ? colors.danger : colors.azure,
-                },
-              ]}
-              centerLabel={t("loans.outstanding")}
-              formatValue={(v) => etb(v)}
+            <LoanStepsBar
+              t={t}
+              paidMinor={paidMinor(loan)}
+              remainingMinor={loan.outstanding_minor}
+              totalMinor={totalMinor(loan)}
               accessibilityLabel={t("loans.loanDetails")}
-              style={{ alignSelf: "center", marginTop: 8 }}
             />
             {active && due && due.getTime() > Date.now() ? (
               <View style={{ marginTop: 14 }}>
@@ -184,33 +172,15 @@ export function LoanDetails({
               />
             </>
           ) : null}
-        </View>
-      </ParallaxHeader>
-
-      <Pressable
-        onPress={onBack}
-        accessibilityRole="button"
-        accessibilityLabel={t("loans.back")}
-        style={[
-          styles.backBtn,
-          {
-            top: insets.top + 8,
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-          },
-        ]}
-      >
-        <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
-      </Pressable>
-    </View>
+      </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  artwork: { flex: 1, alignItems: "flex-end", justifyContent: "flex-start", padding: 24, opacity: 0.9 },
-  backBtn: {
-    position: "absolute", left: 16, width: 44, height: 44, borderRadius: 22,
-    alignItems: "center", justifyContent: "center", borderWidth: 1,
+  artwork: {
+    height: 120, borderRadius: 24, borderWidth: 1, marginBottom: 16,
+    alignItems: "flex-end", justifyContent: "center", paddingHorizontal: 24, opacity: 0.9,
   },
   cardTitle: { fontSize: 17, fontWeight: "800", flex: 1 },
   muted: { fontSize: 13, textAlign: "center" },

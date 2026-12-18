@@ -1,15 +1,17 @@
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft01Icon, LockIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { LockIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
 import { storePin } from "../../utils/pin";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
 import { useT } from "../../i18n";
-import { Card, IconButton, PinDots, PinPad, Screen, isWeakPin, useToast } from "../../components/mesob";
+import {
+  Card, PageHeader, PinDots, PinPad, PrimaryActionButton, Screen, isWeakPin, useToast,
+} from "../../components/mesob";
 import { PageDots } from "../../components/kinetik/page-dots";
-import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
+import { type ButtonStatus } from "../../components/kinetik/status-button";
 import { WordCascade } from "../../components/kinetik/word-cascade";
 import { passwordStrength, type PasswordRule } from "../../components/kinetik/password-meter";
 
@@ -34,6 +36,9 @@ export function SetPINScreen({ challengeToken, msisdn, regionId, lang, onSuccess
   const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<ButtonStatus>("idle");
+  const [error, setError] = useState<string | undefined>();
+  const [shakeKey, setShakeKey] = useState(0);
+  const fail = (message: string) => { setError(message); setShakeKey((k) => k + 1); };
 
   const currentPin = step === "create" ? pin : confirm;
 
@@ -51,6 +56,7 @@ export function SetPINScreen({ challengeToken, msisdn, regionId, lang, onSuccess
 
   const rejectWeak = (candidate: string): boolean => {
     if (!isWeakPin(candidate)) return false;
+    fail(t("auth.weakPinTitle"));
     const repeated = /^(\d)\1+$/.test(candidate);
     toast.show({
       title: t("auth.weakPinTitle"),
@@ -62,6 +68,7 @@ export function SetPINScreen({ challengeToken, msisdn, regionId, lang, onSuccess
 
   const handlePressNumber = (num: string) => {
     if (loading || currentPin.length >= PIN_LENGTH) return;
+    setError(undefined);
     if (step === "create") {
       const newPin = pin + num;
       if (newPin.length === PIN_LENGTH && rejectWeak(newPin)) {
@@ -78,6 +85,7 @@ export function SetPINScreen({ challengeToken, msisdn, regionId, lang, onSuccess
       if (newConfirm.length === PIN_LENGTH) {
         setTimeout(() => {
           if (pin !== newConfirm) {
+            fail(t("auth.pinMismatchTitle"));
             toast.show({
               title: t("auth.pinMismatchTitle"),
               description: t("auth.pinMismatchBody"),
@@ -101,6 +109,7 @@ export function SetPINScreen({ challengeToken, msisdn, regionId, lang, onSuccess
   const handleNext = () => {
     if (step === "create") {
       if (pin.length < 4) {
+        fail(t("auth.pinTooShort"));
         toast.show({ title: t("auth.weakPinTitle"), description: t("auth.pinTooShort"), tone: "warning" });
         return;
       }
@@ -127,6 +136,7 @@ export function SetPINScreen({ challengeToken, msisdn, regionId, lang, onSuccess
     const confirmVal = finalConfirmStr || confirm;
     if (confirmVal.length < 4) return;
     if (pin !== confirmVal) {
+      fail(t("auth.pinMismatchTitle"));
       toast.show({
         title: t("auth.pinMismatchTitle"),
         description: t("auth.pinMismatchBody"),
@@ -171,27 +181,38 @@ export function SetPINScreen({ challengeToken, msisdn, regionId, lang, onSuccess
 
   return (
     <Screen scroll={false}>
-      <View style={styles.top}>
-        <IconButton icon={ArrowLeft01Icon} onPress={handleBack} label={t("auth.back")} />
-        <PageDots
-          count={3}
-          index={2}
-          variant="expand"
-          accessibilityLabel={t("auth.stepLabel", { current: 3, total: 3 })}
+      <PageHeader
+        onBack={handleBack}
+        backLabel={t("auth.back")}
+        style={styles.top}
+        right={(
+          <PageDots
+            count={3}
+            index={2}
+            variant="expand"
+            accessibilityLabel={t("auth.stepLabel", { current: 3, total: 3 })}
+          />
+        )}
+      />
+
+      <View style={styles.pinHead}>
+        <WordCascade
+          key={step}
+          text={t(step === "create" ? "auth.createPin" : "auth.confirmPin")}
+          style={[styles.title, { color: colors.text }]}
         />
-        <View style={styles.spacer} />
+        <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+          {t(step === "create" ? "auth.createPinSub" : "auth.confirmPinSub")}
+        </Text>
       </View>
 
-      <WordCascade
-        key={step}
-        text={t(step === "create" ? "auth.createPin" : "auth.confirmPin")}
-        style={[styles.title, { color: colors.text }]}
-      />
-      <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-        {t(step === "create" ? "auth.createPinSub" : "auth.confirmPinSub")}
+      <PinDots length={PIN_LENGTH} filled={currentPin.length} error={!!error} shakeKey={shakeKey} />
+      <Text
+        style={[styles.pinError, { color: colors.danger }]}
+        accessibilityLiveRegion="polite"
+      >
+        {error ?? " "}
       </Text>
-
-      <PinDots length={PIN_LENGTH} filled={currentPin.length} />
 
       {step === "create" ? (
         <View style={styles.rules} accessibilityLabel={t("auth.pinStrength")}>
@@ -235,44 +256,41 @@ export function SetPINScreen({ challengeToken, msisdn, regionId, lang, onSuccess
         </Card>
       )}
 
-      <View style={styles.pad}>
-        <PinPad
-          onDigit={handlePressNumber}
-          onDelete={handlePressBackspace}
-          deleteLabel={t("auth.deleteDigit")}
-          disabled={loading}
-        />
-      </View>
+      <PinPad
+        onDigit={handlePressNumber}
+        onDelete={handlePressBackspace}
+        deleteLabel={t("auth.deleteDigit")}
+        disabled={loading}
+      />
 
-      <View style={styles.submit}>
-        <StatusButton
-          status={status}
-          onPress={handleNext}
-          disabled={loading}
-          successLabel={t("common.done")}
-          errorLabel={t("common.retry")}
-        >
-          {t(step === "create" ? "auth.continue" : "auth.finish")}
-        </StatusButton>
-      </View>
+      <View style={{ flex: 1 }} />
+      <PrimaryActionButton
+        label={status === "success"
+          ? t("common.done")
+          : t(step === "create" ? "auth.continue" : "auth.finish")}
+        onPress={handleNext}
+        disabled={currentPin.length < 4 || status === "success"}
+        loading={loading}
+      />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  top: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    marginBottom: 24,
+  top: { marginBottom: 24 },
+  title: { fontSize: 30, lineHeight: 36, fontWeight: "800", letterSpacing: -0.8 },
+  subtitle: { fontSize: 14.5, lineHeight: 21, marginTop: 8, textAlign: "center" },
+  pinHead: { alignItems: "center", marginBottom: 22 },
+  pinError: {
+    fontSize: 13, fontWeight: "600", textAlign: "center",
+    minHeight: 18, marginTop: 12, marginBottom: 14,
   },
-  spacer: { width: 44 },
-  title: { fontSize: 32, lineHeight: 38, fontWeight: "800", letterSpacing: -0.8 },
-  subtitle: { fontSize: 15, lineHeight: 22, marginTop: 8, marginBottom: 12 },
-  rules: { gap: 7, marginBottom: 8 },
+  rules: { gap: 7, marginBottom: 16 },
   segments: { flexDirection: "row", gap: 6, marginBottom: 6 },
   segment: { flex: 1, height: 5, borderRadius: 3 },
   ruleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   ruleText: { fontSize: 13, fontWeight: "600" },
-  banner: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 8 },
+  banner: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 16 },
   bannerIcon: {
     width: 42, height: 42, borderRadius: 14,
     alignItems: "center", justifyContent: "center",
@@ -280,6 +298,4 @@ const styles = StyleSheet.create({
   bannerText: { flex: 1 },
   bannerTitle: { fontSize: 15, fontWeight: "700" },
   bannerDesc: { fontSize: 13, lineHeight: 18, marginTop: 2 },
-  pad: { marginTop: 14 },
-  submit: { marginTop: 20, alignItems: "stretch" },
 });

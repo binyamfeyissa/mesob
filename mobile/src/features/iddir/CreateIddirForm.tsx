@@ -9,13 +9,13 @@
  * frequency, will_contribute}. No member-count or start-date field exists
  * in this API, so no SeatPicker/calendar question is faked here.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import { ArrowLeft01Icon, CheckmarkCircle02Icon, InformationCircleIcon } from "@hugeicons/core-free-icons";
+import { CheckmarkCircle02Icon, InformationCircleIcon } from "@hugeicons/core-free-icons";
 import { apiFetch } from "../../api/client";
 import { useAuthStore } from "../../lib/authStore";
 import { useKinetikTheme } from "../../lib/kinetik/tokens/theme";
@@ -26,7 +26,7 @@ import { GrowArea } from "../../components/kinetik/grow-area";
 import { MoneyField } from "../../components/kinetik/money-field";
 import { NoticeBar } from "../../components/kinetik/notice-bar";
 import { StatusButton, type ButtonStatus } from "../../components/kinetik/status-button";
-import { TAB_BAR_CLEARANCE, formatETB, useToast } from "../../components/mesob";
+import { PageHeader, TAB_BAR_CLEARANCE, formatETB, useToast } from "../../components/mesob";
 import { useT } from "../../i18n";
 import { DeckReviewRow, DeckShell } from "../iqub/deck-shell";
 
@@ -41,7 +41,7 @@ interface CreateIddirPayload {
 
 async function createIddirGroup(
   payload: CreateIddirPayload
-): Promise<{ data: { group_id: string } }> {
+): Promise<any> {
   return apiFetch("/iddir/groups", { method: "POST", body: JSON.stringify(payload) });
 }
 
@@ -73,21 +73,61 @@ export function CreateIddirForm({ onDone }: Props) {
   const [burst, setBurst] = useState(0);
   const [kbVisible, setKbVisible] = useState(false);
   useEffect(() => {
-    const show = Keyboard.addListener("keyboardDidShow", () => setKbVisible(true));
-    const hide = Keyboard.addListener("keyboardDidHide", () => setKbVisible(false));
+    const show = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
+      () => setKbVisible(true)
+    );
+    const hide = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
+      () => setKbVisible(false)
+    );
     return () => { show.remove(); hide.remove(); };
   }, []);
+  const navTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const navigated = useRef(false);
+  useEffect(() => () => {
+    if (navTimer.current) clearTimeout(navTimer.current);
+  }, []);
+  const goCreated = (createdGroupId: string) => {
+    if (navigated.current) return;
+    navigated.current = true;
+    if (navTimer.current) clearTimeout(navTimer.current);
+    onDone(createdGroupId || undefined);
+  };
 
   const queryClient = useQueryClient();
 
   const { mutate, isPending } = useMutation({
     mutationFn: createIddirGroup,
-    onSuccess: (data) => {
+    onSuccess: async (data: any) => {
       queryClient.invalidateQueries({ queryKey: ["iddir-groups"] });
-      setGroupId(data.data.group_id);
+      let createdGroupId =
+        data?.data?.group_id || data?.group_id || data?.data?.id || data?.id || "";
+      if (!createdGroupId) {
+        // Honest fallback: no id in the create response, so find the group
+        // we just made in the refreshed list (same name/premium/benefit,
+        // last match wins). No match -> Done falls back to the list.
+        try {
+          const list = await apiFetch<{ data: any[] }>("/iddir/groups");
+          const matches = (list?.data ?? []).filter(
+            (g) =>
+              g?.name === name.trim() &&
+              Number(g?.premium_minor) === premiumMinor &&
+              Number(g?.benefit_minor) === benefitMinor
+          );
+          createdGroupId = matches[matches.length - 1]?.group_id || "";
+        } catch {
+          createdGroupId = "";
+        }
+      }
+      setGroupId(createdGroupId);
       setStatus("success");
       setBurst((b) => b + 1);
       setStep(successStep);
+      // Confetti + success card first, then the new group's detail screen.
+      if (createdGroupId) {
+        navTimer.current = setTimeout(() => goCreated(createdGroupId), 1500);
+      }
     },
     onError: (e: any) => {
       setStatus("error");
@@ -120,13 +160,23 @@ export function CreateIddirForm({ onDone }: Props) {
       toast.show({ title: t("groups.required"), description: t("groups.amountRequired"), tone: "warning" });
       return;
     }
-    if (step < reviewStep) setStep(step + 1);
-    else if (step === successStep) onDone(groupId);
-    else handleSubmit();
+    if (step < reviewStep) {
+      const next = step + 1;
+      // Choice/review cards need no keyboard: drop it so the options and
+      // footer button are never covered. Input steps (1 name, 2 premium,
+      // 4 benefit) keep it and the deck compacts instead.
+      if (next !== 1 && next !== 2 && next !== 4) Keyboard.dismiss();
+      setStep(next);
+    } else if (step === successStep) goCreated(groupId);
+    else {
+      Keyboard.dismiss();
+      handleSubmit();
+    }
   };
 
   const handleBack = () => {
-    if (step === successStep) onDone(groupId);
+    if (navTimer.current) clearTimeout(navTimer.current);
+    if (step === successStep) goCreated(groupId);
     else if (step > 1) setStep(step - 1);
     else onDone();
   };
@@ -160,19 +210,13 @@ export function CreateIddirForm({ onDone }: Props) {
         ]}
       >
         <View style={styles.backRow}>
-          <Pressable
-            onPress={handleBack}
-            accessibilityRole="button"
-            accessibilityLabel={t("groups.back")}
-            style={[styles.backBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-          >
-            <HugeiconsIcon icon={ArrowLeft01Icon} size={20} color={colors.text} strokeWidth={1.8} />
-          </Pressable>
+          <PageHeader onBack={handleBack} backLabel={t("groups.back")} style={styles.pageHeader} />
         </View>
 
         <KeyboardAvoidingView
           style={{ flex: 1 }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          keyboardVerticalOffset={0}
         >
         <DeckShell
           step={Math.min(step, reviewStep)}
@@ -180,6 +224,7 @@ export function CreateIddirForm({ onDone }: Props) {
           eyebrow={t("common.question")}
           title={deck.title}
           hint={deck.hint}
+          compact={kbVisible}
         >
           {step === 1 && (
             <>
@@ -281,6 +326,7 @@ export function CreateIddirForm({ onDone }: Props) {
               <View style={styles.successIcon}>
                 <HugeiconsIcon icon={CheckmarkCircle02Icon} size={72} color={colors.success} strokeWidth={1.5} />
               </View>
+              {groupId ? (
               <View style={styles.copyWrap}>
                 <Text style={[styles.label, { color: colors.textMuted }]}>{t("groups.groupId")}</Text>
                 <CopyChip
@@ -292,6 +338,7 @@ export function CreateIddirForm({ onDone }: Props) {
                   }}
                 />
               </View>
+              ) : null}
             </>
           )}
         </DeckShell>
@@ -309,7 +356,9 @@ export function CreateIddirForm({ onDone }: Props) {
             style={styles.cta}
           >
             {step === successStep
-              ? t("common.done")
+              ? groupId
+                ? t("groups.viewGroup")
+                : t("common.done")
               : step === reviewStep
                 ? t("groups.createIddir")
                 : t("groups.continue")}
@@ -324,7 +373,7 @@ export function CreateIddirForm({ onDone }: Props) {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   backRow: { paddingHorizontal: 20, paddingBottom: 4 },
-  backBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  pageHeader: { marginBottom: 0 },
   label: { fontSize: 13, fontWeight: "700" },
   input: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 16, minHeight: 56, fontSize: 16 },
   moneyText: { fontSize: 32 },

@@ -1,6 +1,7 @@
 /**
  * Mesob user home.
- * Editorial greeting, clean balance card (no account/QR section), the
+ * Sticky blurred top bar (avatar, bell, help) over scrolling content,
+ * clean balance card (no account/QR section), the
  * 4-button row (Cash In / Cash Out / Iqub / Iddir), next-due countdown
  * from real group dates, My Groups as Agenda-style cards (the same
  * IqubGroupCard as the Groups page), recent activity Timeline.
@@ -13,7 +14,9 @@
  * /ledger/accounts/:id/entries, unread notifications. No fake data.
  */
 import React, { useCallback, useMemo, useState } from "react";
-import { Modal, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { BlurView } from "expo-blur";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
@@ -31,11 +34,10 @@ import { Countdown } from "../../../../src/components/kinetik/countdown";
 import { EmptyState } from "../../../../src/components/kinetik/empty-state";
 import { Skeleton, SkeletonGroup } from "../../../../src/components/kinetik/skeleton-sweep";
 import { Timeline } from "../../../../src/components/kinetik/timeline";
-import { WordCascade } from "../../../../src/components/kinetik/word-cascade";
 import { HomeBalanceCard } from "../../../../src/features/wallet/HomeBalanceCard";
 import { IconButton, MesobRow, SectionTitle, formatETB } from "../../../../src/components/mesob";
 import { IqubGroupCard } from "../../../../src/features/iqub/IqubGroupCard";
-import { Screen } from "../../../../src/components/mesob";
+import { useMesobScheme } from "../../../../src/theme/mesob";
 import { useT } from "../../../../src/i18n";
 
 const GOLD = "#C9A24B";
@@ -80,6 +82,8 @@ function initialsOf(name: string, msisdn: string): string {
 export function WalletScreen() {
   const t = useT();
   const { colors } = useKinetikTheme();
+  const { scheme } = useMesobScheme();
+  const insets = useSafeAreaInsets();
   const { user } = useAuthStore();
   const { push: pushSubScreen } = useNav();
   const router = useRouter();
@@ -99,7 +103,6 @@ export function WalletScreen() {
   const fullName = profileQuery.data?.data?.full_name?.trim() || "";
   const msisdn = profileQuery.data?.data?.msisdn || user?.msisdn || "";
   const displayName = fullName || (msisdn ? `+${msisdn.replace(/^\+/, "")}` : "Mesob");
-  const firstName = fullName ? fullName.split(/\s+/)[0] : "";
 
   const balanceQuery = useQuery<BalanceResponse>({
     queryKey: ["balance", user?.walletAccountId],
@@ -160,9 +163,6 @@ export function WalletScreen() {
     setRefreshing(false);
   }, [groupsQuery, entriesQuery, profileQuery, queryClient]);
 
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? t("home.goodMorning") : hour < 18 ? t("home.goodAfternoon") : t("home.goodEvening");
-
   // The 4-button row under the balance card.
   const actions: { label: string; icon: IconSvgElement; tint: string; tintBg: string; onPress: () => void }[] = [
     {
@@ -187,50 +187,19 @@ export function WalletScreen() {
     },
   ];
 
+  const barHeight = insets.top + 62;
+
   return (
-    <Screen
-      contentStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.azure} colors={[colors.azure]} />}
-    >
-      {/* Top bar: real initials, bell with count, help */}
-      <View style={styles.topBar}>
-        <Pressable
-          onPress={() => router.push("/(tabs)/profile" as any)}
-          accessibilityRole="button"
-          accessibilityLabel={displayName}
-          style={[styles.avatar, { backgroundColor: colors.azureSoft, borderColor: GOLD }]}
-        >
-          <Text style={[styles.avatarText, { color: colors.azure }]}>
-            {initialsOf(fullName, msisdn)}
-          </Text>
-        </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.topName, { color: colors.text }]} numberOfLines={1}>{displayName}</Text>
-          <Text style={[styles.topSub, { color: colors.textMuted }]} numberOfLines={1}>
-            {fullName && msisdn ? `+${msisdn.replace(/^\+/, "")}` : greeting}
-          </Text>
-        </View>
-        <View>
-          <IconButton
-            icon={Notification01Icon}
-            label={t("home.notifications")}
-            onPress={() => pushSubScreen("notifications")}
-          />
-          {unreadCount > 0 ? (
-            <View style={[styles.badge, { backgroundColor: colors.azure }]}>
-              <Text style={styles.badgeText}>{unreadCount > 9 ? "9+" : unreadCount}</Text>
-            </View>
-          ) : null}
-        </View>
-        <IconButton icon={HelpCircleIcon} label={t("home.help")} onPress={() => router.push("/help" as any)} />
-      </View>
-
-      {/* Editorial greeting */}
-      <WordCascade
-        text={firstName ? `${greeting}, ${firstName}` : greeting}
-        style={[styles.headline, { color: colors.text }]}
-      />
-
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.azure} colors={[colors.azure]} />}
+        contentContainerStyle={{
+          paddingTop: barHeight + 14,
+          paddingHorizontal: 20,
+          paddingBottom: insets.bottom + 140,
+        }}
+      >
       {balanceQuery.isError ? (
         <View style={[styles.errorRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Text style={[styles.errorText, { color: colors.danger }]}>{t("money.homeBalanceError")}</Text>
@@ -394,16 +363,70 @@ export function WalletScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-    </Screen>
+      </ScrollView>
+
+      {/* Sticky top bar: content scrolls under the blur. */}
+      <BlurView
+        intensity={48}
+        tint={scheme === "dark" ? "dark" : "light"}
+        style={[styles.stickyBar, { paddingTop: insets.top, borderBottomColor: colors.border }]}
+      >
+        <View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, {
+            backgroundColor: scheme === "dark" ? "rgba(10,10,10,0.55)" : "rgba(255,255,255,0.55)",
+          }]}
+        />
+        <View style={styles.topBar}>
+          <Pressable
+            onPress={() => router.push("/(tabs)/profile" as any)}
+            accessibilityRole="button"
+            accessibilityLabel={displayName}
+            style={[styles.avatar, { backgroundColor: colors.azureSoft, borderColor: colors.border }]}
+          >
+            <Text style={[styles.avatarText, { color: colors.azure }]}>
+              {initialsOf(fullName, msisdn)}
+            </Text>
+          </Pressable>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.topName, { color: colors.text }]} numberOfLines={1}>{displayName}</Text>
+            {fullName && msisdn ? (
+              <Text style={[styles.topSub, { color: colors.textMuted }]} numberOfLines={1}>
+                {`+${msisdn.replace(/^\+/, "")}`}
+              </Text>
+            ) : null}
+          </View>
+          <View>
+            <IconButton
+              icon={Notification01Icon}
+              label={t("home.notifications")}
+              onPress={() => pushSubScreen("notifications")}
+            />
+            {unreadCount > 0 ? (
+              <View style={[styles.badge, { backgroundColor: colors.azure }]}>
+                <Text style={styles.badgeText}>{unreadCount > 9 ? "9+" : unreadCount}</Text>
+              </View>
+            ) : null}
+          </View>
+          <IconButton icon={HelpCircleIcon} label={t("home.help")} onPress={() => router.push("/help" as any)} />
+        </View>
+      </BlurView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  // Clearance so nothing sits behind the floating Liquid Tabs.
-  content: { paddingBottom: 140 },
-  topBar: { flexDirection: "row", alignItems: "center", gap: 12 },
+  root: { flex: 1 },
+  stickyBar: {
+    position: "absolute", top: 0, left: 0, right: 0, zIndex: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  topBar: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    height: 62, paddingHorizontal: 20,
+  },
   avatar: {
-    width: 48, height: 48, borderRadius: 24, borderWidth: 1.5,
+    width: 44, height: 44, borderRadius: 22, borderWidth: 1,
     alignItems: "center", justifyContent: "center",
   },
   avatarText: { fontSize: 16, fontWeight: "800", letterSpacing: 0.4 },
@@ -414,7 +437,6 @@ const styles = StyleSheet.create({
     alignItems: "center", justifyContent: "center", paddingHorizontal: 5,
   },
   badgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800" },
-  headline: { fontSize: 30, fontWeight: "800", letterSpacing: -0.8, marginTop: 22, marginBottom: 18 },
   errorRow: { borderWidth: 1, borderRadius: 16, padding: 14, marginBottom: 14 },
   errorText: { fontSize: 13.5, fontWeight: "700" },
   // 390px: content 350, 4 actions with 3 gaps of 10 -> 80 each.
